@@ -1,0 +1,235 @@
+use crate::{graph, label, order, quality, route, shape, Map, Network, Options};
+use std::time::Instant;
+
+fn extent(map: &Map) -> [f64; 2] {
+    std::array::from_fn(|k| {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for point in map.tracks.iter().flat_map(|track| &track.points).chain(map.stations.iter().map(|s| &s.at)) {
+            lo = lo.min(point[k]);
+            hi = hi.max(point[k]);
+        }
+        hi - lo
+    })
+}
+
+#[test]
+fn cities() {
+    for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
+        let data = match std::fs::read(format!("../../examples/{city}.json")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result.unwrap(),
+        };
+        let net: Network = serde_json::from_slice(&data).unwrap();
+        let opts = Options::default();
+        let start = Instant::now();
+        let graph = graph::build(&net).unwrap();
+        let targets = shape::plan(&graph, &opts);
+        let route = match route::lay_out(&graph, &targets, &opts) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("{city} route failed in {:?} {e:?}", start.elapsed());
+                continue;
+            }
+        };
+        let order = order::bundle(&graph, &route);
+        let labels = label::place(&net, &graph, &route, &order, &opts);
+        let before = Map::assemble(&net, &graph, &route, &order, labels);
+        let elapsed = start.elapsed();
+        let report = quality::measure_network(&net, &graph, &before);
+        let start = Instant::now();
+        let after = crate::lay_out(&net, &opts).unwrap();
+        let took = start.elapsed();
+        let result = quality::measure_network(&net, &graph, &after);
+        eprintln!(
+            "{city} {} stations, names {} -> {}, spacing {:.3} -> {:.3}, size {:.2?} -> {:.2?}, time {:.2?} -> {:.2?}, hits {}, hard faults {} -> {}",
+            result.stations, report.labelled, result.labelled, report.spacing, result.spacing,
+            extent(&before), extent(&after), elapsed, took, result.station_hits, report.hard_violations, result.hard_violations
+        );
+        check_geometry(&graph, &before, &after);
+        assert_eq!(result.labelled, result.stations, "{city}");
+        assert_eq!((result.hard_violations, result.ambiguous_labels, result.label_flips), (0, 0, 0), "{city}");
+        for (&[a, b], &[i, j]) in before.links.iter().zip(&after.links) {
+            let original = length(&[before.stations[a].at, before.stations[b].at]);
+            let final_length = length(&[after.stations[i].at, after.stations[j].at]);
+            assert!(final_length <= original + 1e-7, "{city} {a}-{b}: {original} -> {final_length}");
+        }
+        assert!(result.station_hits <= report.station_hits, "{city}");
+        assert_eq!((result.false_crossings, result.track_overlaps, result.off_axis_segments), (0, 0, 0), "{city}");
+    }
+}
+
+// Compare every directed segment, not just the number of bends. This also
+// fixes the cyclic order of the rays at each junction and crossing.
+fn check_geometry(graph: &graph::Graph, before: &Map, after: &Map) {
+    assert_eq!(before.tracks.len(), after.tracks.len());
+    let mut positions = vec![None; graph.nodes.len()];
+    for ((old, new), edge) in before.tracks.iter().zip(&after.tracks).zip(&graph.edges) {
+        assert_eq!(old.points.len(), new.points.len());
+        for (&i, &p) in edge.ends.iter().zip([&new.points[0], new.points.last().unwrap()]) {
+            assert_eq!(*positions[i].get_or_insert(p), p);
+        }
+        for (p, q) in old.points.windows(2).zip(new.points.windows(2)) {
+            let (x, y) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
+            let (u, v) = (q[1][0] - q[0][0], q[1][1] - q[0][1]);
+            assert!((x * v - y * u).abs() < 1e-8 && x * u + y * v > 0.);
+        }
+        // Check actual marker-to-track distances independently of service
+        // membership. A through train may share a stopping train's track.
+        for station in &after.stations {
+            if new.points.first() == Some(&station.at) || new.points.last() == Some(&station.at) {
+                continue;
+            }
+            for w in new.points.windows(2) {
+                let (x, y) = (station.at[0] - w[0][0], station.at[1] - w[0][1]);
+                let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                let t = ((x * dx + y * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                assert!((x - t * dx).hypot(y - t * dy) > 0.2 + 0.08 * new.lines.len() as f64);
+            }
+        }
+    }
+    for ((i, _), station) in graph.nodes.iter().enumerate().filter(|(_, n)| n.station.is_some()).zip(&after.stations) {
+        if let Some(at) = positions[i] {
+            assert_eq!(at, station.at);
+        }
+    }
+}
+
+fn chain(points: &[[f64; 2]], closed: bool) -> (Network, graph::Graph, route::Routed) {
+    let mut net = Network::default();
+    let mut graph = graph::Graph::default();
+    let mut routed = route::Routed { at: points.to_vec(), paths: vec![] };
+    for (i, &at) in points.iter().enumerate() {
+        net.stations.push(crate::model::Station { id: i.to_string(), name: "Hill".into(), ..Default::default() });
+        graph.nodes.push(graph::Node { station: Some(i), at, lines: vec![0] });
+        if i + 1 < points.len() || closed {
+            let j = (i + 1) % points.len();
+            graph.edges.push(graph::Edge { ends: [i, j], lines: vec![0] });
+            routed.paths.push(vec![at, points[j]]);
+        }
+    }
+    (net, graph, routed)
+}
+
+fn length(path: &[[f64; 2]]) -> f64 {
+    path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+}
+
+#[test]
+fn short_and_long_hops_share_space() {
+    let (mut net, graph, route) = chain(&[[0., 0.], [0.1, 0.], [9., 0.], [11., 0.], [12., 0.]], false);
+    let opts = Options::default();
+    let fitted = crate::space::fit(&net, &graph, &route, &opts);
+    let d = length(&fitted.paths[0]);
+    assert!(d > 0.6 && d < 2.);
+    assert!(fitted.paths.iter().all(|p| (length(p) - d).abs() < 0.02));
+    let opened = crate::space::open_up(&net, &graph, &fitted, &[2, 2, usize::MAX], &opts);
+    assert!(length(&opened.paths[1]) > d + 0.3 && length(&opened.paths[2]) > d + 0.3);
+    assert!(length(&opened.paths[0]) < d + 0.1);
+    for s in &mut net.stations {
+        s.names.insert("zh".to_string(), "春夏秋冬".to_string());
+    }
+    let zh = Options { language: "zh".to_string(), ..opts };
+    let local = crate::space::fit(&net, &graph, &route, &zh);
+    assert!(length(&local.paths[0]) >= label::text_width("春夏秋冬", zh.text_size));
+}
+
+#[test]
+fn corners_keep_their_proportions() {
+    let points = [[1., 0.], [5., 0.], [6., 1.], [6., 3.], [5., 4.], [1., 4.], [0., 3.], [0., 1.]];
+    let (net, graph, route) = chain(&points, true);
+    let opts = Options::default();
+    let fit = crate::space::fit(&net, &graph, &route, &opts);
+    let opened = crate::space::open_up(&net, &graph, &fit, &[1], &opts);
+    for layout in [&fit, &opened] {
+        let factor = length(&layout.paths[0]) / length(&route.paths[0]);
+        for (a, b) in layout.paths.iter().zip(&route.paths) {
+            assert!((length(a) - length(b) * factor).abs() < 1e-8);
+        }
+    }
+    assert!(length(&opened.paths[0]) > length(&fit.paths[0]));
+}
+
+#[test]
+fn invalid_stage_inputs_do_not_move_stations() {
+    let (net, mut graph, route) = chain(&[[0., 0.], [1., 0.]], false);
+    let opts = Options::default();
+    assert_eq!(crate::space::open_up(&net, &graph, &route, &[usize::MAX], &opts).at, route.at);
+    for text_size in [0., -1., f64::NAN, f64::INFINITY, f64::MAX] {
+        let options = Options { text_size, ..Options::default() };
+        assert_eq!(crate::space::fit(&net, &graph, &route, &options).at, route.at);
+    }
+    graph.edges[0].ends[1] = usize::MAX;
+    assert_eq!(crate::space::fit(&net, &graph, &route, &opts).at, route.at);
+}
+// The downstream obstacle lies between the original and preferred positions
+// of the vertical leg. Testing just the final positions would miss the sweep.
+#[test]
+fn a_bend_cannot_move_through_an_isolated_stop() {
+    let (mut net, mut graph, mut route) = chain(&[[0., 0.], [10., 0.], [10., 4.]], false);
+    net.stations.push(crate::model::Station { id: "3".into(), name: "Square".into(), ..Default::default() });
+    graph.nodes.push(graph::Node { station: Some(3), ..Default::default() });
+    route.at.push([7., 2.]);
+    let fit = crate::space::fit(&net, &graph, &route, &Options::default());
+    assert!(length(&fit.paths[0]) < 9.);
+    for step in 0..=100 {
+        let t = step as f64 / 100.;
+        let at = |i: usize| -> [f64; 2] { std::array::from_fn(|j| t * fit.at[i][j] + (1. - t) * route.at[i][j]) };
+        let [x, y] = at(3);
+        let nearest = y.clamp(at(1)[1], at(2)[1]);
+        assert!((x - at(1)[0]).hypot(y - nearest) > 0.28);
+    }
+}
+
+#[test]
+fn grid_of_four_hundred_stations() {
+    use crate::model::{Line, Station};
+    let mut net = Network::default();
+    for row in 0..20 {
+        let mut path = vec![];
+        for col in 0..20 {
+            let id = format!("{row}-{col}");
+            path.push(id.clone());
+            net.stations.push(Station {
+                id,
+                name: "Central Park".into(),
+                lon: col as f64 * 0.01,
+                lat: row as f64 * 0.02,
+                ..Station::default()
+            });
+        }
+        net.lines.push(Line { id: row.to_string(), paths: vec![path], ..Line::default() });
+    }
+    let start = Instant::now();
+    let map = crate::lay_out(&net, &Options::default()).unwrap();
+    eprintln!("grid 400 stations, {} names, elapsed {:.2?}", map.labels.len(), start.elapsed());
+    assert_eq!(map.stations.len(), 400);
+    assert_eq!(map.labels.len(), 400);
+    let report = quality::measure_network(&net, &graph::build(&net).unwrap(), &map);
+    assert_eq!((report.hard_violations, report.ambiguous_labels, report.label_flips), (0, 0, 0));
+}
+
+#[test]
+fn a_walk_can_turn_but_must_not_stretch() {
+    let (net, mut graph, routed) = chain(&[[0., 0.], [0.8, 0.], [0.8, 0.8], [0.8, 6.]], false);
+    graph.links.push([0, 2]);
+    let options = Options::default();
+    let fitted = crate::space::fit(&net, &graph, &routed, &options);
+    let opened = crate::space::open_up(&net, &graph, &fitted, &[2], &options);
+    let walk = |r: &route::Routed| length(&[r.at[0], r.at[2]]);
+    assert!(walk(&fitted) <= walk(&routed) + 1e-8);
+    assert!(walk(&opened) <= walk(&fitted) + 1e-8);
+    assert!(length(&fitted.paths[2]) < length(&routed.paths[2]));
+    graph.links.push([1, usize::MAX]);
+    assert_eq!(crate::space::fit(&net, &graph, &routed, &options).at, routed.at);
+}
+
+#[test]
+fn a_name_can_take_priority_over_an_impossibly_short_walk() {
+    let (mut net, mut graph, routed) = chain(&[[0., 0.], [0.1, 0.]], false);
+    net.lines.push(crate::model::Line { id: "0".into(), paths: vec![vec!["0".into(), "1".into()]], ..Default::default() });
+    graph.links.push([0, 1]);
+    let map = crate::finish(&net, &graph, &routed, &Options::default());
+    assert_eq!(map.labels.len(), 2);
+    assert!(length(&[map.stations[0].at, map.stations[1].at]) > 0.1);
+}

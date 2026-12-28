@@ -83,6 +83,9 @@ pub struct Map {
     pub stations: Vec<MapStation>,
     pub tracks: Vec<Track>,
     pub labels: Vec<Label>,
+    /// Walking transfers, as indices into [`Map::stations`].
+    #[serde(default)]
+    pub links: Vec<[usize; 2]>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -170,6 +173,14 @@ impl Map {
             let id = network.stations[n.station?].id.clone();
             Some(MapStation { id, at: *at, lines: n.lines.clone() })
         });
+        // Crossings have no entry in the station list, so positions shift past them.
+        let mut place = Vec::with_capacity(graph.nodes.len());
+        let mut count = 0;
+        for node in &graph.nodes {
+            place.push(count);
+            count += usize::from(node.station.is_some());
+        }
+        let links = graph.links.iter().map(|&[a, b]| [place[a], place[b]]).collect();
         let tracks = routed.paths.iter().zip(order).map(|(p, o)| Track { points: p.clone(), lines: o.clone() });
         Self {
             name: network.name.clone(),
@@ -178,6 +189,7 @@ impl Map {
             stations: stations.collect(),
             tracks: tracks.collect(),
             labels,
+            links,
         }
     }
 }

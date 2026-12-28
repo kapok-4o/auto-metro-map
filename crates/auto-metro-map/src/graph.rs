@@ -1,20 +1,71 @@
 //! Lines become a graph: nodes are stations and crossings, edges are track.
 
-use crate::model::{Error, Network};
-use std::collections::HashMap;
+use crate::model::{Error, Network, Point, Station};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Default)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    /// Walking transfers between distinct nodes, in input order.
+    pub links: Vec<[usize; 2]>,
+    /// Node for each entry in [`Network::stations`]. Merged platforms share a
+    /// node. Stations with no scheduled stops have no node.
+    pub node_of: Vec<Option<usize>>,
+}
+
+impl Graph {
+    /// Given an incoming edge at a stationless crossing, returns the index of
+    /// the outgoing edge that continues the same line most nearly straight.
+    ///
+    /// Use this to follow a branch through a crossing, including crossings of
+    /// two branches of the same line. Directions come from the original metre
+    /// coordinates in [`Node::at`], independent of the routed positions.
+    /// Equal angles are resolved by the lower edge index.
+    /// Returns `None` at stations, for an invalid arrival or if no exit has a direction.
+    pub fn straight_on(&self, node: usize, edge: usize, line: usize) -> Option<usize> {
+        let crossing = self.nodes.get(node)?;
+        if crossing.station.is_some() {
+            return None;
+        }
+        let outward = |track: &Edge| {
+            let [a, b] = track.ends;
+            let other = if a == node {
+                b
+            } else if b == node {
+                a
+            } else {
+                return None;
+            };
+            if !track.lines.contains(&line) {
+                return None;
+            }
+            let [x, y] = delta(self.nodes.get(other)?.at, crossing.at);
+            let norm = x.hypot(y);
+            (norm > 0.0 && norm.is_finite()).then(|| [x / norm, y / norm])
+        };
+        let [x, y] = outward(self.edges.get(edge)?)?;
+        // Both unit vectors point outwards, so opposite rays give the smallest dot product.
+        self.edges
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != edge)
+            .filter_map(|(i, track)| {
+                let [u, v] = outward(track)?;
+                Some((i, x * u + y * v))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
-    /// Index into [`Network::stations`]. `None` where lines cross without a station.
+    /// Index into [`Network::stations`]. The first stop represents merged platforms.
+    /// `None` where lines cross without a station.
     pub station: Option<usize>,
     /// True position in metres, x to the east and y to the south.
-    pub at: [f64; 2],
+    pub at: Point,
     /// Lines that stop here, as indices into [`Network::lines`].
     pub lines: Vec<usize>,
 }
@@ -26,49 +77,843 @@ pub struct Edge {
     pub lines: Vec<usize>,
 }
 
+// Allow for separate platform coordinates, but not a walk to another stop.
+const PLATFORM_RADIUS: f64 = 50.0;
+
+// A track is undirected. Two paths of one service can use it in opposite directions.
+type Tracks = BTreeMap<[usize; 2], BTreeSet<usize>>;
+type LinePaths = Vec<Vec<usize>>;
+type Alternatives = BTreeMap<[usize; 2], BTreeSet<Vec<usize>>>;
+
+fn pair(a: usize, b: usize) -> [usize; 2] {
+    [a.min(b), a.max(b)]
+}
+
+fn edges(tracks: Tracks) -> Vec<Edge> {
+    tracks.into_iter().map(|(ends, lines)| Edge { ends, lines: lines.into_iter().collect() }).collect()
+}
+
+fn delta(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn length([x, y]: Point) -> f64 {
+    x.hypot(y)
+}
+
+fn cross(a: Point, b: Point) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+/// Builds the tracks used by the network. Single-stop services keep their
+/// stations if any service supplies a track. An entirely edgeless network
+/// returns [`Error::Empty`].
 pub fn build(network: &Network) -> Result<Graph, Error> {
-    let mut index = HashMap::new();
+    let mut graph = station_graph(network)?;
+    // A direct hop that follows local tracks must not leave crossings on its old chord.
+    split_crossings(&mut graph);
+    Ok(graph)
+}
+
+// Measure longitude from a station in the network so a city spanning the date
+// line stays in one piece. A single scale keeps straight tracks straight.
+fn project(s: &Station, origin: &Station) -> Point {
+    let mut lon = (s.lon % 360.0 - origin.lon % 360.0) % 360.0;
+    if lon.abs() > 180.0 {
+        lon -= lon.signum() * 360.0;
+    }
+    let x = lon * 111_320.0 * origin.lat.to_radians().cos();
+    let y = (origin.lat - s.lat) * 110_574.0;
+    [x, y]
+}
+
+struct Services {
+    nodes: Vec<Node>,
+    links: Vec<[usize; 2]>,
+    node_of: Vec<Option<usize>>,
+    paths: Vec<LinePaths>,
+    tracks: Tracks,
+}
+
+fn station_graph(network: &Network) -> Result<Graph, Error> {
+    let Services { nodes, links, node_of, paths, mut tracks } = services(network)?;
+    for (line, line_paths) in paths.iter().enumerate() {
+        follow_locals(&nodes, line_paths, line, &mut tracks);
+    }
+    share_tracks(&nodes, paths, &mut tracks);
+    Ok(Graph { nodes, links, node_of, edges: edges(tracks) })
+}
+
+fn services(network: &Network) -> Result<Services, Error> {
+    let mut index = BTreeMap::new();
     for (i, s) in network.stations.iter().enumerate() {
         if index.insert(s.id.as_str(), i).is_some() {
             return Err(Error::DuplicateId(s.id.clone()));
         }
     }
-    let lat = network.stations.iter().map(|s| s.lat).sum::<f64>() / network.stations.len().max(1) as f64;
-    let (kx, ky) = (111_320.0 * lat.to_radians().cos(), 110_574.0);
-    let mut node_of = HashMap::new();
-    let mut edge_of = HashMap::new();
-    let mut graph = Graph::default();
+
+    let mut nodes = Vec::<Node>::new();
+    let mut origin = None;
+    let mut node_of = vec![None; network.stations.len()];
+    let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut paths = Vec::new();
+    let mut tracks = Tracks::new();
     for (l, line) in network.lines.iter().enumerate() {
+        let mut line_paths = Vec::new();
         for path in &line.paths {
-            let mut previous = None;
+            let mut stops = Vec::new();
             for id in path {
-                let s = *index
-                    .get(id.as_str())
-                    .ok_or_else(|| Error::UnknownStation { line: line.id.clone(), station: id.clone() })?;
-                let n = *node_of.entry(s).or_insert_with(|| {
-                    let station = &network.stations[s];
-                    graph.nodes.push(Node { station: Some(s), at: [station.lon * kx, -station.lat * ky], lines: Vec::new() });
-                    graph.nodes.len() - 1
-                });
-                if !graph.nodes[n].lines.contains(&l) {
-                    graph.nodes[n].lines.push(l);
+                let &s =
+                    index.get(id.as_str()).ok_or_else(|| Error::UnknownStation { line: line.id.clone(), station: id.clone() })?;
+                let station = &network.stations[s];
+                if !station.lon.is_finite() || !(-90.0..=90.0).contains(&station.lat) {
+                    return Err(Error::NoLayout);
                 }
-                if let Some(p) = previous.filter(|p| *p != n) {
-                    let key = if p < n { [p, n] } else { [n, p] };
-                    let e = *edge_of.entry(key).or_insert_with(|| {
-                        graph.edges.push(Edge { ends: key, lines: Vec::new() });
-                        graph.edges.len() - 1
-                    });
-                    if !graph.edges[e].lines.contains(&l) {
-                        graph.edges[e].lines.push(l);
+                let n = *node_of[s].get_or_insert_with(|| {
+                    let at = project(station, origin.get_or_insert(station));
+                    // Compare with the first platform, so a chain of close namesakes
+                    // cannot pull a distant station into the same group.
+                    let candidates = by_name.entry(&station.name).or_default();
+                    if !station.name.trim().is_empty() {
+                        if let Some(&n) = candidates.iter().find(|&&n| length(delta(at, nodes[n].at)) <= PLATFORM_RADIUS) {
+                            return n;
+                        }
                     }
+                    let n = nodes.len();
+                    nodes.push(Node { station: Some(s), at, lines: Vec::new() });
+                    candidates.push(n);
+                    n
+                });
+                let lines = &mut nodes[n].lines;
+                if lines.last() != Some(&l) {
+                    lines.push(l);
                 }
-                previous = Some(n);
+                if stops.last() != Some(&n) {
+                    stops.push(n);
+                }
+            }
+            for hop in stops.windows(2) {
+                tracks.entry(pair(hop[0], hop[1])).or_default().insert(l);
+            }
+            line_paths.push(stops);
+        }
+        paths.push(line_paths);
+    }
+    if tracks.is_empty() {
+        return Err(Error::Empty);
+    }
+
+    let mut links = Vec::new();
+    let node = |id: &String| node_of[*index.get(id.as_str())?];
+    for [from, to] in &network.links {
+        if let (Some(a), Some(b)) = (node(from), node(to)) {
+            if a != b {
+                links.push([a, b]);
             }
         }
     }
-    if graph.edges.is_empty() {
-        return Err(Error::Empty);
+    Ok(Services { nodes, links, node_of, paths, tracks })
+}
+
+// An express hop needs a continuous stopping pattern of the same line.
+// Neither switching at a fork nor going the long way round the very same
+// ring supplies evidence of an express service.
+fn local_options(paths: &[Vec<usize>]) -> Alternatives {
+    let mut options = Alternatives::new();
+    if paths.len() < 2 {
+        return options;
     }
-    Ok(graph)
+    let hops = |path: &[usize]| path.windows(2).map(|w| pair(w[0], w[1])).collect::<BTreeSet<_>>();
+    let direct: BTreeSet<_> = paths.iter().flat_map(|path| hops(path)).collect();
+    for path in paths.iter().filter(|p| p.len() >= 3) {
+        let mut stops = path.clone();
+        wrap_ring(&mut stops);
+        for &ends in direct.difference(&hops(path)) {
+            // Only consider consecutive visits to opposite ends. A later
+            // visit could include a full lap after merging platforms.
+            let mut previous = None;
+            for (i, &stop) in stops.iter().enumerate() {
+                if !ends.contains(&stop) {
+                    continue;
+                }
+                let Some(start) = previous.replace(i) else { continue };
+                if stops[start] == stop || start >= path.len() - 1 {
+                    continue;
+                }
+                let mut route = stops[start..=i].to_vec();
+                if stop == ends[0] {
+                    route.reverse();
+                }
+                options.entry(ends).or_default().insert(route);
+            }
+        }
+    }
+    options
+}
+
+fn wrap_ring(stops: &mut Vec<usize>) {
+    let n = stops.len();
+    if n > 3 && stops.first() == stops.last() {
+        stops.extend_from_within(1..n - 1);
+    }
+}
+
+fn path_length(nodes: &[Node], stops: &[usize]) -> f64 {
+    stops.windows(2).map(|w| length(delta(nodes[w[0]].at, nodes[w[1]].at))).sum()
+}
+
+fn follow_locals(nodes: &[Node], paths: &[Vec<usize>], line: usize, tracks: &mut Tracks) {
+    let mut options: Vec<_> = local_options(paths).into_iter().collect();
+    options.sort_by(|a, b| path_length(nodes, &a.0).total_cmp(&path_length(nodes, &b.0)));
+    let mut resolved = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    for (ends, routes) in options {
+        let span = path_length(nodes, &ends);
+        if span == 0.0 || used.contains(&ends) {
+            continue;
+        }
+        // Outbound and return services can use different platforms. Both
+        // already carry this line, so only the redundant chord needs removal.
+        let local = routes
+            .iter()
+            .map(|route| expand(route, &resolved))
+            .filter_map(|route| {
+                let distance = path_length(nodes, &route);
+                if distance > 1.8 * span || route.iter().collect::<BTreeSet<_>>().len() != route.len() {
+                    return None;
+                }
+                // A shortcut must not double back through a stop already visited
+                // by its own service, for instance on the other side of a loop.
+                if paths.iter().any(|path| {
+                    path.windows(2).any(|w| pair(w[0], w[1]) == ends)
+                        && route[1..route.len() - 1].iter().any(|n| path.contains(n))
+                }) {
+                    return None;
+                }
+                Some((distance, route))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, route)) = local {
+            // A bend can make one leg longer than the chord. Keep that leg
+            // from being replaced later through the chord we just removed.
+            used.extend(route.windows(2).map(|w| pair(w[0], w[1])));
+            resolved.insert(ends, route);
+            if let Some(lines) = tracks.get_mut(&ends) {
+                lines.remove(&line);
+                if lines.is_empty() {
+                    tracks.remove(&ends);
+                }
+            }
+        }
+    }
+}
+
+// Only follow a continuous stopping service. A walk through unrelated branches
+// could otherwise turn a change of trains into an apparent express corridor.
+fn corridor<'a>(nodes: &[Node], path: &'a [usize], end: usize) -> Option<&'a [usize]> {
+    let start = nodes[path[0]].at;
+    let axis = delta(nodes[end].at, start);
+    let span = length(axis);
+    if span == 0.0 || path.get(1) == Some(&end) {
+        return None;
+    }
+    // A relative limit rejects triangles on short hops. The cap keeps a long
+    // express hop from picking up a parallel line several blocks away.
+    let width = (0.08 * span).min(250.0);
+    let mut travelled = 0.0;
+    let mut progress = 0.0;
+    for (i, hop) in path.windows(2).enumerate() {
+        let at = nodes[hop[1]].at;
+        let step = length(delta(at, nodes[hop[0]].at));
+        travelled += step;
+        if step >= span || travelled > 1.05 * span {
+            return None;
+        }
+        if hop[1] == end {
+            return Some(&path[..i + 2]);
+        }
+        let offset = delta(at, start);
+        let along = offset[0] * axis[0] + offset[1] * axis[1];
+        if along <= progress || along >= span * span || cross(offset, axis).abs() > width * span {
+            return None;
+        }
+        progress = along;
+    }
+    None
+}
+
+fn share_tracks(nodes: &[Node], paths: Vec<LinePaths>, tracks: &mut Tracks) {
+    let mut neighbours = vec![Vec::new(); nodes.len()];
+    for &[a, b] in tracks.keys() {
+        neighbours[a].push(b);
+        neighbours[b].push(a);
+    }
+    let mut routes = Alternatives::new();
+    let services = paths.into_iter().enumerate().flat_map(|(line, paths)| paths.into_iter().map(move |path| (line, path)));
+    for (line, mut path) in services {
+        let carries_line = |ends| tracks.get(&ends).is_some_and(|lines| lines.contains(&line));
+        let n = path.len();
+        wrap_ring(&mut path);
+        for i in 0..n.saturating_sub(1) {
+            let a = path[i];
+            for &b in &neighbours[a] {
+                // Respect decisions about loops and branches on the same line.
+                if carries_line(pair(a, b)) {
+                    continue;
+                }
+                if let Some(route) = corridor(nodes, &path[i..], b) {
+                    // Do not borrow an express chord that no longer exists.
+                    if !route.windows(2).all(|w| carries_line(pair(w[0], w[1]))) {
+                        continue;
+                    }
+                    let mut route = route.to_vec();
+                    if a > b {
+                        route.reverse();
+                    }
+                    routes.entry(pair(a, b)).or_default().insert(route);
+                }
+            }
+        }
+    }
+
+    // Each leg is shorter than its parent hop. Resolve the short ones first
+    // so both the geometry and the ambiguity check see the actual local stops.
+    let mut candidates: Vec<_> = routes.into_iter().collect();
+    let span = |[a, b]: [usize; 2]| length(delta(nodes[a].at, nodes[b].at));
+    candidates.sort_by(|a, b| span(a.0).total_cmp(&span(b.0)));
+    let mut resolved = BTreeMap::new();
+    for (ends, options) in candidates {
+        let mut expanded = options.iter().map(|path| expand(path, &resolved));
+        let Some(route) = expanded.next() else { continue };
+        if expanded.any(|other| other != route) || corridor(nodes, &route, ends[1]) != Some(route.as_slice()) {
+            continue;
+        }
+        if let Some(lines) = tracks.remove(&ends) {
+            for hop in route.windows(2) {
+                tracks.entry(pair(hop[0], hop[1])).or_default().extend(&lines);
+            }
+            resolved.insert(ends, route);
+        }
+    }
+}
+
+fn expand(path: &[usize], resolved: &BTreeMap<[usize; 2], Vec<usize>>) -> Vec<usize> {
+    let mut route = vec![path[0]];
+    for hop in path.windows(2) {
+        let (a, b) = (hop[0], hop[1]);
+        if let Some(local) = resolved.get(&pair(a, b)) {
+            let intermediate = &local[1..local.len() - 1];
+            if a < b {
+                route.extend(intermediate);
+            } else {
+                route.extend(intermediate.iter().rev());
+            }
+        }
+        route.push(b);
+    }
+    route
+}
+
+// Require both interiors. An endpoint touch or a collinear overlap does not
+// locate an isolated crossing where both tracks should be split.
+fn intersection(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f64, Point)> {
+    for k in 0..2 {
+        if a[k].max(b[k]) < c[k].min(d[k]) || c[k].max(d[k]) < a[k].min(b[k]) {
+            return None;
+        }
+    }
+    let ab = delta(b, a);
+    let cd = delta(d, c);
+    let ac = delta(c, a);
+    let det = cross(ab, cd);
+    if det.abs() <= 1e-12 * length(ab) * length(cd) {
+        return None;
+    }
+    let t = cross(ac, cd) / det;
+    let u = cross(ac, ab) / det;
+    let inside = |f: f64| f > 1e-10 && f < 1.0 - 1e-10;
+    (inside(t) && inside(u)).then(|| (t, u, [a[0] + t * ab[0], a[1] + t * ab[1]]))
+}
+
+// Look in neighbouring metre squares too, since a multi-way crossing can
+// straddle a square boundary after rounding the input coordinates.
+#[derive(Default)]
+struct Crossings(BTreeMap<[i64; 2], Vec<usize>>);
+
+impl Crossings {
+    fn node(&mut self, nodes: &mut Vec<Node>, at: Point) -> usize {
+        let [x, y] = at.map(|v| v.floor() as i64);
+        for i in x - 1..=x + 1 {
+            for j in y - 1..=y + 1 {
+                if let Some(nearby) = self.0.get(&[i, j]) {
+                    if let Some(&n) = nearby.iter().find(|&&n| length(delta(nodes[n].at, at)) <= 1.0) {
+                        return n;
+                    }
+                }
+            }
+        }
+        let n = nodes.len();
+        nodes.push(Node { at, ..Node::default() });
+        self.0.entry([x, y]).or_default().push(n);
+        n
+    }
+}
+
+fn split_crossings(graph: &mut Graph) {
+    let mut crossings = Crossings::default();
+    let mut cuts = vec![BTreeMap::new(); graph.edges.len()];
+    for (i, edge) in graph.edges.iter().enumerate() {
+        let [a, b] = edge.ends;
+        for (j, other) in graph.edges.iter().enumerate().skip(i + 1) {
+            let [c, d] = other.ends;
+            if edge.ends.contains(&c) || edge.ends.contains(&d) {
+                continue;
+            }
+            let [p, q, r, s] = [a, b, c, d].map(|n| graph.nodes[n].at);
+            if let Some((t, u, at)) = intersection(p, q, r, s) {
+                let n = crossings.node(&mut graph.nodes, at);
+                cuts[i].entry(n).or_insert(t);
+                cuts[j].entry(n).or_insert(u);
+            }
+        }
+    }
+    if crossings.0.is_empty() {
+        return;
+    }
+    let mut tracks = Tracks::new();
+    for (edge, cut) in graph.edges.iter().zip(cuts) {
+        // A track can cross several others in a different order from discovery.
+        let mut ordered: Vec<_> = cut.into_iter().collect();
+        ordered.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let [mut from, to] = edge.ends;
+        for n in ordered.into_iter().map(|(n, _)| n).chain([to]) {
+            tracks.entry(pair(from, n)).or_default().extend(&edge.lines);
+            from = n;
+        }
+    }
+    graph.edges = edges(tracks);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Line;
+
+    // Use metres in the test cases so offsets can be compared with the tolerances.
+    fn network(points: &[Point], paths: &[&[usize]]) -> Network {
+        let stations = points
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, y])| Station {
+                id: i.to_string(),
+                name: i.to_string(),
+                lon: x / 111_320.0,
+                lat: -y / 110_574.0,
+                ..Station::default()
+            })
+            .collect();
+        let lines = paths
+            .iter()
+            .enumerate()
+            .map(|(i, stops)| Line {
+                id: i.to_string(),
+                paths: vec![stops.iter().map(usize::to_string).collect()],
+                ..Line::default()
+            })
+            .collect();
+        Network { stations, lines, ..Network::default() }
+    }
+
+    fn track(graph: &Graph, a: usize, b: usize) -> &[usize] {
+        &graph.edges.iter().find(|e| e.ends == pair(a, b)).unwrap().lines
+    }
+
+    fn one_line(points: &[Point], paths: &[&[usize]]) -> Network {
+        let mut net = network(points, paths);
+        let paths = net.lines.drain(..).flat_map(|line| line.paths).collect();
+        net.lines.push(Line { id: "0".into(), paths, ..Line::default() });
+        net
+    }
+
+    #[test]
+    fn only_the_lines_own_express_can_follow_a_curved_local() {
+        let points = [[0., 0.], [500., 600.], [1000., 0.]];
+        let mut net = one_line(&points, &[&[2, 0], &[0, 1, 2]]);
+        net.lines.push(Line { id: "1".into(), paths: vec![vec!["0".into(), "2".into()]], ..Line::default() });
+        let graph = build(&net).unwrap();
+        assert_eq!(track(&graph, 0, 1), [1]);
+        assert_eq!(track(&graph, 0, 2), [0]);
+        assert_eq!(track(&graph, 1, 2), [0]);
+        assert_eq!(graph.nodes[2].lines, [0]);
+
+        net.stations[1].lat = 900. / 110_574.;
+        let graph = build(&net).unwrap();
+        assert_eq!(track(&graph, 0, 1), [0, 1]);
+    }
+
+    #[test]
+    fn the_detour_limit_includes_local_stops_inside_another_express_hop() {
+        // Each shortcut is plausible on its own. Taking both detours in
+        // succession would put the longer express over the limit.
+        let net =
+            one_line(&[[0., 0.], [500., 0.], [1000., 0.], [250., 350.], [750., 400.]], &[&[0, 1, 4, 2], &[0, 3, 1], &[0, 2]]);
+        let graph = station_graph(&net).unwrap();
+        assert!(!graph.edges.iter().any(|e| e.ends == [0, 1]));
+        assert_eq!(track(&graph, 0, 3), [0]);
+    }
+
+    #[test]
+    fn a_ring_can_supply_a_local_path_but_must_keep_its_own_closing_edge() {
+        let net = one_line(&[[500., 200.], [1000., 0.], [500., 1500.], [0., 0.]], &[&[0, 1, 2, 3, 0], &[1, 3]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.edges.len(), 4);
+        assert!(!graph.edges.iter().any(|e| e.ends == [1, 3]));
+
+        let ring = one_line(&[[0., 0.], [500., 20.], [1000., 0.]], &[&[0, 1, 2, 0], &[0, 2, 1, 0]]);
+        assert_eq!(build(&ring).unwrap().edges.len(), 3);
+    }
+
+    #[test]
+    fn neither_switching_branches_nor_looping_through_merged_platforms_is_a_local() {
+        let points = [[0., 0.], [400., 0.], [430., 0.], [500., 40.], [1000., 0.]];
+        let branches = one_line(&points, &[&[0, 4], &[0, 1], &[1, 4]]);
+        assert_eq!(build(&branches).unwrap().edges.len(), 3);
+
+        let mut loop_back = one_line(&points, &[&[0, 4], &[0, 1, 3, 2, 4]]);
+        loop_back.stations[2].name = loop_back.stations[1].name.clone();
+        let graph = build(&loop_back).unwrap();
+        assert_eq!(graph.node_of[1], graph.node_of[2]);
+        assert_eq!(track(&graph, 0, 1), [0]);
+    }
+
+    #[test]
+    fn straight_on_uses_angles_and_checks_both_ends_of_the_continuation() {
+        // A long, oblique exit should not win on length. The vertical line
+        // also passes through the crossing but is not on the incoming track.
+        let mut net =
+            one_line(&[[-10., 0.], [10., 0.], [-100., -100.], [100., 100.], [0., -40.], [0., 40.]], &[&[0, 1], &[2, 3]]);
+        net.lines.push(Line { id: "1".into(), paths: vec![vec!["4".into(), "5".into()]], ..Line::default() });
+        let mut graph = build(&net).unwrap();
+        let crossing = 6;
+        for (incoming, outgoing) in [(0, 1), (1, 0), (2, 3), (3, 2)] {
+            assert_eq!(graph.straight_on(crossing, incoming, 0), Some(outgoing));
+        }
+        assert_eq!(graph.straight_on(crossing, 0, 1), None);
+        assert_eq!(graph.straight_on(crossing, 4, 1), Some(5));
+        assert_eq!(graph.straight_on(0, 0, 0), None);
+        assert_eq!(graph.straight_on(usize::MAX, 0, 0), None);
+        assert_eq!(graph.straight_on(crossing, usize::MAX, 0), None);
+        graph.nodes[5].at = graph.nodes[crossing].at;
+        assert_eq!(graph.straight_on(crossing, 4, 1), None);
+    }
+
+    #[test]
+    fn split_shared_track_in_travel_order_and_coalesce_three_way_crossing() {
+        let net = network(
+            &[[0., 0.], [100., 0.], [80., -10.], [80., 10.], [20., -10.], [20., 10.], [70.4, -10.], [90.4, 10.]],
+            &[&[0, 1], &[1, 0], &[2, 3], &[4, 5], &[6, 7]],
+        );
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 10);
+        assert_eq!(graph.edges.len(), 9);
+        for crossing in &graph.nodes[8..] {
+            assert!(crossing.station.is_none() && crossing.lines.is_empty());
+        }
+        let (left, right) = if graph.nodes[8].at[0] < graph.nodes[9].at[0] { (8, 9) } else { (9, 8) };
+        assert!((graph.nodes[left].at[0] - 20.).abs() < 1e-6);
+        assert!((graph.nodes[right].at[0] - 80.).abs() < 1e-6);
+        for [a, b] in [[0, left], [left, right], [right, 1]] {
+            assert_eq!(track(&graph, a, b), [0, 1]);
+        }
+        for (line, cross, ends) in [(2, right, [2, 3]), (3, left, [4, 5]), (4, right, [6, 7])] {
+            for end in ends {
+                assert_eq!(track(&graph, end, cross), [line]);
+            }
+        }
+    }
+
+    #[test]
+    fn endpoint_touches_and_collinear_overlaps_are_not_crossings() {
+        let net =
+            network(&[[0., 0.], [100., 0.], [100., 50.], [40., 0.], [40., 50.], [120., 0.]], &[&[0, 1, 2], &[3, 4], &[3, 5]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 6);
+        assert_eq!(graph.edges.len(), 4);
+    }
+
+    #[test]
+    fn express_uses_local_tracks_without_stopping_or_crossing_the_old_chord() {
+        let net = network(
+            &[[0., 0.], [500., 30.], [1000., 0.], [500., -10.], [500., 10.]],
+            &[&[0, 1, 2], &[2, 0], &[3, 4], &[2, 1, 0]],
+        );
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 5);
+        assert_eq!(graph.edges.len(), 3);
+        assert_eq!(track(&graph, 0, 1), [0, 1, 3]);
+        assert_eq!(track(&graph, 1, 2), [0, 1, 3]);
+        assert_eq!(graph.nodes[1].lines, [0, 3]);
+    }
+
+    #[test]
+    fn keep_the_direct_hop_when_the_corridor_is_uncertain() {
+        for net in [
+            network(&[[0., 0.], [500., 200.], [1000., 0.]], &[&[0, 1, 2], &[0, 2]]),
+            network(&[[0., 0.], [500., 20.], [1000., 0.], [500., -20.]], &[&[0, 1, 2], &[0, 2], &[0, 3, 2]]),
+            network(&[[0., 0.], [495., 70.], [1000., 0.], [505., -70.]], &[&[0, 1, 3, 2], &[0, 2]]),
+            network(&[[0., 0.], [505., 0.], [1000., 0.], [495., 0.]], &[&[0, 1, 3, 2], &[0, 2]]),
+        ] {
+            let graph = station_graph(&net).unwrap();
+            let end = graph.nodes.iter().position(|n| n.station == Some(2)).unwrap();
+            assert_eq!(track(&graph, 0, end), [1]);
+        }
+    }
+
+    #[test]
+    fn compare_nested_express_routes_after_expanding_shorter_hops() {
+        let net = network(&[[0., 0.], [300., 0.], [600., 0.], [900., 0.]], &[&[3, 0], &[0, 1, 2, 3], &[0, 2, 3]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.edges.len(), 3);
+        assert!(graph.edges.iter().all(|e| e.lines == [0, 1, 2]));
+        assert_eq!(graph.nodes[2].lines, [1]);
+        assert_eq!(graph.nodes[3].lines, [1, 2]);
+
+        // The extra stop is close enough to the short hop, but outside
+        // the corridor of the long one.
+        let net = network(&[[0., 0.], [700., 75.], [1000., 0.], [590., 95.]], &[&[0, 1, 2], &[0, 3, 1], &[0, 2]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(track(&graph, 0, 3), [0, 1]);
+        assert_eq!(track(&graph, 0, 2), [2]);
+    }
+
+    #[test]
+    fn a_local_service_can_wrap_around_a_ring() {
+        let net = network(&[[500., 0.], [1000., 0.], [500., 1000.], [0., 0.]], &[&[0, 1, 2, 3, 0], &[1, 3]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.edges.len(), 4);
+        assert_eq!(track(&graph, 0, 1), [0, 1]);
+        assert_eq!(track(&graph, 0, 3), [0, 1]);
+        assert_eq!(graph.nodes[0].lines, [0]);
+    }
+
+    #[test]
+    fn merge_nearby_namesakes_and_resolve_only_valid_transfers() {
+        let mut net = network(&[[0., 0.], [30., 0.], [600., 0.], [900., 0.], [1200., 0.]], &[&[0, 1, 2], &[3, 1]]);
+        for station in &mut net.stations[..3] {
+            station.name = "Central".into();
+        }
+        net.links =
+            [["1", "3"], ["2", "0"], ["0", "1"], ["4", "0"], ["1", "unknown"]].map(|link| link.map(str::to_owned)).to_vec();
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 3);
+        assert_eq!(graph.nodes[0].station, Some(0));
+        assert_eq!(graph.nodes[0].lines, [0, 1]);
+        assert_eq!(graph.nodes[1].station, Some(2));
+        assert_eq!(graph.edges.len(), 2);
+        assert_eq!(graph.links, [[0, 2], [1, 0]]);
+        assert_eq!(graph.node_of, [Some(0), Some(0), Some(1), Some(2), None]);
+    }
+
+    #[test]
+    fn keep_singletons_and_coincident_stations_but_no_self_loops() {
+        let mut net = network(&[[0., 0.], [0., 0.], [200., 0.]], &[&[0, 0, 1, 1, 0], &[2], &[1], &[]]);
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 3);
+        assert_eq!(graph.nodes[1].lines, [0, 2]);
+        assert_eq!(graph.nodes[2].lines, [1]);
+        assert_eq!(graph.edges.len(), 1);
+        assert_eq!(track(&graph, 0, 1), [0]);
+        net.lines.remove(0);
+        assert_eq!(build(&net).unwrap_err(), Error::Empty);
+    }
+
+    #[test]
+    fn invalid_stations_fail_before_geometry() {
+        let mut net = network(&[[0., 0.], [100., 0.]], &[&[0, 1]]);
+        net.stations[1].lon = f64::NAN;
+        assert_eq!(build(&net).unwrap_err(), Error::NoLayout);
+        net.stations[1].lon = 0.;
+        net.stations[0].lat = f64::MAX;
+        assert_eq!(build(&net).unwrap_err(), Error::NoLayout);
+        net.stations[1].id = "0".into();
+        assert_eq!(build(&net).unwrap_err(), Error::DuplicateId("0".into()));
+    }
+
+    #[test]
+    fn crossing_the_date_line_takes_the_short_way() {
+        let mut net = network(&[[0., 0.], [0., 0.], [0., -100.], [0., 100.]], &[&[0, 1], &[2, 3]]);
+        for (station, lon) in net.stations.iter_mut().zip([179.999, -179.999, 180., -180.]) {
+            station.lon = lon;
+        }
+        let graph = build(&net).unwrap();
+        assert_eq!(graph.nodes.len(), 5);
+        assert_eq!(graph.edges.len(), 4);
+        assert!((graph.nodes[1].at[0] - graph.nodes[0].at[0] - 222.64).abs() < 1e-6);
+        assert!((graph.nodes[4].at[0] - 111.32).abs() < 1e-6);
+    }
+
+    // Check every original hop on its own line. A crossing or walking link
+    // must never be needed to switch lines to reach the next stop.
+    fn check_connections(original: &Tracks, graph: &Graph) {
+        let mut adjacent = vec![Vec::new(); graph.nodes.len()];
+        let mut unique = BTreeSet::new();
+        for Edge { ends: [a, b], lines } in &graph.edges {
+            assert!(a < b && unique.insert([a, b]));
+            assert!(!lines.is_empty() && lines.windows(2).all(|w| w[0] < w[1]));
+            adjacent[*a].push((*b, lines));
+            adjacent[*b].push((*a, lines));
+        }
+        for (&[from, to], lines) in original {
+            for &line in lines {
+                let mut stack = vec![from];
+                let mut seen = vec![false; graph.nodes.len()];
+                seen[from] = true;
+                while let Some(n) = stack.pop() {
+                    if n == to {
+                        break;
+                    }
+                    for &(next, serving) in &adjacent[n] {
+                        if !seen[next] && serving.contains(&line) {
+                            seen[next] = true;
+                            stack.push(next);
+                        }
+                    }
+                }
+                assert!(seen[to], "line {line} lost hop {from}-{to}");
+            }
+        }
+    }
+
+    fn check_crossings(graph: &Graph) {
+        // Test opposite sides independently of the parameters used to split edges.
+        let opposite = |a, b, c, d| {
+            let axis = delta(b, a);
+            cross(axis, delta(c, a)) * cross(axis, delta(d, a)) < 0.0
+        };
+        for (i, edge) in graph.edges.iter().enumerate() {
+            let [a, b] = edge.ends.map(|n| graph.nodes[n].at);
+            for other in &graph.edges[i + 1..] {
+                let [c, d] = other.ends.map(|n| graph.nodes[n].at);
+                assert!(!(opposite(a, b, c, d) && opposite(c, d, a, b)), "uncut tracks {:?} {:?}", edge.ends, other.ends);
+            }
+        }
+    }
+
+    // Reconstruct each directed track from station to station. A connectivity
+    // search alone would still succeed after a wrong turn at a self-crossing.
+    fn check_continuations(before: &Graph, graph: &Graph) {
+        let mut expected = BTreeSet::new();
+        for Edge { ends: [a, b], lines } in &before.edges {
+            for &line in lines {
+                expected.extend([(*a, *b, line), (*b, *a, line)]);
+            }
+        }
+        for (edge, track) in graph.edges.iter().enumerate() {
+            let [a, b] = track.ends;
+            for (from, first) in [(a, b), (b, a)] {
+                if graph.nodes[from].station.is_none() {
+                    continue;
+                }
+                for &line in &track.lines {
+                    let mut to = first;
+                    let mut incoming = edge;
+                    let mut visited = BTreeSet::new();
+                    while graph.nodes[to].station.is_none() {
+                        assert!(visited.insert(to));
+                        let next = graph.straight_on(to, incoming, line).unwrap();
+                        assert_eq!(graph.straight_on(to, next, line), Some(incoming));
+                        let [x, y] = graph.edges[next].ends;
+                        to = if x == to { y } else { x };
+                        incoming = next;
+                    }
+                    assert!(expected.remove(&(from, to, line)), "unexpected continuation on line {line}");
+                }
+            }
+        }
+        assert!(expected.is_empty());
+    }
+
+    fn remaining_skips(net: &Network, input: &Services, before: &Graph) -> usize {
+        let name = |node: usize| &net.stations[input.nodes[node].station.unwrap()].name;
+        let mut remaining = 0;
+        for (line, paths) in input.paths.iter().enumerate() {
+            for (ends, routes) in local_options(paths) {
+                if !before.edges.iter().any(|edge| edge.ends == ends && edge.lines.contains(&line)) {
+                    continue;
+                }
+                let span = path_length(&input.nodes, &ends);
+                let local = routes.iter().map(|route| path_length(&input.nodes, route)).fold(f64::INFINITY, f64::min);
+                println!(
+                    "{} {} to {} direct={span:.0}m local={local:.0}m ratio={:.3}",
+                    net.lines[line].short,
+                    name(ends[0]),
+                    name(ends[1]),
+                    local / span
+                );
+                remaining += 1;
+            }
+        }
+        remaining
+    }
+
+    #[test]
+    fn example_networks() {
+        use crate::{lay_out, quality, Options};
+        use std::{fs, time::Instant};
+
+        for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
+            let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+            let data = match fs::read(format!("{examples}/{city}.json")) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                result => result.unwrap(),
+            };
+            let net: Network = serde_json::from_slice(&data).unwrap();
+            let input = services(&net).unwrap();
+            let served: BTreeSet<_> = net.lines.iter().flat_map(|l| l.paths.iter().flatten()).collect();
+            let merged = served.len() - input.nodes.len();
+            // Count each undirected direct track once, even for return services.
+            let before = station_graph(&net).unwrap();
+            let rerouted = input.tracks.len() - before.edges.len();
+            let remaining = remaining_skips(&net, &input, &before);
+            let start = Instant::now();
+            let graph = build(&net).unwrap();
+            let elapsed = start.elapsed();
+            let crossings = graph.nodes.len() - input.nodes.len();
+            check_connections(&input.tracks, &graph);
+            check_continuations(&before, &graph);
+            assert_eq!(graph.node_of.len(), net.stations.len());
+            for (station, &node) in net.stations.iter().zip(&graph.node_of) {
+                assert_eq!(node.is_some(), served.contains(&station.id));
+            }
+            let self_crossings = |short: &str| {
+                let line = net.lines.iter().position(|l| l.short == short).unwrap();
+                (before.nodes.len()..graph.nodes.len())
+                    .filter(|n| graph.edges.iter().filter(|e| e.ends.contains(n) && e.lines.contains(&line)).count() == 4)
+                    .count()
+            };
+            if city == "guangzhou" {
+                assert_eq!(remaining, 0);
+                assert_eq!(self_crossings("14"), 0);
+                assert_eq!(self_crossings("21"), 0);
+            }
+            if city == "paris" {
+                assert_eq!(self_crossings("7"), 1);
+            }
+            check_crossings(&graph);
+            assert!(graph.nodes.iter().all(|n| n.at.into_iter().all(f64::is_finite)));
+            for (node, before) in graph.nodes.iter().zip(&input.nodes) {
+                assert_eq!(node.lines, before.lines);
+            }
+            assert!(graph.nodes[input.nodes.len()..].iter().all(|n| n.station.is_none() && n.lines.is_empty()));
+
+            let map = lay_out(&net, &Options::default()).unwrap();
+            let report = quality::measure_network(&net, &graph, &map);
+            assert_eq!((report.missing_stations, report.missing_hops, report.extra_hops), (0, 0, 0));
+            assert_eq!(report.stations, input.nodes.len());
+            println!(
+                "{city} nodes={} crossings={crossings} remaining={remaining} rerouted={rerouted} merged={merged} build={elapsed:.2?} {report:?}",
+                graph.nodes.len()
+            );
+        }
+    }
 }

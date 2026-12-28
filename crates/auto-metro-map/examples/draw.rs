@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let map = lay_out(&network, &Options::default())?;
     let took = start.elapsed();
     fs::write(output, svg::render(&map, &svg::Theme::default()))?;
-    let report = quality::measure(&graph::build(&network)?, &map);
+    let report = quality::measure_network(&network, &graph::build(&network)?, &map);
     println!("{}", serde_json::to_string_pretty(&report)?);
     println!("laid out in {took:.1?}");
     Ok(())
