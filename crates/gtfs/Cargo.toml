@@ -1,0 +1,13 @@
+[package]
+name = "auto-metro-map-gtfs"
+description = "Reads rail networks from GTFS schedule files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+auto-metro-map = { path = "../auto-metro-map", version = "0.1.0" }
+
+[dev-dependencies]
+serde_json = "1"

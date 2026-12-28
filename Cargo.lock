@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auto-metro-map-gtfs"
+version = "0.1.0"
+dependencies = [
+ "auto-metro-map",
+ "serde_json",
+]
+
+[[package]]
 name = "auto-metro-map-wasm"
 version = "0.1.0"
 dependencies = [

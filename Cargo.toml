@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/auto-metro-map", "crates/wasm"]
+members = ["crates/auto-metro-map", "crates/gtfs", "crates/wasm"]
 resolver = "2"
 
 [workspace.package]

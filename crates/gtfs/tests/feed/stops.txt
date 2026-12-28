@@ -1,0 +1,9 @@
+stop_id,stop_lat,stop_name,parent_station,stop_lon,location_type
+a1,51.51,Platform 1,A,-0.1,0
+a2,51.52,Platform 2,A,-0.1,0
+b,51.53,North,,0,0
+c,51.5301,North,,0.0001,0
+d,51.54,North,,0,0
+A,51.5101,"Town, Centre",,-0.1,1
+gate,,Access,A,,3
+e,51.55,Market,,0,0
