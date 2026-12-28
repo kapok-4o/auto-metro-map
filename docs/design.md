@@ -10,6 +10,7 @@ used on its own.
 | Graph | `graph` | which tracks are shared, where lines cross without a station |
 | Shape | `shape` | rings, straight trunk lines, a wider centre |
 | Route | `route` | the grid position of every station and the course of every track |
+| Space | `space` | how long each track is, so that names fit and stations are evenly spaced |
 | Order | `order` | which line runs left of which on shared track |
 | Labels | `label` | where every name goes |
 | Drawing | `svg` | colours, corners, station markers |
@@ -40,18 +41,22 @@ Soft rules, most important first.
 5. Every station has a name. Names are horizontal where possible, at 45 degrees on
    horizontal track, and stay on one side along a stretch of line.
 6. Lines on shared track keep their order for as long as possible.
-7. Adding a line does not move what is already there.
+7. Two stations joined by a walk outside the gates lie next to each other.
+8. Adding a line does not move what is already there.
 
-## Targets
+## Speed
 
-A network with 400 stations takes less than two seconds in a browser on a
-laptop. Adding one line to a finished map takes less than 50 milliseconds.
+London, 13 lines and 344 stations, takes about a quarter of a second natively
+on a laptop and roughly twice that in a browser. Adding a line to a finished map
+takes a few milliseconds.
 
 ## Data
 
-Networks are plain JSON, see `Network` in `model.rs`. `examples` holds real
-networks built from OpenStreetMap by scripts in `tools`, and invented ones for
-tests.
+Networks are plain JSON, see `Network` in `model.rs`. The real networks in
+`examples` start from OpenStreetMap. `tools/osm.py` fetches the raw data and
+applies the corrections in `tools/fixes`, each of which names its source, so the
+result can be rebuilt and checked. `tools/check.py` compares the counts with the
+operator's.
 
 ## Reading
 
