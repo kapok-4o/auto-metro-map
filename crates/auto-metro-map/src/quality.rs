@@ -6,14 +6,19 @@
 //! a name does not multiply a penalty. Crossings count distinct locations.
 //!
 //! A misleading name costs the same 1,000 points as any other hard fault.
-//! Keep the soft budget at 100. Of the 22 points for bends, reserve 4 for
+//! Of the 22 points for bends, reserve 4 for
 //! bends at transfers, where several routes compete for the reader's eye.
 //! Of the 5 points for text orientation, keep 3 for horizontal text and
 //! spend 2 on consistency. Even a row of horizontal names can switch sides.
+//! Additional diagnostics leave the soft score and its historical spacing
+//! quantiles unchanged. A non-crossing contact is a hard fault in its own
+//! right, so it cannot also contribute to the false crossing count.
 
 use crate::{
     graph::Graph,
+    math,
     model::{Anchor, Label, Map, Network, Options, Point},
+    text,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -28,6 +33,18 @@ pub struct Report {
     /// Physical station pairs. Repeated services and shared track count once.
     pub hops: usize,
     pub missing_stations: usize,
+    /// Occurrences after the first one for a known station.
+    #[serde(default)]
+    pub duplicate_stations: usize,
+    /// Station IDs outside the reference network.
+    #[serde(default)]
+    pub extra_stations: usize,
+    /// Markers with missing, repeated, invalid or spurious stopping lines.
+    #[serde(default)]
+    pub wrong_station_lines: usize,
+    /// Labels that do not spell a name of their station.
+    #[serde(default)]
+    pub wrong_labels: usize,
     /// Expected station pairs missing at least one service.
     pub missing_hops: usize,
     /// Unmatched or duplicate courses, including extra services on a course.
@@ -36,6 +53,12 @@ pub struct Report {
     pub station_hits: usize,
     pub track_overlaps: usize,
     pub false_crossings: usize,
+    /// Through crossings between an added service and a different service.
+    #[serde(default)]
+    pub added_crossings: usize,
+    /// Unrelated courses meet but do not pass through one another.
+    #[serde(default)]
+    pub touching_corners: usize,
     pub label_track_overlaps: usize,
     pub label_marker_overlaps: usize,
     pub label_label_overlaps: usize,
@@ -52,6 +75,20 @@ pub struct Report {
     /// Fraction of the drawn length on one of the eight allowed bearings.
     pub on_axis: f64,
     pub bends: usize,
+    /// Bends with a straight arm shorter than half a cell, counted once per corner.
+    #[serde(default)]
+    pub short_bends: usize,
+    /// Pairs of bends restoring the original heading within three cells
+    /// along the track. Count a shared middle stretch once.
+    #[serde(default)]
+    pub kinks: usize,
+    /// Independent cycles in the drawn walking links.
+    #[serde(default)]
+    pub walk_triangles: usize,
+    /// Common length in cells where parallel track centrelines are less
+    /// than one cell apart but their strokes do not touch.
+    #[serde(default)]
+    pub near_parallel: f64,
     /// Subset of bends made by stopping services at transfer stations.
     #[serde(default)]
     pub bends_at_interchanges: usize,
@@ -62,8 +99,31 @@ pub struct Report {
     pub detours_over_1_5: usize,
     /// P90 / P10 of station-to-station course lengths.
     pub spacing: f64,
+    /// Median of each line's longest / shortest stop interval, weighting
+    /// lines equally and pooling the services of each line.
+    #[serde(default)]
+    pub spacing_median: f64,
+    /// Largest of the per-line ratios used for the median.
+    #[serde(default)]
+    pub spacing_worst: f64,
+    /// Fraction of a 160 by 160 grid over the drawing bounds farther than
+    /// two cells from tracks, station markers, text or walking links.
+    #[serde(default)]
+    pub empty: f64,
     /// Distinct placed stations with at least one nonblank name.
     pub labelled: usize,
+    /// Unlabelled interchanges and service termini, counted once per station.
+    #[serde(default)]
+    pub missing_important_names: usize,
+    #[serde(default)]
+    pub missing_ordinary_names: usize,
+    /// Oblique names at stations with only vertical track.
+    #[serde(default)]
+    pub slanted_on_vertical: usize,
+    /// Opposite sides of a straight stretch, including services running
+    /// straight through an interchange. A change in angle alone is ignored.
+    #[serde(default)]
+    pub side_switches: usize,
     pub horizontal_ratio: f64,
     /// Adjacent ordinary stops on a straight line whose names change side
     /// or baseline orientation modulo 180°. A simultaneous change counts once.
@@ -81,13 +141,12 @@ pub struct Report {
     pub score: f64,
 }
 
-// The soft budget is 100. Following a route matters most, then recognizing
+// Following a route matters most, then recognizing
 // rings and spacing. A change of lane is less disruptive than a lost name.
 // Each hard fault outweighs even the entire soft budget on a large network.
 const HARD: f64 = 1000.0;
 const BENDS: f64 = 18.0;
 const TRANSFER_BENDS: f64 = 4.0;
-const SHARP: f64 = 6.0;
 const DETOUR_MAX: f64 = 6.0;
 const DETOUR_COUNT: f64 = 6.0;
 const RING: f64 = 15.0;
@@ -99,20 +158,34 @@ const LABEL_FLIPS: f64 = 2.0;
 const LANE_CHANGES: f64 = 4.0;
 
 impl Report {
+    /// Use the same list for scoring and per-failure diagnostics.
+    pub fn hard_errors(&self) -> impl Iterator<Item = (&'static str, usize)> {
+        [
+            ("missing_stations", self.missing_stations),
+            ("duplicate_stations", self.duplicate_stations),
+            ("extra_stations", self.extra_stations),
+            ("wrong_station_lines", self.wrong_station_lines),
+            ("wrong_labels", self.wrong_labels),
+            ("missing_hops", self.missing_hops),
+            ("extra_hops", self.extra_hops),
+            ("off_axis_segments", self.off_axis_segments),
+            ("station_hits", self.station_hits),
+            ("track_overlaps", self.track_overlaps),
+            ("false_crossings", self.false_crossings),
+            ("touching_corners", self.touching_corners),
+            ("label_track_overlaps", self.label_track_overlaps),
+            ("label_marker_overlaps", self.label_marker_overlaps),
+            ("label_label_overlaps", self.label_label_overlaps),
+            ("ambiguous_labels", self.ambiguous_labels),
+            ("acute_angles", self.acute_angles),
+            ("wrong_station_order", self.wrong_station_order),
+        ]
+        .into_iter()
+        .filter(|&(_, n)| n != 0)
+    }
+
     fn finish(&mut self) {
-        self.hard_violations = self.missing_stations
-            + self.missing_hops
-            + self.extra_hops
-            + self.off_axis_segments
-            + self.station_hits
-            + self.track_overlaps
-            + self.false_crossings
-            + self.label_track_overlaps
-            + self.label_marker_overlaps
-            + self.label_label_overlaps
-            + self.ambiguous_labels
-            + self.acute_angles
-            + self.wrong_station_order;
+        self.hard_violations = self.hard_errors().map(|(_, count)| count).sum();
         let per_hop = |count: usize| count as f64 / self.hops.max(1) as f64;
         // x/(1+x) keeps even large counts comparable without a flat cutoff.
         let cost = |x: f64| 1.0 - 1.0 / (1.0 + x.max(0.0));
@@ -122,7 +195,6 @@ impl Report {
             - HARD * self.hard_violations as f64
             - BENDS * cost(per_hop(self.bends))
             - TRANSFER_BENDS * cost(per_hop(self.bends_at_interchanges))
-            - SHARP * cost(per_hop(self.bends_over_90))
             - DETOUR_MAX * cost(self.worst_detour - 1.0)
             - DETOUR_COUNT * cost(per_hop(self.detours_over_1_5))
             - RING * cost(self.ring_error / 45.0)
@@ -138,16 +210,40 @@ impl Report {
 /// Compatibility entry point. Assumes station order from Map::assemble and
 /// line indices from the graph. Branch continuations require the network.
 pub fn measure(graph: &Graph, map: &Map) -> Report {
-    evaluate(None, graph, map, Options::default().text_size)
+    evaluate(None, graph, map, Options::default().text_size, &Lines::new())
 }
 
+/// Supply the graph of this network for a normal measurement. Older preview
+/// callers supply the original graph and append both stops and services to
+/// the network. Only appended lines serving those new stops can qualify.
 pub fn measure_network(network: &Network, graph: &Graph, map: &Map) -> Report {
-    measure_with_text_size(network, graph, map, Options::default().text_size)
+    let base = graph.node_of.len();
+    let mut added = Lines::new();
+    if base > 0 && base < network.stations.len() {
+        let last = graph.nodes.iter().flat_map(|n| &n.lines).chain(graph.edges.iter().flat_map(|e| &e.lines)).max();
+        if let Some(&last) = last {
+            let new_stops: BTreeSet<_> = network.stations[base..].iter().map(|s| &s.id).collect();
+            for (i, line) in network.lines.iter().enumerate() {
+                if i > last && line.paths.iter().flatten().any(|s| new_stops.contains(s)) {
+                    added.insert(i);
+                }
+            }
+        }
+    }
+    evaluate(Some(network), graph, map, Options::default().text_size, &added)
+}
+
+/// The caller supplies the IDs of services without a geographic route.
+/// Include their paths and stops in the network, even for a preview that
+/// connects only existing stations. An empty slice checks the full map.
+pub fn measure_preview(network: &Network, graph: &Graph, map: &Map, text_size: f64, added_ids: &[&str]) -> Report {
+    let added = network.lines.iter().enumerate().filter_map(|(i, l)| added_ids.contains(&l.id.as_str()).then_some(i)).collect();
+    evaluate(Some(network), graph, map, text_size, &added)
 }
 
 /// The map stores label baselines but does not store the chosen font size.
 pub fn measure_with_text_size(network: &Network, graph: &Graph, map: &Map, text_size: f64) -> Report {
-    evaluate(Some(network), graph, map, text_size)
+    evaluate(Some(network), graph, map, text_size, &Lines::new())
 }
 
 type Pair = [usize; 2];
@@ -157,8 +253,17 @@ fn pair(a: usize, b: usize) -> Pair {
     [a.min(b), a.max(b)]
 }
 
+// A single line can run both local and express trains. Keep each path's
+// stopping pattern even when both services use the same physical course.
+struct Service {
+    line: usize,
+    path: Vec<usize>,
+    calls: BTreeSet<usize>,
+}
+
 #[derive(Default)]
 struct Reference<'a> {
+    network: Option<&'a Network>,
     ids: BTreeMap<&'a str, usize>,
     real: BTreeMap<usize, Point>,
     stops: BTreeMap<usize, Lines>,
@@ -167,13 +272,14 @@ struct Reference<'a> {
     turns: BTreeMap<(usize, Pair), Lines>,
     transfers: BTreeSet<Pair>,
     interchanges: BTreeSet<usize>,
+    paths: Vec<Service>,
     rings: BTreeSet<(usize, Vec<usize>)>,
     crossings: BTreeSet<(Pair, Pair)>,
 }
 
 impl<'a> Reference<'a> {
     fn new(network: Option<&'a Network>, graph: &Graph, map: &'a Map) -> Self {
-        let mut r = Self::default();
+        let mut r = Self { network, ..Self::default() };
         for n in &graph.nodes {
             if let Some(i) = n.station {
                 r.real.insert(i, n.at);
@@ -201,12 +307,12 @@ impl<'a> Reference<'a> {
             r.interchanges.extend(net.links.iter().flatten().filter_map(|id| r.ids.get(id.as_str()).copied()));
             r.mark_interchanges();
             let neighbours = neighbours(graph);
-            for (line, path) in paths {
-                let path = Self::with_passed_stations(&neighbours, line, &path);
+            for (line, calls) in paths {
+                let path = Self::with_passed_stations(&neighbours, line, &calls);
                 for w in path.windows(2) {
                     r.hops.entry(pair(w[0], w[1])).or_default().insert(line);
                 }
-                r.add_path(line, &path);
+                r.add_path(line, path, calls.into_iter().collect());
             }
         } else {
             let mut stations = map.stations.iter();
@@ -262,14 +368,18 @@ impl<'a> Reference<'a> {
         self.interchanges.extend(self.stops.iter().filter_map(|(&s, lines)| (lines.len() > 1).then_some(s)));
     }
 
-    fn add_path(&mut self, line: usize, path: &[usize]) {
+    fn add_path(&mut self, line: usize, path: Vec<usize>, calls: BTreeSet<usize>) {
         let ring = path.len() >= 4 && path.first() == path.last();
         let mut transfers: Vec<_> = path.iter().copied().filter(|s| self.interchanges.contains(s)).collect();
         if ring {
             if let Some(&first) = transfers.first() {
                 transfers.push(first);
             }
-            self.turns.entry((path[0], pair(path[path.len() - 2], path[1]))).or_default().insert(line);
+            // A service returning along its entry track ends at the
+            // terminus. Joining its two ends would invent a reversal.
+            if path[1] != path[path.len() - 2] {
+                self.turns.entry((path[0], pair(path[path.len() - 2], path[1]))).or_default().insert(line);
+            }
         }
         for w in transfers.windows(2) {
             if w[0] != w[1] {
@@ -302,6 +412,7 @@ impl<'a> Reference<'a> {
                 start = start.max(previous + 1);
             }
         }
+        self.paths.push(Service { line, path, calls });
     }
 
     // A crossing node divides a geographic hop, but has no station marker.
@@ -382,7 +493,8 @@ impl<'a> Reference<'a> {
                     path.push(c);
                     (a, b) = (b, c);
                 }
-                self.add_path(l, &path);
+                let calls = path.iter().copied().filter(|s| self.stops.get(s).is_some_and(|lines| lines.contains(&l))).collect();
+                self.add_path(l, path, calls);
             }
         }
     }
@@ -420,7 +532,7 @@ fn cross(a: Point, b: Point) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 fn norm(a: Point) -> f64 {
-    a[0].hypot(a[1])
+    math::hypot(a[0], a[1])
 }
 fn near(a: Point, b: Point) -> bool {
     norm(sub(a, b)) <= EPS
@@ -429,7 +541,7 @@ fn valid(p: Point) -> bool {
     p.iter().all(|v| v.is_finite())
 }
 fn turn(a: Point, b: Point) -> f64 {
-    cross(a, b).atan2(dot(a, b)).to_degrees()
+    math::atan2(cross(a, b), dot(a, b)).to_degrees()
 }
 
 #[derive(Clone, Copy)]
@@ -492,6 +604,7 @@ impl Bounds {
 }
 
 struct Run {
+    added: bool,
     points: Vec<Point>,
     ends: [Option<usize>; 2],
     // Both orders face in the direction of travel along points.
@@ -536,9 +649,15 @@ fn inversions(a: &[usize], b: &[usize], lines: &Lines) -> usize {
     common.iter().enumerate().map(|(i, x)| common[..i].iter().filter(|&y| y > x).count()).sum()
 }
 
-fn runs(map: &Map, network: Option<&Network>, placed: &BTreeMap<usize, Point>, report: &mut Report) -> Vec<Run> {
-    let lines: BTreeMap<_, _> =
-        network.into_iter().flat_map(|net| net.lines.iter().enumerate()).map(|(i, l)| (l.id.as_str(), i)).collect();
+// Resolve both stop lists and track bundles through the same line table.
+// An invalid index must never alias an existing service.
+fn line_indices(network: Option<&Network>, map: &Map) -> Vec<usize> {
+    let Some(net) = network else { return (0..map.lines.len()).collect() };
+    let lines: BTreeMap<_, _> = net.lines.iter().enumerate().map(|(i, l)| (&l.id, i)).collect();
+    map.lines.iter().map(|l| lines.get(&l.id).copied().unwrap_or(usize::MAX)).collect()
+}
+
+fn runs(map: &Map, lines: &[usize], added: &Lines, placed: &BTreeMap<usize, Point>, report: &mut Report) -> Vec<Run> {
     let lookup = |p| placed.iter().find_map(|(&i, &at)| near(p, at).then_some(i));
     let mut runs = Vec::new();
     for t in &map.tracks {
@@ -549,17 +668,10 @@ fn runs(map: &Map, network: Option<&Network>, placed: &BTreeMap<usize, Point>, r
             continue;
         }
         let ends = [lookup(points[0]), lookup(points[points.len() - 1])];
-        let first: Vec<_> = t
-            .lines
-            .iter()
-            .map(|&i| {
-                if network.is_none() {
-                    return i;
-                }
-                map.lines.get(i).and_then(|l| lines.get(l.id.as_str())).copied().unwrap_or(usize::MAX)
-            })
-            .collect();
-        runs.push(Run { points, ends, last: first.clone(), first });
+        let first: Vec<_> = t.lines.iter().map(|&i| lines.get(i).copied().unwrap_or(usize::MAX)).collect();
+        // A shared bundle carrying any original service is still original track.
+        let added = first.iter().all(|i| added.contains(i));
+        runs.push(Run { added, points, ends, last: first.clone(), first });
     }
 
     // Rejoin pieces at unmarked crossings. A line can cross itself there, so
@@ -593,6 +705,7 @@ fn runs(map: &Map, network: Option<&Network>, placed: &BTreeMap<usize, Point>, r
                 }
                 report.parallel_crossings += inversions(&run.last, &next.first, &set);
                 run.points.extend(next.points.into_iter().skip(1));
+                run.added &= next.added;
                 run.last = next.last;
                 run.ends[1] = next.ends[1];
             }
@@ -603,23 +716,35 @@ fn runs(map: &Map, network: Option<&Network>, placed: &BTreeMap<usize, Point>, r
     joined
 }
 
-fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64) -> Report {
+fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64, added: &Lines) -> Report {
+    // Resolve platforms after identifying preview lines. Collapsing stops
+    // first would hide the boundary between original and appended stations.
+    let physical = network.and_then(|net| graph.physical_stops(net));
+    let (network, graph) = match &physical {
+        Some((net, graph)) => (Some(net), graph),
+        None => (network, graph),
+    };
     let r = Reference::new(network, graph, map);
+    let lines = line_indices(network, map);
+    let mut report = Report { stations: r.stops.len(), hops: r.hops.len(), ..Report::default() };
+    let mut seen = BTreeSet::new();
     let mut placed = BTreeMap::new();
     for s in &map.stations {
-        if let Some(&id) = r.ids.get(s.id.as_str()) {
-            if valid(s.at) {
-                placed.entry(id).or_insert(s.at);
-            }
+        let Some(&id) = r.ids.get(s.id.as_str()) else {
+            report.extra_stations += 1;
+            continue;
+        };
+        report.duplicate_stations += usize::from(!seen.insert(id));
+        let stops: Lines = s.lines.iter().filter_map(|&i| lines.get(i).copied()).collect();
+        if stops.len() != s.lines.len() || stops.contains(&usize::MAX) || r.stops.get(&id) != Some(&stops) {
+            report.wrong_station_lines += 1;
+        }
+        if valid(s.at) {
+            placed.entry(id).or_insert(s.at);
         }
     }
-    let mut report = Report {
-        stations: r.stops.len(),
-        hops: r.hops.len(),
-        missing_stations: r.stops.len().saturating_sub(placed.len()),
-        ..Report::default()
-    };
-    let runs = runs(map, network, &placed, &mut report);
+    report.missing_stations = r.stops.len().saturating_sub(placed.len());
+    let runs = runs(map, &lines, added, &placed, &mut report);
     let mut candidates = BTreeMap::<Pair, Vec<&Run>>::new();
     for run in &runs {
         let Some(hop) = run.hop().filter(|h| r.hops.contains_key(h)) else {
@@ -652,10 +777,12 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64)
         report.extra_hops += courses.len() - usize::from(matches!(best, Some((false, _))));
     }
     let segments = measure_courses(&runs, &mut report);
+    services(&r, &by_hop, &mut report);
+    report.walk_triangles = walking_loops(map);
     junctions(&r, &placed, &by_hop, &mut report);
     collisions(&r, map, &runs, &segments, &mut report);
     let names = labels(&r, &placed, map, &runs, &segments, text_size, &mut report);
-    report.label_flips = label_flips(&r, &by_hop, &names);
+    name_patterns(&r, &by_hop, &names, &mut report);
     report.finish();
     report
 }
@@ -669,9 +796,25 @@ struct Stroke {
     bounds: Bounds,
 }
 
-fn bend(angle: f64, report: &mut Report) {
+// A crossing can split a straight arm into several pieces. Stop at the
+// next corner or station, whichever comes first.
+fn arm(mut points: impl Iterator<Item = Point>) -> f64 {
+    let (Some(start), Some(next)) = (points.next(), points.next()) else { return 0. };
+    let direction = sub(next, start);
+    let mut end = next;
+    for p in points {
+        if turn(direction, sub(p, end)).abs() > EPS {
+            break;
+        }
+        end = p;
+    }
+    norm(sub(end, start))
+}
+
+fn bend(angle: f64, arms: impl FnOnce() -> [f64; 2], report: &mut Report) {
     if angle.abs() > EPS {
         report.bends += 1;
+        report.short_bends += usize::from(arms().iter().any(|&length| length < 0.5));
     }
     if angle.abs() > 90.0 + EPS {
         report.acute_angles += 1;
@@ -698,7 +841,11 @@ fn measure_courses(runs: &[Run], report: &mut Report) -> Vec<Stroke> {
                 report.off_axis_segments += 1;
             }
             if let Some(prev) = previous {
-                bend(turn(prev, v), report);
+                bend(
+                    turn(prev, v),
+                    || [arm(run.points[..=part].iter().rev().copied()), arm(run.points[part..].iter().copied())],
+                    report,
+                );
             }
             previous = Some(v);
             length += d;
@@ -723,8 +870,136 @@ fn measure_courses(runs: &[Run], report: &mut Report) -> Vec<Stroke> {
     strokes
 }
 
+// Identify a physical piece in either direction. Shared trunks and repeated
+// services must not multiply the same pair of bends.
+type Piece = (Pair, usize);
+
+fn count_kinks(edges: &[(Point, Piece)], closed: bool, found: &mut BTreeSet<[Piece; 2]>) {
+    if edges.len() < 3 {
+        return;
+    }
+    let n = edges.len();
+    let previous = |i: usize| if i == 0 { n - 1 } else { i - 1 };
+    let corners: Vec<_> = (usize::from(!closed)..n).filter(|&i| turn(edges[previous(i)].0, edges[i].0).abs() > EPS).collect();
+    for (i, &start) in corners.iter().enumerate() {
+        let end = match corners.get(i + 1) {
+            Some(&end) => end,
+            None if closed && corners.len() > 1 => corners[0],
+            _ => break,
+        };
+        if turn(edges[previous(start)].0, edges[end].0).abs() > EPS {
+            continue;
+        }
+        let span = if end > start { end - start } else { n - start + end };
+        let length: f64 = edges[start..].iter().chain(edges).take(span).map(|e| norm(e.0)).sum();
+        if length <= 3.0 + EPS {
+            let mut key = [edges[start].1, edges[previous(end)].1];
+            key.sort_unstable();
+            found.insert(key);
+        }
+    }
+}
+
+fn services(r: &Reference, runs: &BTreeMap<Pair, &Run>, report: &mut Report) {
+    let mut ranges = BTreeMap::<usize, (f64, f64)>::new();
+    let mut kinks = BTreeSet::new();
+    for Service { line, path, calls } in &r.paths {
+        let mut edges = Vec::new();
+        let mut closed = path.first() == path.last();
+        let mut interval = None;
+        for w in path.windows(2) {
+            let hop = pair(w[0], w[1]);
+            let Some(run) = runs.get(&hop).filter(|t| t.first.contains(line)) else {
+                // Never bridge a missing track when comparing bearings or lengths.
+                count_kinks(&edges, false, &mut kinks);
+                edges.clear();
+                closed = false;
+                interval = None;
+                continue;
+            };
+            if calls.contains(&w[0]) {
+                interval = Some(0.);
+            }
+            let start = edges.len();
+            let parts = run.points.windows(2).enumerate();
+            if run.ends[0] == Some(w[0]) {
+                edges.extend(parts.map(|(i, p)| (sub(p[1], p[0]), (hop, i))));
+            } else {
+                edges.extend(parts.rev().map(|(i, p)| (sub(p[0], p[1]), (hop, i))));
+            }
+            // Express services can pass several physical platforms between calls.
+            if let Some(distance) = &mut interval {
+                *distance += edges[start..].iter().map(|e| norm(e.0)).sum::<f64>();
+                if calls.contains(&w[1]) && distance.is_finite() && *distance > EPS {
+                    let (lo, hi) = ranges.entry(*line).or_insert((*distance, *distance));
+                    *lo = lo.min(*distance);
+                    *hi = hi.max(*distance);
+                }
+            }
+        }
+        count_kinks(&edges, closed, &mut kinks);
+    }
+    report.kinks = kinks.len();
+    let mut ratios: Vec<_> = ranges.values().map(|(lo, hi)| (hi / lo).min(f64::MAX)).collect();
+    ratios.sort_by(f64::total_cmp);
+    if let Some(&worst) = ratios.last() {
+        report.spacing_worst = worst;
+        report.spacing_median = ratios[(ratios.len() - 1) / 2] * 0.5 + ratios[ratios.len() / 2] * 0.5;
+    }
+}
+
+// Split a long link at intermediate walking stops. Drawing A-C over
+// A-B-C on a straight line encloses no area. Count each independent
+// cycle once, including cycles with more than three sides.
+fn walking_loops(map: &Map) -> usize {
+    let mut points = Vec::new();
+    let mut links = BTreeSet::new();
+    for &[a, b] in &map.links {
+        let (Some(u), Some(v)) = (map.stations.get(a), map.stations.get(b)) else { continue };
+        if !valid(u.at) || !valid(v.at) || near(u.at, v.at) {
+            continue;
+        }
+        let [i, j] = [u.at, v.at].map(|p| {
+            points.iter().position(|&q| near(p, q)).unwrap_or_else(|| {
+                points.push(p);
+                points.len() - 1
+            })
+        });
+        links.insert(pair(i, j));
+    }
+    let mut edges = BTreeSet::new();
+    for [a, b] in links {
+        let segment = Segment(points[a], points[b]);
+        let mut stops: Vec<_> = points
+            .iter()
+            .enumerate()
+            .filter(|(_, &p)| segment.distance(p) <= EPS)
+            .map(|(i, &p)| (norm(sub(p, points[a])), i))
+            .collect();
+        stops.sort_by(|u, v| u.0.total_cmp(&v.0));
+        for w in stops.windows(2) {
+            edges.insert(pair(w[0].1, w[1].1));
+        }
+    }
+    let mut group: Vec<_> = (0..points.len()).collect();
+    let mut loops = 0;
+    for [a, b] in edges {
+        let (from, to) = (group[a], group[b]);
+        if from == to {
+            loops += 1;
+        } else {
+            for id in &mut group {
+                if *id == from {
+                    *id = to;
+                }
+            }
+        }
+    }
+    loops
+}
+
 fn cyclic_order(mut rays: Vec<(usize, Point)>) -> Vec<usize> {
-    rays.sort_by(|(i, a), (j, b)| a[1].atan2(a[0]).total_cmp(&b[1].atan2(b[0])).then(i.cmp(j)));
+    rays.sort_by(|(i, a), (j, b)| math::atan2(a[1], a[0]).total_cmp(&math::atan2(b[1], b[0])).then(i.cmp(j)));
     let mut ids: Vec<_> = rays.iter().map(|v| v.0).collect();
     if let Some((start, _)) = ids.iter().enumerate().min_by_key(|(_, i)| *i) {
         ids.rotate_left(start);
@@ -737,7 +1012,19 @@ fn junctions(r: &Reference, placed: &BTreeMap<usize, Point>, runs: &BTreeMap<Pai
     for (&(s, [a, b]), lines) in &r.turns {
         let (Some(left), Some(right)) = (runs.get(&pair(s, a)), runs.get(&pair(s, b))) else { continue };
         let angle = turn(scale(left.outgoing(s), -1.0), right.outgoing(s));
-        bend(angle, report);
+        bend(
+            angle,
+            || {
+                [left, right].map(|run| {
+                    if run.ends[0] == Some(s) {
+                        arm(run.points.iter().copied())
+                    } else {
+                        arm(run.points.iter().rev().copied())
+                    }
+                })
+            },
+            report,
+        );
         if angle.abs() > EPS && r.interchanges.contains(&s) && r.stops.get(&s).is_some_and(|stops| !stops.is_disjoint(lines)) {
             report.bends_at_interchanges += 1;
         }
@@ -892,9 +1179,50 @@ fn real_crossing(r: &Reference, a: &Run, b: &Run) -> bool {
     matches!(u.contact(v, 0.0), Contact::Point(p) if [u.0, u.1, v.0, v.1].iter().all(|&q| !near(q, p)))
 }
 
+// A crossing alternates A B A B around the contact, even if both lines
+// bend there. Looking at just one segment pair loses that distinction.
+fn touching(left: &Run, a: usize, right: &Run, b: usize, p: Point) -> bool {
+    let rays = |run: &Run, part: usize| {
+        let pts = &run.points;
+        let first = if near(p, pts[part]) { part.checked_sub(1)? } else { part };
+        let last = part + 1 + usize::from(near(p, pts[part + 1]));
+        Some([sub(pts[first], p), sub(*pts.get(last)?, p)])
+    };
+    let (Some(u), Some(v)) = (rays(left, a), rays(right, b)) else { return true };
+    // Coincident rays share a positive interval, already counted as overlap.
+    if u.iter().any(|&x| v.iter().any(|&y| turn(x, y).abs() <= EPS)) {
+        return false;
+    }
+    let angle = |d| turn(u[0], d).rem_euclid(360.);
+    (angle(v[0]) < angle(u[1])) == (angle(v[1]) < angle(u[1]))
+}
+
+// Project the second segment onto the first, clipping both ends. The
+// common length is additive if either track is split at a crossing.
+fn parallel_length(a: Stroke, b: Stroke) -> f64 {
+    let d = a.segment.vector();
+    let length = norm(d);
+    let axis = scale(d, 1.0 / length);
+    let start = sub(b.segment.0, a.segment.0);
+    let distance = cross(axis, start).abs();
+    if distance <= a.radius + b.radius + EPS
+        || distance >= 1.0 - EPS
+        || cross(axis, b.segment.vector()).abs() > EPS * norm(b.segment.vector())
+    {
+        return 0.;
+    }
+    let (u, v) = (dot(start, axis), dot(sub(b.segment.1, a.segment.0), axis));
+    let overlap = length.min(u.max(v)) - 0f64.max(u.min(v));
+    if overlap > EPS {
+        overlap
+    } else {
+        0.
+    }
+}
+
 fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report: &mut Report) {
     let mut overlaps = BTreeSet::new();
-    let mut intersections = BTreeMap::<Pair, Vec<Point>>::new();
+    let mut intersections = BTreeMap::<Pair, Vec<(Point, bool)>>::new();
     let mut hits = BTreeSet::new();
     for (i, a) in strokes.iter().enumerate() {
         let left = &runs[a.run];
@@ -911,12 +1239,26 @@ fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report
                 hits.insert((a.run, j));
             }
         }
+        let nearby = a.segment.bounds(1.);
         for b in &strokes[..i] {
+            let right = &runs[b.run];
+            if nearby.intersects(b.bounds) {
+                report.near_parallel += parallel_length(*a, *b);
+            }
             if !a.bounds.intersects(b.bounds) {
                 continue;
             }
             let key = pair(a.run, b.run);
-            match a.segment.contact(b.segment, a.radius + b.radius) {
+            let separate = !left.first.iter().any(|l| right.first.contains(l));
+            let mut contact = a.segment.contact(b.segment, a.radius + b.radius);
+            // Collinear ends can also meet at a single point. Distinct
+            // stations may have been drawn at the same coordinates.
+            if separate && matches!(contact, Contact::None) {
+                if let Some(p) = [a.segment.0, a.segment.1].into_iter().find(|&p| near(p, b.segment.0) || near(p, b.segment.1)) {
+                    contact = Contact::Point(p);
+                }
+            }
+            match contact {
                 Contact::None => {}
                 Contact::Overlap => {
                     overlaps.insert(key);
@@ -925,18 +1267,24 @@ fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report
                     if a.run == b.run && a.part.abs_diff(b.part) == 1 {
                         continue;
                     }
-                    let right = &runs[b.run];
                     let endpoint = |run: &Run| near(p, run.points[0]) || near(p, run.points[run.points.len() - 1]);
                     if a.run != b.run
                         && endpoint(left)
                         && endpoint(right)
-                        && left.ends.iter().flatten().any(|&s| right.ends.contains(&Some(s)))
+                        && left.ends.iter().flatten().any(|&s| {
+                            right.ends.contains(&Some(s))
+                                && (!separate
+                                    || r.stops.get(&s).is_some_and(|lines| {
+                                        [left, right].iter().all(|run| run.first.iter().any(|l| lines.contains(l)))
+                                    }))
+                        })
                     {
                         continue;
                     }
                     let points = intersections.entry(key).or_default();
-                    if !points.iter().any(|&q| near(p, q)) {
-                        points.push(p);
+                    if !points.iter().any(|&(q, _)| near(p, q)) {
+                        let corner = separate && touching(left, a.part, right, b.part, p);
+                        points.push((p, corner));
                     }
                 }
             }
@@ -946,7 +1294,17 @@ fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report
     report.track_overlaps = overlaps.len();
     // A real crossing explains one meeting, not every subsequent recrossing.
     for ([i, j], points) in intersections {
-        report.false_crossings += points.len() - usize::from(real_crossing(r, &runs[i], &runs[j]));
+        let touches = points.iter().filter(|(_, corner)| *corner).count();
+        report.touching_corners += touches;
+        let crossings = points.len() - touches;
+        let (a, b) = (&runs[i], &runs[j]);
+        // Adding a service cannot excuse an old crossing, a self-crossing
+        // or a tangency. Only distinct services can pass through each other.
+        if (a.added || b.added) && !a.first.iter().any(|line| b.first.contains(line)) {
+            report.added_crossings += crossings;
+        } else {
+            report.false_crossings += crossings.saturating_sub(usize::from(real_crossing(r, a, b)));
+        }
     }
 }
 
@@ -960,35 +1318,21 @@ struct Row {
     bounds: Bounds,
 }
 
-fn em(c: char) -> f64 {
-    match c as u32 {
-        0x1100..=0x11ff
-        | 0x2e80..=0xa4cf
-        | 0xac00..=0xd7ff
-        | 0xf900..=0xfaff
-        | 0xfe30..=0xfe6f
-        | 0xff01..=0xff60
-        | 0x20000..=0x323af => 1.0,
-        0x300..=0x36f | 0xfe00..=0xfe0f => 0.0,
-        _ => 0.5,
-    }
-}
-
 impl Row {
     fn new(label: &Label, line: usize, text: &str, size: f64) -> Option<Self> {
-        let w = text.chars().map(em).sum::<f64>() * size;
+        let w = text::text_width(text, size);
         if text.trim().is_empty() || w <= 0.0 || !w.is_finite() {
             return None;
         }
-        let (sin, cos) = label.angle.to_radians().sin_cos();
+        let (sin, cos) = math::sin_cos(label.angle.to_radians());
         let (x, y) = ([cos, sin], [-sin, cos]);
         let dx = match label.anchor {
             Anchor::Start => 0.5,
             Anchor::Middle => 0.0,
             Anchor::End => -0.5,
         };
-        // Baseline with 0.8 em ascent, 0.2 em descent and 1.15 em line spacing.
-        let center = add(label.at, add(scale(x, w * dx), scale(y, (line as f64 * 1.15 - 0.3) * size)));
+        // Baseline with 0.8 em ascent, 0.2 em descent in each row.
+        let center = add(label.at, add(scale(x, w * dx), scale(y, (line as f64 * text::LEADING - 0.3) * size)));
         if !valid(center) {
             return None;
         }
@@ -1008,7 +1352,7 @@ impl Row {
     }
     fn distance(&self, p: Point) -> f64 {
         let v = sub(p, self.center);
-        (dot(v, self.x).abs() - self.half[0]).max(0.0).hypot((dot(v, self.y).abs() - self.half[1]).max(0.0))
+        math::hypot((dot(v, self.x).abs() - self.half[0]).max(0.0), (dot(v, self.y).abs() - self.half[1]).max(0.0))
     }
     fn closest(&self, p: Point) -> Point {
         let v = sub(p, self.center);
@@ -1077,43 +1421,147 @@ struct Name {
     axis: Point,
 }
 
-fn label_flips(r: &Reference, runs: &BTreeMap<Pair, &Run>, names: &BTreeMap<usize, Name>) -> usize {
-    // A corner or fork ends the straight stretch. Termini can still form
-    // a pair with their neighbour. Never bridge a missing name or transfer.
+fn name_patterns(r: &Reference, runs: &BTreeMap<Pair, &Run>, names: &BTreeMap<usize, Name>, report: &mut Report) {
+    let mut important = r.interchanges.clone();
+    for Service { path, .. } in &r.paths {
+        if let [first, .., last] = path.as_slice() {
+            if first != last {
+                important.extend([first, last]);
+            }
+        }
+    }
+    report.missing_important_names = important.iter().filter(|s| !names.contains_key(s)).count();
+    report.missing_ordinary_names = report.stations.saturating_sub(report.labelled + report.missing_important_names);
+    // Ignore bends farther along a hop when classifying the local direction.
     let mut arms = BTreeMap::<usize, Vec<Point>>::new();
     for (&[a, b], run) in runs {
         for s in [a, b] {
             arms.entry(s).or_default().push(run.outgoing(s));
         }
     }
+    for (s, name) in names {
+        if name.axis.iter().all(|v| v.abs() > EPS) && arms.get(s).is_some_and(|dirs| dirs.iter().all(|d| d[0].abs() <= EPS)) {
+            report.slanted_on_vertical += 1;
+        }
+    }
     let ordinary = |s| {
-        if r.interchanges.contains(&s) {
-            return None;
-        }
-        match arms.get(&s)?.as_slice() {
-            [_] => (),
-            &[u, v] if turn(scale(u, -1.0), v).abs() <= EPS => (),
-            _ => return None,
-        }
-        names.get(&s)
+        !r.interchanges.contains(&s)
+            && match arms.get(&s).map(Vec::as_slice) {
+                Some([_]) => true,
+                Some(&[u, v]) => turn(scale(u, -1.0), v).abs() <= EPS,
+                _ => false,
+            }
     };
-    let mut changes = 0;
+    // A transfer continues a straight stretch only on the service that
+    // goes straight through. Another line may leave in the same direction.
+    let mut through = BTreeSet::new();
+    for (&(s, [a, b]), lines) in &r.turns {
+        let (Some(left), Some(right)) = (runs.get(&pair(s, a)), runs.get(&pair(s, b))) else { continue };
+        if turn(scale(left.outgoing(s), -1.), right.outgoing(s)).abs() <= EPS {
+            for &line in lines {
+                if left.first.contains(&line) && right.first.contains(&line) {
+                    through.extend([(s, a, line), (s, b, line)]);
+                }
+            }
+        }
+    }
+    let straight = |s, other, line| arms.get(&s).is_some_and(|v| v.len() == 1) || through.contains(&(s, other, line));
     for (&[a, b], run) in runs {
-        let (Some(left), Some(right)) = (ordinary(a), ordinary(b)) else { continue };
-        let same_line = run.first.iter().any(|l| {
+        let (Some(left), Some(right)) = (names.get(&a), names.get(&b)) else { continue };
+        let serves = |l: &usize| {
             r.stops.get(&a).is_some_and(|lines| lines.contains(l)) && r.stops.get(&b).is_some_and(|lines| lines.contains(l))
-        });
+        };
         let dir = sub(run.points[1], run.points[0]);
-        if !same_line || run.points.windows(2).any(|w| turn(dir, sub(w[1], w[0])).abs() > EPS) {
+        if !run.first.iter().any(serves) || run.points.windows(2).any(|w| turn(dir, sub(w[1], w[0])).abs() > EPS) {
             continue;
         }
         // Both offsets use the same travel direction, even on reversed tracks.
         let unit = scale(dir, 1.0 / norm(dir));
         let (u, v) = (cross(unit, left.offset), cross(unit, right.offset));
         let flipped = u.min(v) < -EPS && u.max(v) > EPS;
-        changes += usize::from(flipped || cross(left.axis, right.axis).abs() > EPS);
+        if ordinary(a) && ordinary(b) {
+            report.label_flips += usize::from(flipped || cross(left.axis, right.axis).abs() > EPS);
+        }
+        if flipped && run.first.iter().any(|&l| serves(&l) && straight(a, b, l) && straight(b, a, l)) {
+            report.side_switches += 1;
+        }
     }
-    changes
+}
+
+// Estimate the area of large gaps, leaving room for station names and
+// ignoring the page margin. A fixed grid keeps the cost bounded even for
+// an isolated outlier. Visit only samples close to each object.
+fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
+    const N: usize = 160;
+    const GAP: f64 = 2.;
+    let stations = map.stations.iter().map(|s| s.at).filter(|&p| valid(p));
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for bounds in strokes
+        .iter()
+        .map(|s| s.bounds)
+        .chain(stations.clone().map(|p| Segment(p, p).bounds(MARKER)))
+        .chain(rows.iter().flatten().map(|r| r.bounds))
+    {
+        for i in 0..2 {
+            lo[i] = lo[i].min(bounds.low[i]);
+            hi[i] = hi[i].max(bounds.high[i]);
+        }
+    }
+    let step = scale(sub(hi, lo), 1. / N as f64);
+    if !valid(step) || step.iter().any(|&d| d <= 0.) {
+        return 0.;
+    }
+    let mut empty = vec![true; N * N];
+    let mut mark = |bounds: Bounds, distance: &dyn Fn(Point) -> f64| {
+        let samples = |i: usize| {
+            let start = ((bounds.low[i] - GAP - lo[i]) / step[i]) as usize;
+            let end = ((bounds.high[i] + GAP - lo[i]) / step[i]).ceil() as usize;
+            start..end.min(N)
+        };
+        for y in samples(1) {
+            for x in samples(0) {
+                let cell = &mut empty[y * N + x];
+                if *cell {
+                    let p = [lo[0] + (x as f64 + 0.5) * step[0], lo[1] + (y as f64 + 0.5) * step[1]];
+                    *cell = distance(p) > GAP;
+                }
+            }
+        }
+    };
+    for s in strokes {
+        mark(s.bounds, &|p| s.segment.distance(p) - s.radius);
+    }
+    for at in stations {
+        mark(Segment(at, at).bounds(MARKER), &|p| norm(sub(p, at)) - MARKER);
+    }
+    for row in rows.iter().flatten() {
+        mark(row.bounds, &|p| row.distance(p));
+    }
+    for &[a, b] in &map.links {
+        if let (Some(u), Some(v)) = (map.stations.get(a), map.stations.get(b)) {
+            let link = Segment(u.at, v.at);
+            if valid(u.at) && valid(v.at) && !near(u.at, v.at) {
+                mark(link.bounds(0.), &|p| link.distance(p));
+            }
+        }
+    }
+    empty.iter().filter(|&&e| e).count() as f64 / empty.len() as f64
+}
+
+// Wrapping can consume whitespace at a break, or split a name without
+// spaces. Preserve every character inside each row, including word spaces.
+fn spells(rows: &[String], name: &str) -> bool {
+    let mut rest = name.trim();
+    for row in rows {
+        let text = row.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let Some(tail) = rest.strip_prefix(text) else { return false };
+        rest = tail.trim_start();
+    }
+    rest.is_empty() && !rows.is_empty()
 }
 
 fn labels(
@@ -1128,11 +1576,18 @@ fn labels(
     let mut names = BTreeMap::new();
     let mut rows: Vec<Vec<Row>> = Vec::new();
     for l in &map.labels {
+        let id = r.ids.get(l.station.as_str()).copied();
+        if let Some(net) = r.network {
+            let correct = id
+                .and_then(|i| net.stations.get(i))
+                .is_some_and(|s| spells(&l.text, &s.name) || s.names.values().any(|name| spells(&l.text, name)));
+            report.wrong_labels += usize::from(!correct);
+        }
         let text: Vec<_> = l.text.iter().enumerate().filter_map(|(i, s)| Row::new(l, i, s, size)).collect();
         if text.is_empty() {
             continue;
         }
-        if let Some(&id) = r.ids.get(l.station.as_str()).filter(|id| placed.contains_key(id)) {
+        if let Some(id) = id.filter(|id| placed.contains_key(id)) {
             let at = placed[&id];
             if let Some(row) = text.iter().min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))) {
                 names.entry(id).or_insert(Name { offset: sub(row.center, at), axis: row.x });
@@ -1147,6 +1602,7 @@ fn labels(
             rows.iter().filter(|other| other.iter().any(|a| text.iter().any(|b| a.overlaps(b)))).count();
         rows.push(text);
     }
+    report.empty = empty_area(map, strokes, &rows);
     report.labelled = names.len();
     report.horizontal_ratio = names.values().filter(|name| name.axis[1].abs() < EPS).count() as f64 / names.len().max(1) as f64;
     names

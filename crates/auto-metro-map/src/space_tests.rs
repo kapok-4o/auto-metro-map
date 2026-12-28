@@ -1,4 +1,4 @@
-use crate::{graph, label, order, quality, route, shape, Map, Network, Options};
+use crate::{graph, label, math, order, quality, route, shape, Map, Network, Options};
 use std::time::Instant;
 
 fn extent(map: &Map) -> [f64; 2] {
@@ -47,6 +47,14 @@ fn cities() {
             extent(&before), extent(&after), elapsed, took, result.station_hits, report.hard_violations, result.hard_violations
         );
         check_geometry(&graph, &before, &after);
+        for label in after.labels.iter().filter(|l| l.angle != 0.) {
+            let station = after.stations.iter().find(|s| s.id == label.station).unwrap();
+            let horizontal = after
+                .tracks
+                .iter()
+                .any(|track| track.points.windows(2).any(|w| w.contains(&station.at) && (w[0][1] - w[1][1]).abs() < 1e-8));
+            assert!(horizontal, "{city}: angled label without a horizontal track at {}", station.id);
+        }
         assert_eq!(result.labelled, result.stations, "{city}");
         assert_eq!((result.hard_violations, result.ambiguous_labels, result.label_flips), (0, 0, 0), "{city}");
         for (&[a, b], &[i, j]) in before.links.iter().zip(&after.links) {
@@ -84,7 +92,7 @@ fn check_geometry(graph: &graph::Graph, before: &Map, after: &Map) {
                 let (x, y) = (station.at[0] - w[0][0], station.at[1] - w[0][1]);
                 let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
                 let t = ((x * dx + y * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
-                assert!((x - t * dx).hypot(y - t * dy) > 0.2 + 0.08 * new.lines.len() as f64);
+                assert!(math::hypot(x - t * dx, y - t * dy) > 0.2 + 0.08 * new.lines.len() as f64);
             }
         }
     }
@@ -112,7 +120,7 @@ fn chain(points: &[[f64; 2]], closed: bool) -> (Network, graph::Graph, route::Ro
 }
 
 fn length(path: &[[f64; 2]]) -> f64 {
-    path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+    path.windows(2).map(|w| math::hypot(w[1][0] - w[0][0], w[1][1] - w[0][1])).sum()
 }
 
 #[test]
@@ -177,7 +185,7 @@ fn a_bend_cannot_move_through_an_isolated_stop() {
         let at = |i: usize| -> [f64; 2] { std::array::from_fn(|j| t * fit.at[i][j] + (1. - t) * route.at[i][j]) };
         let [x, y] = at(3);
         let nearest = y.clamp(at(1)[1], at(2)[1]);
-        assert!((x - at(1)[0]).hypot(y - nearest) > 0.28);
+        assert!(math::hypot(x - at(1)[0], y - nearest) > 0.28);
     }
 }
 
@@ -232,4 +240,26 @@ fn a_name_can_take_priority_over_an_impossibly_short_walk() {
     let map = crate::finish(&net, &graph, &routed, &Options::default());
     assert_eq!(map.labels.len(), 2);
     assert!(length(&[map.stations[0].at, map.stations[1].at]) > 0.1);
+}
+
+#[test]
+fn choose_by_coverage_then_faults_then_shape() {
+    let drawing = |labelled, hard_violations, bends, spacing, lost: Vec<usize>| crate::Candidate {
+        map: Map::default(),
+        report: quality::Report { labelled, hard_violations, bends, spacing, ..Default::default() },
+        lost,
+        crowded: Vec::new(),
+    };
+    // The missing sets need not be nested. An exchange can still make
+    // room for another station or restore the more important transfer.
+    let mut best = drawing(1, 0, 0, 1., vec![1, 1]);
+    best.consider(drawing(2, 0, 3, 1.7, vec![4]));
+    assert_eq!(best.report.labelled, 2);
+    best.consider(drawing(2, 0, 3, 1.7, vec![1]));
+    assert_eq!(best.lost, [1]);
+    best.consider(drawing(2, 1, 0, 1., vec![1]));
+    assert_eq!(best.report.hard_violations, 0);
+    best.consider(drawing(2, 0, 2, 2., vec![1]));
+    best.consider(drawing(2, 0, 2, 1.5, vec![1]));
+    assert_eq!((best.report.bends, best.report.spacing), (2, 1.5));
 }

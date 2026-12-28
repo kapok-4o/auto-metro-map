@@ -18,6 +18,9 @@ type Exports = {
 export type Stop = { id: string; name?: string; at?: Point }
 export type NewLine = { id: string; name: string; short: string; color: string; stops: Stop[] }
 
+type Preview = { level: number; compromised: boolean }
+type Addition = Drawing & Preview & { blockages: { from: number; to: number; obstacle: string }[] }
+
 export function wrap(instance: WebAssembly.Instance) {
   const wasm = instance.exports as unknown as Exports
   const encoder = new TextEncoder()
@@ -39,9 +42,12 @@ export function wrap(instance: WebAssembly.Instance) {
       if (map.error || !map.stations?.length) throw { code: 'layout', field: '' }
       return map
     },
-    addLine(map: Drawing, line: NewLine, options: Options): Drawing {
+    addLine(map: Drawing, line: NewLine, options: Options): Addition {
       const result = JSON.parse(call('add_line', { map, line, options }))
-      if (result.error || !result.stations?.length) throw { code: 'route', field: '' }
+      if (result.error || !result.stations?.length) {
+        const field = Number.isInteger(result.from) ? `${result.from + 1}:${result.to + 1}` : ''
+        throw { code: 'route', field }
+      }
       return result
     },
     render(map: Drawing, { dark, text_size } = defaults) {
@@ -78,11 +84,13 @@ export function prepare(engine: Engine, network: Network, options: Options) {
 export type Base = ReturnType<typeof prepare>
 
 export function renderMap(engine: Engine, network: Network, base: Base, options: Options, draft?: NewLine) {
-  const map = draft ? engine.addLine(base.map, draft, options) : base.map
+  const added = draft && engine.addLine(base.map, draft, options)
+  const preview = added && { level: added.level, compromised: added.compromised }
+  const map = added ?? base.map
   const svg = engine.render(map, options)
   const geography = createMorph(network, map).frame(0)
   const geoSvg = engine.render(geography, options)
-  return { ...base, network, map, svg, geoSvg }
+  return { ...base, network, map, svg, geoSvg, preview }
 }
 
 // Only geometric and language changes need a new layout.

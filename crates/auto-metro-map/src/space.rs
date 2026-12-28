@@ -7,7 +7,7 @@
 
 use crate::{
     graph::Graph,
-    label,
+    label, math,
     model::{Network, Options, Point},
     route::Routed,
 };
@@ -29,6 +29,17 @@ pub fn open_up(network: &Network, graph: &Graph, routed: &Routed, crowded: &[usi
     routed.clone()
 }
 
+pub(crate) fn dilate(routed: &Routed, factor: f64) -> Option<Routed> {
+    let mut larger = routed.clone();
+    for p in larger.at.iter_mut().chain(larger.paths.iter_mut().flatten()) {
+        *p = p.map(|v| v * factor);
+        if !p.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+    }
+    Some(larger)
+}
+
 fn delta(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -47,7 +58,7 @@ fn bearing(a: Point, b: Point) -> Option<Point> {
     if [x, y].into_iter().zip(step).any(|(v, s)| (v - s * length).abs() > 1e-8) {
         return None;
     }
-    Some(step.map(|v| v / step[0].hypot(step[1])))
+    Some(step.map(|v| v / math::hypot(step[0], step[1])))
 }
 
 // All linear forms are homogeneous. Scaling the solution can therefore
@@ -142,7 +153,7 @@ impl Problem {
         for &[a, b] in &graph.links {
             let (left, right) = (stops.get(a)?, stops.get(b)?);
             let [x, y] = delta(*routed.at.get(b)?, *routed.at.get(a)?);
-            let d = x.hypot(y);
+            let d = math::hypot(x, y);
             if a == b {
                 continue;
             }
@@ -263,7 +274,7 @@ impl Problem {
             for (walk, (pos, lag)) in self.walks.iter().zip(&mut walks) {
                 let d = walk.axes.each_ref().map(|row| value(row, &x));
                 let trial: Point = std::array::from_fn(|k| 1.6 * d[k] - 0.6 * pos[k] + lag[k]);
-                let dtrial = trial[0].hypot(trial[1]);
+                let dtrial = math::hypot(trial[0], trial[1]);
                 let scale = (walk.cap / dtrial).min(1.);
                 for k in 0..2 {
                     error = error.max((d[k] - pos[k]).abs());
@@ -291,7 +302,7 @@ impl Problem {
         // The motion check below rechecks all physical clearances.
         for walk in &self.walks {
             let [a, b] = walk.axes.each_ref().map(|r| value(r, &x));
-            scale = scale.min(walk.limit * (1. - 1e-9) / a.hypot(b));
+            scale = scale.min(walk.limit * (1. - 1e-9) / math::hypot(a, b));
         }
         Some(self.coords.as_chunks::<2>().0.iter().map(|r| [value(&r[0], &x) * scale, value(&r[1], &x) * scale]).collect())
     }
@@ -414,7 +425,7 @@ impl Mesh {
                 let [x, y] = delta(self.points[v], self.points[prev]);
                 let [u, w] = delta(self.points[next], self.points[v]);
                 let cross = x * w - y * u;
-                if cross.abs() > 1e-9 * x.hypot(y) * u.hypot(w) {
+                if cross.abs() > 1e-9 * math::hypot(x, y) * math::hypot(u, w) {
                     if turn * cross < 0. {
                         break;
                     }
@@ -557,7 +568,9 @@ fn lengths(mesh: &Mesh, graph: &Graph, stops: &[Stop], size: f64, retry: bool, p
         let target = if retry && graph.links.is_empty() {
             old.max(typical * fraction)
         } else if retry {
-            (old + extra * 1.4).max(1.1 * typical * fraction)
+            // Leave a little slack for neighbours displaced by the opening.
+            // Larger increases tend to pull linked platforms apart.
+            (1.05 * old + extra * 1.4).max(1.1 * typical * fraction)
         } else {
             typical * fraction + (shared + transfer) * 0.5
         }

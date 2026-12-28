@@ -3,6 +3,7 @@
 
 use crate::{
     graph::Graph,
+    math,
     model::{Options, Point},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +43,7 @@ fn unit(a: Point) -> Point {
 }
 
 pub(crate) fn distance(a: Point, b: Point) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
+    math::hypot(a[0] - b[0], a[1] - b[1])
 }
 
 fn mean(p: &[Point]) -> Point {
@@ -239,7 +240,7 @@ fn rounded(n: usize, width: f64, height: f64) -> Vec<Point> {
             if t <= 0.0 {
                 break;
             }
-            let (sin, cos) = (t.min(arc) / r).sin_cos();
+            let (sin, cos) = math::sin_cos(t.min(arc) / r);
             q = add(q, add(mul(v, r * sin), mul(normal(v), r * (1. - cos))));
             t -= arc;
             if t <= 0.0 {
@@ -279,7 +280,7 @@ fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
             *p = add(mul(sub(*p, mid), spacing), centre);
         }
         let lengths = (0..n).map(|i| distance(shape[i], shape[(i + 1) % n]));
-        let uneven = lengths.map(|d| (d - 1.0).powi(2)).sum::<f64>();
+        let uneven = lengths.map(|d| math::square(d - 1.0)).sum::<f64>();
         // Bound the search on long rings to the neighbourhood of the
         // nearest start. Each candidate still scores every station.
         let start = (0..n).min_by(|&i, &j| distance(shape[i], source[0]).total_cmp(&distance(shape[j], source[0]))).unwrap_or(0);
@@ -300,7 +301,7 @@ fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
                 error += dot(sub(q, p), sub(q, p));
             }
             let shift = [0, 1].map(|k| if low[k] <= high[k] { 0.0_f64.clamp(low[k], high[k]) } else { (low[k] + high[k]) * 0.5 });
-            let penalty: f64 = (0..2).map(|k| (low[k] - high[k]).max(0.0).powi(2)).sum();
+            let penalty: f64 = (0..2).map(|k| math::square((low[k] - high[k]).max(0.0))).sum();
             let score = error + dot(shift, shift) * n as f64 + 20. * uneven + 1e4 * penalty;
             if score < cost {
                 cost = score;
@@ -315,7 +316,7 @@ fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
         fit((0..n)
             .map(|i| {
                 let p = q;
-                let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).sin_cos();
+                let (s, c) = math::sin_cos(std::f64::consts::TAU * i as f64 / n as f64);
                 q = add(q, [c, s]);
                 p
             })
@@ -433,7 +434,7 @@ fn order(i: usize, ns: &mut [usize], p: &[Point]) {
     ns.sort_by(|&a, &b| {
         let angle = |j: usize| {
             let v = sub(p[j], p[i]);
-            v[1].atan2(v[0])
+            math::atan2(v[1], v[0])
         };
         angle(a).total_cmp(&angle(b)).then(a.cmp(&b))
     });
@@ -580,10 +581,10 @@ fn bends(p: &mut [Point], pinned: &[bool], turns: &[Turn]) {
         if dot(u, v) >= limit * norm(u) * norm(v) {
             continue;
         }
-        let angle = dot(normal(u), v).atan2(dot(u, v));
+        let angle = math::atan2(dot(normal(u), v), dot(u, v));
         let ga = mul(normal(u), 1. / dot(u, u).max(0.1));
         let gb = mul(normal(v), 1. / dot(v, v).max(0.1));
-        let change = angle.signum() * limit.acos() - angle;
+        let change = angle.signum() * math::acos(limit) - angle;
         project(p, pinned, [(a, ga), (i, mul(add(ga, gb), -1.0)), (b, gb)], change);
     }
 }
@@ -634,9 +635,9 @@ fn refine(hops: &[Hop], p: &mut [Point], pinned: &[bool], turns: &[Turn], raw: &
             let e = length.clamp(0.99, 1.025) - length;
             // A distant express stop should not drag its local neighbours
             // across town to save a single long hop.
-            let delta = mul(along, if e < 0.0 { e / (1. + (e / 0.48).powi(4)) } else { e });
+            let delta = mul(along, if e < 0.0 { e / (1. + math::fourth(e / 0.48)) } else { e });
             let pull = if t > 0. {
-                off / (1. + (off / (0.20 * t + 0.035)).powi(4))
+                off / (1. + math::fourth(off / (0.20 * t + 0.035)))
             } else if off.abs() < 0.06 {
                 off
             } else {
@@ -847,7 +848,7 @@ mod tests {
             let v = sub(c, b);
             min = min.min(norm(u));
             max = max.max(norm(u));
-            turns.push(dot(normal(u), v).atan2(dot(u, v)).to_degrees());
+            turns.push(math::atan2(dot(normal(u), v), dot(u, v)).to_degrees());
         }
         // A straight station on a side is not a corner. Use the eight
         // largest turns in the direction of travel in both drawings.
@@ -870,7 +871,7 @@ mod tests {
         let mut min = f64::INFINITY;
         for &[a, b] in hops {
             let v = sub(p[b], p[a]);
-            let angle = v[1].atan2(v[0]).to_degrees();
+            let angle = math::atan2(v[1], v[0]).to_degrees();
             let d = norm(v);
             min = min.min(d);
             max = max.max(d);
@@ -903,7 +904,7 @@ mod tests {
         for &[a, i, b] in &lines.through {
             let turn = |q: &[Point]| {
                 let (u, v) = (sub(q[i], q[a]), sub(q[b], q[i]));
-                dot(normal(u), v).atan2(dot(u, v)).abs().to_degrees()
+                math::atan2(dot(normal(u), v), dot(u, v)).abs().to_degrees()
             };
             if turn(raw) < 90.0 && turn(p) > 90. + EPS {
                 sharp += 1;
@@ -972,7 +973,7 @@ mod tests {
         let mut g = Graph::default();
         for i in 0..400 {
             let (x, y) = (i % 20, i / 20);
-            let at = [x as f64 + 0.15 * (i as f64).cos(), y as f64 + 0.1 * (i as f64).sin()];
+            let at = [x as f64 + 0.15 * math::cos(i as f64), y as f64 + 0.1 * math::sin(i as f64)];
             g.nodes.push(Node { at, station: Some(i), ..Default::default() });
             if x > 0 {
                 g.edges.push(Edge { ends: [i - 1, i], lines: vec![y] });
@@ -1012,7 +1013,7 @@ mod tests {
     fn circuit(n: usize, stretch: f64) -> Graph {
         let nodes = (0..n)
             .map(|i| {
-                let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).sin_cos();
+                let (s, c) = math::sin_cos(std::f64::consts::TAU * i as f64 / n as f64);
                 Node { at: [c * stretch, s], station: Some(i), ..Default::default() }
             })
             .collect();

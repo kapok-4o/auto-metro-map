@@ -1,6 +1,6 @@
 //! The order of lines that run side by side.
 
-use crate::{graph::Graph, model::Point, route::Routed};
+use crate::{graph::Graph, math, model::Point, route::Routed};
 use std::cmp::Ordering;
 
 const EXACT_LIMIT: usize = 8;
@@ -436,7 +436,7 @@ fn normalize(point: Point) -> Option<Point> {
     if !point.iter().all(|value| value.is_finite()) {
         return None;
     }
-    let length = point[0].hypot(point[1]);
+    let length = math::hypot(point[0], point[1]);
     (length > 1e-9).then_some([point[0] / length, point[1] / length])
 }
 

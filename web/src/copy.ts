@@ -4,6 +4,10 @@ import type { Problem } from './network.ts'
 export const copy = {
   en: {
     geo: 'Geography', diagram: 'Diagram', add: 'Add a line', undo: 'Undo', cancel: 'Cancel', done: 'Confirm',
+    preview: (level: number, compromised: boolean) => compromised
+      ? `Level ${level} preview may overlap existing lines, stations or names.`
+      : `Level ${level} preview ${['uses the standard limits', 'allows a longer route or a nearby stop',
+        'uses tighter spacing', 'uses tighter spacing', 'allows stops to shift'][level]}.`,
     draw: 'Tap stations or empty space in order.', code: 'Code', data: 'City examples', stops: (n: number) => n + (n === 1 ? ' stop' : ' stops'),
     newLine: (n: number) => 'Line N' + n, newStop: (n: number) => 'Stop ' + n,
     title: 'auto-metro-map', city: 'City', open: 'Open JSON', drop: 'Drop a network JSON file here.',
@@ -16,6 +20,9 @@ export const copy = {
   },
   zh: {
     geo: '真实位置', diagram: '线路图', add: '加一条线', undo: '撤销', cancel: '取消', done: '确认',
+    preview: (level: number, compromised: boolean) => compromised
+      ? `第 ${level} 级预览，可能压住原有线路、车站或站名。`
+      : `第 ${level} 级预览，${['符合常规限制', '允许绕行或就近落站', '放宽了间距限制', '进一步放宽了间距限制', '允许移动新站'][level]}。`,
     draw: '按顺序点车站或空白处。', code: '源代码', data: '示例城市数据', stops: (n: number) => n + ' 站',
     newLine: (n: number) => 'N' + n + ' 线', newStop: (n: number) => '新站 ' + n,
     title: '地铁线路图', city: '城市', open: '打开 JSON', drop: '请把线网 JSON 文件拖到这里。',
@@ -47,7 +54,10 @@ export function explain({ code, field }: Problem, locale: Locale) {
     empty: ['At least one route must connect two different stations.', '至少要有一条线路连接两个不同的车站。'],
     read: ['The network could not be read as UTF-8 text.', '无法将线网文件读取为 UTF-8 文本。'],
     engine: ['Reload the page to restart the map engine.', '绘图程序无法运行，请刷新页面重试。'],
-    route: ['No route here. Undo the last stop and try another point.', '这里无法布线。请撤销上一个站，换个位置。'],
+    route: field
+      ? [`No visible track fits between stops ${line} and ${column}. Try moving a stop.`,
+        `第 ${line} 站到第 ${column} 站之间画不出可见的轨道，请换个落站位置。`]
+      : ['No route here. Undo the last stop and try another point.', '这里无法布线。请撤销上一个站，换个位置。'],
     layout: ['The map engine could not place these stations.', '绘图程序无法为这些车站排出线路图。'],
     export: ['The image could not be exported at this size.', '当前尺寸的图片无法导出，请尝试更小的倍率。'],
     single: ['Open one network file at a time.', '请一次打开一个线网文件。'],

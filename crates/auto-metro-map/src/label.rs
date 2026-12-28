@@ -1,16 +1,18 @@
 //! Fit each name next to its marker before comparing positions along a straight track.
 //! A missing name can be retried after spacing changes. A misleading name cannot.
 
+pub use crate::text::text_width;
 use crate::{
     graph::Graph,
-    model::{Anchor, Label, Network, Options, Point, Station},
+    math,
+    model::{Anchor, Label, Map, Network, Options, Point, Station},
     route::Routed,
+    text::{advance, cjk, em, LEADING},
 };
 use std::{cmp::Reverse, collections::BTreeSet, f64::consts::FRAC_1_SQRT_2};
 
 const MARKER: f64 = 0.2;
 const HALF_LINE: f64 = 0.08;
-const LEADING: f64 = 1.15;
 const PAD: f64 = 0.01;
 const EAST: Point = [1., 0.];
 const UPHILL: Point = [FRAC_1_SQRT_2, -FRAC_1_SQRT_2];
@@ -20,41 +22,6 @@ pub(crate) fn name<'a>(station: &'a Station, language: &str) -> &'a str {
         Some(text) if !language.is_empty() && !text.trim().is_empty() => text,
         _ => &station.name,
     }
-}
-
-fn cjk(c: char) -> bool {
-    matches!(c as u32, 0x1100..=0x11ff | 0x2e80..=0xa4cf | 0xa960..=0xa97f | 0xac00..=0xd7ff |
-        0xf900..=0xfaff | 0xfe30..=0xfe6f | 0xff01..=0xff60 | 0x20000..=0x323af)
-}
-
-// The quality report uses half an em for Latin text. Allow extra room for
-// proportional fonts, but never reserve less than that report measures.
-fn em(c: char) -> f64 {
-    match c {
-        '\u{300}'..='\u{36f}' | '\u{fe00}'..='\u{fe0f}' => 0.,
-        _ if cjk(c) => 1.,
-        _ => 0.5,
-    }
-}
-
-fn advance(c: char) -> f64 {
-    match c {
-        '\u{200b}'..='\u{200d}' => 0.,
-        _ if em(c) != 0.5 => em(c),
-        _ if c as u32 >= 0x1f000 => 1.,
-        'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '\'' | '’' | '|' | ' ' => 0.28,
-        't' | 'f' | 'r' | '-' | '(' | ')' | '/' => 0.4,
-        'M' | 'W' | '@' | '%' => 0.94,
-        'm' | 'w' => 0.84,
-        _ if c.is_uppercase() => 0.7,
-        _ if c.is_numeric() => 0.63,
-        _ => 0.56,
-    }
-}
-
-/// Estimate the width of one row in grid cells.
-pub fn text_width(text: &str, text_size: f64) -> f64 {
-    text.chars().map(advance).sum::<f64>().max(text.chars().map(em).sum()) * text_size
 }
 
 fn split_name(text: &str) -> Option<[&str; 2]> {
@@ -89,40 +56,45 @@ fn wrap_pair(text: &str) -> Option<[&str; 2]> {
         "街",
         "桥",
     ];
-    let middle = text_width(text, 1.) * 0.5;
-    // A compound place name can wrap before a complete suffix. Keep
-    // both slices intact, without inserting a hyphen into the name.
-    let compound = ["straße", "platz", "brücke", "damm", "allee", "bahnhof", "garten", "markt", "kirche"];
-    let compound_break = if !east_asian && !text.contains(char::is_whitespace) && text.chars().count() >= 11 {
-        compound.iter().find_map(|s| text.strip_suffix(s).map(str::len))
-    } else {
-        None
-    };
+    // Only split at a word boundary. Within CJK text a known suffix
+    // is useful, but a single character on either row is too little.
     let mut best = None;
     let mut difference = f64::INFINITY;
-    let mut before = 0.;
     let mut protected = 0;
     let mut previous = ' ';
+    let mut total = [0., 0.];
+    for c in text.chars() {
+        total[0] += advance(c);
+        total[1] += em(c);
+    }
+    let mut before = [0_f64; 2];
+    let mut trimmed = before;
     for (i, c) in text.char_indices() {
-        let mut boundary = compound_break == Some(i)
-            || c.is_whitespace()
-            || matches!(c, '〈' | '（' | '(')
-            || matches!(previous, '-' | '‐' | '–' | '·' | '・');
+        let mut boundary =
+            previous.is_whitespace() || matches!(c, '〈' | '（' | '(') || matches!(previous, '-' | '‐' | '–' | '·' | '・');
         if east_asian && i >= protected {
             if let Some(suffix) = suffixes.iter().find(|&&s| text[i..].starts_with(s)) {
                 protected = i + suffix.len();
                 boundary = true;
             }
         }
-        if boundary && i > 0 && (before - middle).abs() < difference {
-            let (a, b) = text.split_at(i);
-            let rows = [a.trim_end(), b.trim_start()];
-            if rows.iter().all(|s| !s.is_empty()) {
-                difference = (before - middle).abs();
-                best = Some(rows);
+        if boundary && !c.is_whitespace() && i > 0 {
+            let left = trimmed[0].max(trimmed[1]);
+            let right = (total[0] - before[0]).max(total[1] - before[1]);
+            let delta = (left - right).abs();
+            if delta < difference {
+                let rows = [text[..i].trim_end(), &text[i..]];
+                if rows.iter().all(|s| !s.is_empty() && (!east_asian || s.chars().nth(1).is_some())) {
+                    difference = delta;
+                    best = Some(rows);
+                }
             }
         }
-        before += advance(c);
+        before[0] += advance(c);
+        before[1] += em(c);
+        if !c.is_whitespace() {
+            trimmed = before;
+        }
         previous = c;
     }
     best
@@ -141,7 +113,7 @@ fn offset(p: Point, [x, y]: Point, u: f64, v: f64) -> Point {
     [p[0] + u * x - v * y, p[1] + u * y + v * x]
 }
 fn unit([x, y]: Point) -> Option<Point> {
-    let len = x.hypot(y);
+    let len = math::hypot(x, y);
     (len.is_finite() && len > 1e-9).then_some([x / len, y / len])
 }
 
@@ -260,6 +232,8 @@ impl Choice {
     fn angle(self) -> f64 {
         if self.rect.axis == EAST {
             0.
+        } else if self.rect.axis[1] > 0. {
+            45.
         } else {
             -45.
         }
@@ -290,6 +264,7 @@ impl Choice {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Typeset {
     half: Point,
     row_widths: [f64; 3],
@@ -306,7 +281,7 @@ fn wrap_three(text: &str) -> Option<[&str; 3]> {
     for (k, &i) in breaks.iter().enumerate() {
         for &j in &breaks[k + 1..] {
             let lines = [&text[..i], text[i..j].trim(), text[j..].trim()];
-            if lines.iter().all(|s| !s.is_empty()) {
+            if lines.iter().all(|s| !s.is_empty() && (!s.chars().any(cjk) || s.chars().nth(1).is_some())) {
                 let w = lines.map(|s| text_width(s, 1.)).into_iter().fold(0., f64::max);
                 if w < width {
                     width = w;
@@ -329,14 +304,28 @@ fn wrap_three(text: &str) -> Option<[&str; 3]> {
 
 impl Typeset {
     fn new(rows: [&str; 3], size: f64) -> Self {
-        let count = rows.iter().filter(|r| !r.is_empty()).count();
-        let width = rows.into_iter().map(|s| text_width(s, size)).fold(0., f64::max);
-        let height = 1.1 + LEADING * (count as f64 - 1.);
-        Self {
-            half: [width / 2., height * size / 2.],
-            row_widths: rows.map(|s| s.chars().map(em).sum::<f64>() * size),
-            rows: count,
+        Self::measure(rows.into_iter().filter(|row| !row.is_empty()), size)
+    }
+
+    fn drawn(label: &Label, size: f64) -> Self {
+        Self::measure(label.text.iter().map(String::as_str), size)
+    }
+
+    fn measure<'a>(lines: impl Iterator<Item = &'a str>, size: f64) -> Self {
+        let mut row_widths = [0.; 3];
+        let mut width = 0_f64;
+        let mut rows = 0_usize;
+        for line in lines {
+            let w = text_width(line, size);
+            width = width.max(w);
+            // Imported labels can have more rows than the three we place.
+            if let Some(slot) = row_widths.get_mut(rows) {
+                *slot = w;
+            }
+            rows += 1;
         }
+        let height = 1.1 + LEADING * rows.saturating_sub(1) as f64;
+        Self { half: [width / 2., height * size / 2.], row_widths, rows }
     }
 
     // A short second row leaves part of the bounding box empty. Measure
@@ -417,13 +406,13 @@ struct Nearby<'a> {
 impl Nearby<'_> {
     fn check(&self, n: usize, at: Point, choice: Choice, gap2: f64) -> Stage {
         let rect = choice.rect;
-        if !rect.center.into_iter().all(f64::is_finite) || !gap2.is_finite() || rect.distance2(at) <= (MARKER + PAD).powi(2) {
+        if !rect.center.into_iter().all(f64::is_finite) || !gap2.is_finite() || rect.distance2(at) <= math::square(MARKER + PAD) {
             return Stage::Clearance;
         }
         let mut stage = Stage::Labels;
         for &p in &self.markers {
             let d2 = rect.distance2(p);
-            if d2 <= (MARKER + PAD).powi(2) {
+            if d2 <= math::square(MARKER + PAD) {
                 return Stage::Clearance;
             }
             if d2 < 4. * gap2 {
@@ -444,11 +433,247 @@ impl Nearby<'_> {
     }
 }
 
+pub(crate) struct Walk {
+    pub ends: [usize; 2],
+    pub points: Vec<Point>,
+}
+
+impl Walk {
+    // If a crowded station has no second site for its name, try the
+    // two corners on either end of that name. Keep the same platforms.
+    fn around(&mut self, boxes: &[Rect], markers: &[(usize, Point)], radius: f64) {
+        let &[a, b] = self.points.as_slice() else { return };
+        let obstruction = |a, b| {
+            let stroke = Stroke { a, b, normal: unit(sub(b, a)).map(normal).unwrap_or(EAST), radius, ends: self.ends.map(Some) };
+            boxes.iter().find(|&&rect| Blocked::new(rect, &stroke).contains(0., 0.))
+        };
+        let Some(rect) = obstruction(a, b) else { return };
+        let [w, h] = rect.half.map(|v| v + radius + 3. * PAD);
+        // A trip around a long name must still look like a local transfer.
+        let mut limit = math::hypot(b[0] - a[0], b[1] - a[1]) + 2.5;
+        let mut best = None;
+        let mut consider = |path: &[Point]| {
+            let len = path.array_windows().map(|&[x, y]| math::hypot(y[0] - x[0], y[1] - x[1])).sum::<f64>();
+            if len >= limit {
+                return;
+            }
+            for &[x, y] in path.array_windows() {
+                if obstruction(x, y).is_some() {
+                    return;
+                }
+                let d = sub(y, x);
+                for &(n, m) in markers {
+                    if self.ends.contains(&n) {
+                        continue;
+                    }
+                    let t = (dot(sub(m, x), d) / dot(d, d).max(1e-12)).clamp(0., 1.);
+                    let gap = sub(m, offset(x, d, t, 0.));
+                    if dot(gap, gap) < math::square(MARKER + radius) {
+                        return;
+                    }
+                }
+            }
+            limit = len;
+            best = Some(path.to_vec());
+        };
+        for (u, v) in [(w, h), (w, -h), (-w, h), (-w, -h)] {
+            let p = offset(rect.center, rect.axis, u, v);
+            for q in [offset(rect.center, rect.axis, u, -v), offset(rect.center, rect.axis, -u, v)] {
+                consider(&[a, p, q, b]);
+            }
+        }
+        // The marker beside a name can block both of its near corners.
+        // Try a single bend beyond the marker on either side of the link.
+        if let Some(axis) = unit(sub(b, a)) {
+            let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            for step in 1..=8 {
+                for sign in [-1., 1.] {
+                    consider(&[a, offset(mid, axis, 0., sign * step as f64 * MARKER), b]);
+                }
+            }
+        }
+        if let Some(path) = best {
+            self.points = path;
+        }
+    }
+}
+
+// Walks are selected and anchored on the painted platforms by the renderer.
+// Search again only for names touched by those strokes. Keep the positions
+// of all other names and the original map used for subsequent edits.
+pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size: f64) -> std::borrow::Cow<'a, [Label]> {
+    use std::borrow::Cow;
+    let mut labels = Cow::Borrowed(map.labels.as_slice());
+    let mut scene = Obstacles::default();
+    for walk in walks.iter() {
+        let &[a, b] = walk.points.as_slice() else { continue };
+        if let Some(axis) = unit(sub(b, a)) {
+            scene.tracks.push(Stroke { a, b, normal: normal(axis), radius: 0.3 * width, ends: walk.ends.map(Some) });
+        }
+    }
+    if scene.tracks.is_empty() {
+        return labels;
+    }
+    let layouts: Vec<_> = map.labels.iter().map(|l| Typeset::drawn(l, size)).collect();
+    let mut boxes: Vec<_> = map
+        .labels
+        .iter()
+        .zip(&layouts)
+        .map(|(l, layout)| {
+            let (sin, cos) = math::sin_cos((l.angle % 360.).to_radians());
+            let axis = [cos, sin];
+            let x = match l.anchor {
+                Anchor::Start => layout.half[0],
+                Anchor::Middle => 0.,
+                Anchor::End => -layout.half[0],
+            };
+            let center = offset(l.at, axis, x, layout.half[1] - 0.85 * size);
+            Rect { center, axis, half: layout.half }
+        })
+        .collect();
+    let affected: Vec<_> = boxes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &rect)| scene.tracks.iter().any(|s| Blocked::new(rect, s).contains(0., 0.)).then_some(i))
+        .collect();
+    if affected.is_empty() {
+        return labels;
+    }
+    scene.markers.extend(map.stations.iter().enumerate().map(|(i, s)| (i, s.at)));
+    let key = |p: Point| p.map(|x| if x == 0. { 0 } else { x.to_bits() });
+    let stations: std::collections::BTreeMap<_, _> = scene.markers.iter().map(|&(i, p)| (key(p), i)).collect();
+    for t in &map.tracks {
+        for &[a, b] in t.points.array_windows() {
+            if let Some(axis) = unit(sub(b, a)) {
+                scene.tracks.push(Stroke {
+                    a,
+                    b,
+                    normal: normal(axis),
+                    radius: 0.5 * width * t.lines.len().max(1) as f64,
+                    ends: [a, b].map(|p| stations.get(&key(p)).copied()),
+                });
+            }
+        }
+    }
+    for i in affected {
+        let Some(n) = map.stations.iter().position(|s| s.id == map.labels[i].station) else { continue };
+        let layout = layouts[i];
+        if !(1..=3).contains(&layout.rows) {
+            continue;
+        }
+        let fits = |c: &Choice| boxes.iter().enumerate().all(|(j, &b)| j == i || !c.rect.overlaps(b));
+        let original = &map.labels[i].text;
+        let choice = walk_position(n, original, layout, size, &scene, fits);
+        if let Some(c) = choice {
+            let l = &mut labels.to_mut()[i];
+            if let [row] = original.as_slice() {
+                let wrapped = match c.rows {
+                    2 => wrap_pair(row).map(|rows| rows.map(str::to_owned).to_vec()),
+                    3 => wrap_three(row).map(|rows| rows.map(str::to_owned).to_vec()),
+                    _ => None,
+                };
+                if let Some(text) = wrapped {
+                    l.text = text;
+                }
+            }
+            l.anchor = c.anchor;
+            l.at = c.baseline(size);
+            l.angle = c.angle();
+            boxes[i] = c.rect;
+        }
+    }
+    for walk in walks {
+        walk.around(&boxes, &scene.markers, 0.3 * width);
+    }
+    labels
+}
+
+fn walk_position(
+    n: usize,
+    original: &[String],
+    layout: Typeset,
+    size: f64,
+    scene: &Obstacles,
+    fits: impl Fn(&Choice) -> bool,
+) -> Option<Choice> {
+    let at = scene.markers[n].1;
+    let mut variants = [Some(layout), None, None];
+    if let [row] = original {
+        variants[1] = wrap_pair(row).map(|[a, b]| Typeset::new([a, b, ""], size));
+        variants[2] = wrap_three(row).map(|rows| Typeset::new(rows, size));
+    }
+    let list = choices_for(n, at, size, scene, true, variants);
+    list.choices
+        .into_iter()
+        .find(&fits)
+        .or_else(|| variants.into_iter().flatten().find_map(|layout| side_position(n, at, scene, layout, size, &fits)))
+}
+
+// The regular search leaves a wide gap to the next station. At a tight
+// interchange slide the name in smaller steps, keeping its owner nearest.
+fn side_position(
+    n: usize,
+    at: Point,
+    scene: &Obstacles,
+    layout: Typeset,
+    size: f64,
+    fits: impl Fn(&Choice) -> bool,
+) -> Option<Choice> {
+    let w = layout.half[0];
+    let min_gap = math::square(MARKER + PAD);
+    let reach = w * 2. + layout.half[1] * 2. + 2.;
+    let nearby: Vec<_> = scene
+        .tracks
+        .iter()
+        .filter(|s| (0..2).all(|k| s.a[k].min(s.b[k]) <= at[k] + reach && s.a[k].max(s.b[k]) >= at[k] - reach))
+        .collect();
+    let mut best = None;
+    let mut cost = f64::INFINITY;
+    for axis in [EAST, UPHILL, [FRAC_1_SQRT_2; 2]] {
+        let rect = Rect { center: at, axis, half: layout.half };
+        let blocked: Vec<_> = nearby.iter().map(|s| Blocked::new(rect, s)).collect();
+        for sign in [-1., 1.] {
+            for dx in -40..=40 {
+                for dy in -40..=40 {
+                    let x = sign * w + dx as f64 * 0.035;
+                    let y = dy as f64 * 0.035;
+                    let center = offset(at, axis, x, y);
+                    let rect = Rect { center, ..rect };
+                    let gap = rect.distance2(at);
+                    let score = gap + if axis == EAST { 0. } else { 0.08 } + 0.01 * (x * x + y * y);
+                    if score >= cost || !(min_gap..=2.25).contains(&gap) || blocked.iter().any(|s| s.contains(x, y)) {
+                        continue;
+                    }
+                    let c = Choice { rect, anchor: Anchor::Middle, rows: layout.rows, cost: score };
+                    let margin = layout.gap2(c, at, size);
+                    // A clear name on the far side of an unrelated track
+                    // can still appear to belong to a different station.
+                    if scene.markers.iter().any(|&(j, p)| {
+                        n != j && rect.distance2(p) < margin && (rect.distance2(p) < min_gap || layout.gap2(c, p, size) < margin)
+                    }) || !fits(&c)
+                        || nearby.iter().any(|s| !s.ends.contains(&Some(n)) && rect.hits(s, at))
+                    {
+                        continue;
+                    }
+                    best = Some(c);
+                    cost = score;
+                }
+            }
+        }
+    }
+    best
+}
+
 fn positions(n: usize, at: Point, text: &str, size: f64, scene: &Obstacles, rescue: bool) -> Positions {
-    let mut out = Positions::default();
     let single = Typeset::new([text, "", ""], size);
     let wrapped = (if rescue { wrap_pair(text) } else { split_name(text) }).map(|[a, b]| Typeset::new([a, b, ""], size));
     let triple = if rescue { wrap_three(text).map(|rows| Typeset::new(rows, size)) } else { None };
+    choices_for(n, at, size, scene, rescue, [Some(single), wrapped, triple])
+}
+
+fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, layouts: [Option<Typeset>; 3]) -> Positions {
+    let mut out = Positions::default();
+    let [Some(single), wrapped, triple] = layouts else { return out };
     let gap = scene.tracks.iter().filter(|s| s.ends.contains(&Some(n))).map(|s| s.radius).fold(MARKER, f64::max) + 1.2 * PAD;
     // Include stations beyond the text itself: the distance test looks
     // twice as far as the gap, which can grow for unequal rows.
@@ -483,9 +708,11 @@ fn positions(n: usize, at: Point, text: &str, size: f64, scene: &Obstacles, resc
             distance(a).total_cmp(&distance(b))
         });
     }
+    // A tilted name frees space along a horizontal track only.
+    let horizontal = nearby.tracks.iter().any(|s| s.ends.contains(&Some(n)) && (s.a[1] - s.b[1]).abs() < 1e-8);
     for layout in std::iter::once(single).chain(wrapped).chain(triple) {
         let [w, h] = layout.half;
-        for axis in [EAST, UPHILL] {
+        for axis in std::iter::once(EAST).chain(horizontal.then_some(UPHILL)) {
             let rect = Rect { center: at, axis, half: layout.half };
             let blocked: Vec<_> = nearby.tracks.iter().map(|s| Blocked::new(rect, s)).collect();
             let mut offer = |dx: f64, dy: f64, anchor: Anchor, penalty: f64| {
@@ -718,9 +945,9 @@ fn plan(run: &Run, at: &[Point], lists: &mut [Positions]) {
     }
 }
 
-fn assign(lists: &[Positions], transfer: &[bool]) -> Vec<Option<Choice>> {
+fn assign(lists: &[Positions], priority: &[usize]) -> Vec<Option<Choice>> {
     let mut order: Vec<_> = (0..lists.len()).filter(|&n| !lists[n].choices.is_empty()).collect();
-    order.sort_by_key(|&n| (!transfer[n], lists[n].choices.len()));
+    order.sort_by_key(|&n| (Reverse(priority[n]), lists[n].choices.len()));
     let mut picked = vec![None::<Choice>; lists.len()];
     for &n in &order {
         let list = &lists[n].choices;
@@ -750,7 +977,7 @@ fn assign(lists: &[Positions], transfer: &[bool]) -> Vec<Option<Choice>> {
 // Another line may take a position that was free during planning. Refit
 // the affected run with all outside names fixed. Compare the four
 // uniform styles before asking for more space on the next pass.
-fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<Choice>], transfer: &[bool]) {
+fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<Choice>], importance: &[usize]) {
     if run.nodes.len() < 2 {
         return;
     }
@@ -763,7 +990,7 @@ fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<
     let mut best: Vec<_> = run.nodes.iter().map(|&n| picked[n].take()).collect();
     let local = Run { axis: run.axis, nodes: (0..run.nodes.len()).collect() };
     let points: Vec<_> = run.nodes.iter().map(|&n| at[n]).collect();
-    let priority: Vec<_> = run.nodes.iter().map(|&n| transfer[n]).collect();
+    let priority: Vec<_> = run.nodes.iter().map(|&n| importance[n]).collect();
     let available: Vec<Vec<_>> = run
         .nodes
         .iter()
@@ -793,11 +1020,11 @@ fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<
                 score.tilted += usize::from(c.rect.axis != EAST);
                 last = Some((at[n], c));
             } else {
-                lost += usize::from(transfer[n]);
+                lost += importance[n];
                 missing += 1;
             }
         }
-        (score.turns != 0 || score.flips != 0, lost, missing, score)
+        (missing, lost, score)
     };
     let mut best_rank = rank(&best);
     for axis in [EAST, UPHILL] {
@@ -835,6 +1062,7 @@ fn layout(
     order: &[Vec<usize>],
     options: &Options,
     mut missed: impl FnMut(usize, Stage),
+    mut uneven: impl FnMut(usize),
 ) -> Vec<Label> {
     let size = options.text_size;
     if size <= 0. || !size.is_finite() {
@@ -856,21 +1084,26 @@ fn layout(
             lists[n] = positions(n, p, text, size, &scene, false);
         }
     }
+    let priority: Vec<_> =
+        graph.nodes.iter().zip(transfer).map(|(node, walk)| node.lines.len() * 2 + usize::from(walk)).collect();
     let groups = runs(graph, routed);
     for run in &groups {
         plan(run, &routed.at, &mut lists);
     }
-    let mut picked = assign(&lists, &transfer);
+    let mut picked = assign(&lists, &priority);
     for run in &groups {
-        refit(run, &routed.at, &mut lists, &mut picked, &transfer);
+        refit(run, &routed.at, &mut lists, &mut picked, &priority);
     }
-    // The wider search is costly on long rows. Reserve it for the
-    // few names still missing, then reconsider their neighbours.
+    // Only search the wider offsets for missing labels or where a
+    // shorter word-wrapped label might keep a row on one side.
     for run in &groups {
         let mut changed = false;
+        let mut styles = run.nodes.iter().filter_map(|&n| picked[n].map(|c| (c.rect.axis, side(run.axis, routed.at[n], c))));
+        let first = styles.next();
+        let mixed = styles.any(|s| Some(s) != first);
         for &n in &run.nodes {
             let Some((_, text)) = names[n] else { continue };
-            if picked[n].is_none() {
+            if picked[n].is_none() || mixed && wrap_pair(text).is_some() {
                 let mut list = positions(n, routed.at[n], text, size, &scene, true);
                 if list.choices.len() > lists[n].choices.len() {
                     // Planning compares pairs of adjacent choices. Limit
@@ -888,7 +1121,22 @@ fn layout(
                         lists[n].choices.iter().find(|c| picked.iter().flatten().all(|p| !p.rect.overlaps(c.rect))).copied();
                 }
             }
-            refit(run, &routed.at, &mut lists, &mut picked, &transfer);
+            refit(run, &routed.at, &mut lists, &mut picked, &priority);
+        }
+    }
+    // A change of side can move along the row as gaps open. Ask for
+    // space along the whole stretch, including its constrained ends.
+    for run in &groups {
+        for pair in run.nodes.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if let (Some(u), Some(v)) = (picked[a], picked[b]) {
+                if u.rect.axis != v.rect.axis || side(run.axis, routed.at[a], u) != side(run.axis, routed.at[b], v) {
+                    for &n in &run.nodes {
+                        uneven(n);
+                    }
+                    break;
+                }
+            }
         }
     }
     picked
@@ -904,8 +1152,21 @@ fn layout(
         .collect()
 }
 
-// The retry loop compares sorted node indices, including when platforms
-// have merged or stations use translated names.
+// Feedback uses graph indices so platform merges and translations do
+// not change which gaps the spacing solver opens.
+pub(crate) fn place_with_feedback(
+    network: &Network,
+    graph: &Graph,
+    routed: &Routed,
+    order: &[Vec<usize>],
+    options: &Options,
+    uneven: impl FnMut(usize),
+) -> (Vec<Label>, Vec<usize>) {
+    let mut missing = Vec::new();
+    let labels = layout(network, graph, routed, order, options, |n, _| missing.push(n), uneven);
+    (labels, missing)
+}
+
 pub(crate) fn place_with_missing(
     network: &Network,
     graph: &Graph,
@@ -913,15 +1174,13 @@ pub(crate) fn place_with_missing(
     order: &[Vec<usize>],
     options: &Options,
 ) -> (Vec<Label>, Vec<usize>) {
-    let mut missing = Vec::new();
-    let labels = layout(network, graph, routed, order, options, |n, _| missing.push(n));
-    (labels, missing)
+    place_with_feedback(network, graph, routed, order, options, |_| {})
 }
 
 /// Place transfer names first, returning the accepted labels in graph order.
 /// Omit a name if no clear, unambiguous position survives.
 pub fn place(network: &Network, graph: &Graph, routed: &Routed, order: &[Vec<usize>], options: &Options) -> Vec<Label> {
-    layout(network, graph, routed, order, options, |_, _| {})
+    place_with_missing(network, graph, routed, order, options).0
 }
 
 #[cfg(test)]
@@ -946,8 +1205,8 @@ mod tests {
             Anchor::Middle => -0.5 * width,
         };
         let top = -0.85 * size;
-        let bottom = (0.25 + 1.15 * label.text.len().saturating_sub(1) as f64) * size;
-        let (s, c) = label.angle.to_radians().sin_cos();
+        let bottom = (0.25 + LEADING * label.text.len().saturating_sub(1) as f64) * size;
+        let (s, c) = math::sin_cos(label.angle.to_radians());
         [[x, top], [x + width, top], [x + width, bottom], [x, bottom]]
             .map(|[u, v]| [label.at[0] + u * c - v * s, label.at[1] + u * s + v * c])
     }
@@ -964,7 +1223,7 @@ mod tests {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let (x, y) = (p[0] - a[0], p[1] - a[1]);
         let t = ((x * dx + y * dy) / (dx * dx + dy * dy).max(f64::MIN_POSITIVE)).clamp(0., 1.);
-        (x - t * dx).hypot(y - t * dy)
+        math::hypot(x - t * dx, y - t * dy)
     }
 
     fn touches(poly: &Polygon, a: Point, b: Point, radius: f64) -> bool {
@@ -1051,7 +1310,7 @@ mod tests {
         let options = Options::default();
         let mut reasons = [0; 5];
         let start = Instant::now();
-        let labels = layout(net, graph, routed, order, &options, |_, stage| reasons[stage as usize] += 1);
+        let labels = layout(net, graph, routed, order, &options, |_, stage| reasons[stage as usize] += 1, |_| {});
         let elapsed = start.elapsed();
         let map = Map::assemble(net, graph, routed, order, labels);
         let report = quality::measure(graph, &map);
@@ -1250,7 +1509,7 @@ mod tests {
             |x| Choice { rect: Rect { center: [x, 0.], half: [0.5, 0.2], axis: EAST }, anchor: Anchor::Start, rows: 1, cost: 0. };
         let positions = |choices| Positions { choices, stage: Stage::Labels };
         let lists = [positions(vec![at(0.)]), positions(vec![at(0.)]), positions(vec![at(1.), at(3.)])];
-        let picked = assign(&lists, &[false, true, true]);
+        let picked = assign(&lists, &[0, 1, 1]);
         assert!(picked[0].is_none());
         assert!(picked[1].is_some());
         assert_eq!(picked[2].unwrap().rect.center, [3., 0.]);
@@ -1310,11 +1569,53 @@ mod tests {
     #[test]
     fn tight_spaces_can_use_shorter_rows_without_changing_the_text() {
         assert_eq!(wrap_pair("Central Park"), Some(["Central", "Park"]));
-        assert_eq!(wrap_pair("Alexanderplatz"), Some(["Alexander", "platz"]));
+        assert_eq!(wrap_pair("Alexanderplatz"), None);
         assert_eq!(wrap_pair("二重橋前〈丸の内〉"), Some(["二重橋前", "〈丸の内〉"]));
         assert_eq!(wrap_pair("Waterloo"), None);
         assert_eq!(wrap_three("Grand Central Square"), Some(["Grand", "Central", "Square"]));
         assert_eq!(wrap_three("Central Park"), None);
+    }
+
+    #[test]
+    fn placement_and_walk_clearance_use_each_rows_ink_width() {
+        let placed = Typeset::new(["WWWW", "iii", ""], 0.3);
+        let drawn = Typeset::drawn(&Label { text: vec!["WWWW".into(), "iii".into()], ..Label::default() }, 0.3);
+        assert_eq!(placed.row_widths, drawn.row_widths);
+        assert_eq!(placed.half, drawn.half);
+        assert!((placed.row_widths[0] - 1.128).abs() < 1e-10);
+        assert!((placed.row_widths[1] - 0.45).abs() < 1e-10);
+        assert!((placed.half[1] * 2. - (1.1 + 1.15) * 0.3).abs() < 1e-10);
+    }
+
+    #[test]
+    fn moving_a_name_for_a_walk_keeps_it_on_the_station_side_of_the_track() {
+        let at = [0., 0.];
+        let mut scene = Obstacles { markers: vec![(0, at)], tracks: vec![] };
+        let layout = Typeset::new(["A", "", ""], 0.3);
+        let fits = |c: &Choice| c.rect.center[0] > 0.75;
+        assert!(side_position(0, at, &scene, layout, 0.3, fits).is_some());
+        scene.tracks.push(Stroke { a: [0.36, -3.], b: [0.36, 3.], normal: EAST, radius: HALF_LINE, ends: [None; 2] });
+        assert!(side_position(0, at, &scene, layout, 0.3, fits).is_none());
+    }
+
+    #[test]
+    fn a_walk_can_bend_around_a_marker_blocking_the_near_end_of_a_name() {
+        let mut walk = Walk { ends: [0, 1], points: vec![[-1., 0.], [1., 0.]] };
+        let name = Rect { center: [0., -1.], axis: EAST, half: [0.24, 1.05] };
+        let marker = [0., 0.27];
+        let radius = 0.048;
+        walk.around(&[name], &[(2, marker)], radius);
+        assert_eq!(walk.points.len(), 3);
+        assert_eq!(walk.points[0], [-1., 0.]);
+        assert_eq!(walk.points[2], [1., 0.]);
+        for &[a, b] in walk.points.array_windows() {
+            let d = sub(b, a);
+            let t = (dot(sub(marker, a), d) / dot(d, d)).clamp(0., 1.);
+            let v = sub(marker, offset(a, d, t, 0.));
+            assert!(dot(v, v) > math::square(MARKER + radius));
+            let stroke = Stroke { a, b, normal: normal(unit(d).unwrap()), radius, ends: [None; 2] };
+            assert!(!Blocked::new(name, &stroke).contains(0., 0.));
+        }
     }
 
     #[test]
@@ -1327,10 +1628,46 @@ mod tests {
         }
         assert_eq!(split_name("Alexanderplatz West"), Some(["Alexanderplatz", "West"]));
         assert_eq!(split_name("Stadion-Hauptbahnhof"), Some(["Stadion-", "Hauptbahnhof"]));
-        assert_eq!(split_name("一二三四五六站"), Some(["一二三四五六", "站"]));
+        assert_eq!(split_name("一二三四五六站"), None);
         assert_eq!(split_name("一二三四五大道东"), Some(["一二三四五", "大道东"]));
         assert_eq!(split_name("一二三四五公园"), Some(["一二三四五", "公园"]));
         assert_eq!(split_name("一二三四五广场"), Some(["一二三四五", "广场"]));
         assert_eq!(split_name("一二三四五六七"), None);
+    }
+
+    #[test]
+    fn a_change_of_side_cannot_cost_a_name() {
+        let run = Run { axis: [0., 1.], nodes: vec![0, 1] };
+        let at = [[0., 0.], [0., 2.]];
+        let mut picked = [[1., 0.], [-1., 2.]].map(|center| {
+            Some(Choice { rect: Rect { center, half: [0.5, 0.2], axis: EAST }, anchor: Anchor::Start, rows: 1, cost: 0. })
+        });
+        let mut lists = picked.map(|p| Positions { choices: p.into_iter().collect(), stage: Stage::Labels });
+        refit(&run, &at, &mut lists, &mut picked, &[1, 1]);
+        assert!(picked.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn the_busiest_transfer_gets_the_only_clear_position() {
+        let lists = [1, 2, 5].map(|_| Positions {
+            choices: vec![Choice {
+                rect: Rect { center: [1., 0.], half: [0.5, 0.2], axis: EAST },
+                anchor: Anchor::Start,
+                rows: 1,
+                cost: 0.,
+            }],
+            stage: Stage::Labels,
+        });
+        let picked = assign(&lists, &[1, 2, 5]);
+        assert_eq!(picked.iter().map(Option::is_some).collect::<Vec<_>>(), [false, false, true]);
+    }
+
+    #[test]
+    fn wrapping_balances_the_ink_on_each_row() {
+        // The spaces between rows have no width after the split.
+        assert_eq!(wrap_pair("North        City Hall"), Some(["North", "City Hall"]));
+        assert_eq!(wrap_pair("中 山"), None);
+        assert_eq!(wrap_three("上海 地铁 站"), None);
+        assert_eq!(wrap_pair("中公园"), None);
     }
 }

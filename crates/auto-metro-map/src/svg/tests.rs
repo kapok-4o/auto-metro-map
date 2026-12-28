@@ -1,0 +1,799 @@
+use super::*;
+use super::{
+    legend::{legend_box, natural_order},
+    signs::sign_position,
+    stations::visible_walks,
+    tracks::courses,
+};
+
+// Keep the crate dependency-free beyond serde. Where libxml is installed,
+// also check the complete document with an independent XML parser.
+fn parse_xml(svg: &str) {
+    use std::{
+        io::Write as _,
+        process::{Command, Stdio},
+    };
+    paired(svg);
+    let mut parser = match Command::new("xmllint").args(["--nonet", "--noout", "-"]).stdin(Stdio::piped()).spawn() {
+        Ok(parser) => parser,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("cannot run XML parser: {e}"),
+    };
+    parser.stdin.take().unwrap().write_all(svg.as_bytes()).unwrap();
+    assert!(parser.wait().unwrap().success());
+}
+
+#[test]
+fn render_city_networks() {
+    use crate::{graph, lay_out, quality, Error, Network, Options};
+    for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
+        let data = match std::fs::read(format!("../../examples/{city}.json")) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => panic!("{city}: {e}"),
+        };
+        let network: Network = serde_json::from_slice(&data).unwrap();
+        let graph = graph::build(&network).unwrap();
+        let options = Options::default();
+        let map = match lay_out(&network, &options) {
+            Ok(map) => map,
+            Err(Error::NoLayout) => {
+                // Guangzhou can fail to route at the default spread. Exercise
+                // the same full network with a different grid embedding.
+                eprintln!("{city}: NoLayout at default spread, retrying with 0.5");
+                lay_out(&network, &Options { spread: 0.5, ..options }).unwrap()
+            }
+            Err(e) => panic!("{city}: {e}"),
+        };
+        let report = quality::measure_network(&network, &graph, &map);
+        assert_eq!(report.hard_violations, 0, "{city}");
+        assert_eq!(report.missing_stations, 0, "{city}");
+        assert_eq!(report.labelled, map.labels.len(), "{city}");
+        let original = map.links.clone();
+        let light = render(&map, &Theme::light());
+        assert!(light == render(&map, &Theme::light()), "{city} changed between draws");
+        let links = visible_walks(&map);
+        assert_eq!(map.links, original);
+        if city == "london" {
+            assert!(links.len() < original.len());
+        }
+        check_legend(&light, &map);
+        let colors = vec![Color([0; 3]); map.lines.len()];
+        let (mut scene, _) = super::network(&map, &colors, 40., 6.4, 12., Color([0; 3]), Color([255; 3]));
+        let bounds = scene.bounds();
+        legend(&mut scene, &map, &colors, 12.);
+        assert_eq!(bounds.min, scene.bounds().min, "{city}");
+        assert_eq!(bounds.max, scene.bounds().max, "{city}");
+        let mut drawing = Drawing::default();
+        let ends = tracks(&mut drawing, &map, &vec![Color([0; 3]); map.lines.len()], 40.0, 6.4);
+        let mut painted = map.clone();
+        painted.labels.clone_from(&scene.painted);
+        let report = quality::measure_network(&network, &graph, &painted);
+        println!("painted {city} {} hard {} labelled", report.hard_violations, report.labelled);
+        assert_eq!(report.hard_violations, 0, "{city}");
+        assert_eq!(report.labelled, map.stations.len(), "{city}");
+        check_walk_clearance(&scene, city);
+        for (old, new) in map.labels.iter().zip(&painted.labels) {
+            let letters = |l: &Label| l.text.concat().chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            assert_eq!(old.station, new.station);
+            assert_eq!(letters(old), letters(new));
+        }
+        let passing = check_through_lanes(&map, &light, &ends);
+        check_termini(&map, &light, &ends, &scene);
+        let dark = render(&map, &Theme::dark());
+        check_track_ink(&map, &dark);
+        for svg in [&light, &dark] {
+            parse_xml(svg);
+            let ids: Vec<_> = svg.split(r#" data-station=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+            assert_eq!(ids, map.stations.iter().map(|s| escape(&s.id)).collect::<Vec<_>>(), "{city}");
+            for line in &map.lines {
+                assert!(svg.contains(&format!(r#"data-line="{}""#, escape(&line.id))), "{city}");
+            }
+            let labels = svg.split_once(r#"id="labels""#).unwrap().1.split_once("</g>").unwrap().0;
+            assert_eq!(labels.matches("<text ").count(), map.labels.len(), "{city}");
+            let mut rows = labels;
+            for row in painted.labels.iter().flat_map(|l| &l.text) {
+                rows = rows.split_once(&format!(">{}<", escape(row))).unwrap().1;
+            }
+            let legend = svg.split_once(r#"id="legend""#).unwrap().1;
+            assert!(legend.contains(&format!(">{}</text>", escape(&network.name))), "{city}");
+            assert_eq!(legend.matches("<rect ").count(), map.lines.len(), "{city}");
+            let strokes =
+                svg.split_once(r#"id="walks""#).map_or(0, |(_, tail)| tail.split_once("</g>").unwrap().0.matches('M').count());
+            assert_eq!(strokes, 2 * links.len(), "{city}");
+            for line in &map.lines {
+                assert!(legend.contains(&format!(">{}</text>", escape(&line.name))), "{city}");
+                assert!(legend.contains(&format!(">{}</text>", escape(short(line)))), "{city}");
+            }
+        }
+        let tracks = light.split_once(r#"id="tracks""#).unwrap().1.split_once("</g>").unwrap().0;
+        let stops = light.split_once(r#"id="termini""#).unwrap().1.split_once("</g>").unwrap().0;
+        let arcs: usize = tracks
+            .split("<path data-line=")
+            .skip(1)
+            .map(|path| path.split_once(r#" d=""#).unwrap().1.split('"').next().unwrap().matches('A').count())
+            .sum();
+        println!(
+            "{city}: {} lines, {} arcs, {} of {} walks, {} signs, {passing} local stops, {} bytes, {}",
+            map.lines.len(),
+            arcs,
+            links.len(),
+            original.len(),
+            stops.matches("<rect ").count(),
+            light.len(),
+            serde_json::to_string(&report).unwrap()
+        );
+    }
+}
+
+// Project the painted connector onto each text row's local axes. This
+// also checks bent walks and links to a shifted platform in a bundle.
+fn check_walk_clearance(scene: &Drawing, city: &str) {
+    for l in &scene.painted {
+        let (sin, cos) = crate::math::sin_cos(l.angle.to_radians());
+        let along = [cos, sin];
+        let across = [-sin, cos];
+        for (line, text) in l.text.iter().enumerate() {
+            let w = crate::label::text_width(text, 0.3);
+            let x = match l.anchor {
+                Anchor::Start => 0.,
+                Anchor::Middle => -w / 2.,
+                Anchor::End => -w,
+            };
+            let y = line as f64 * LEADING * 0.3 - 0.255;
+            let area = Rect::between([x, y], [x + w, y + 0.33]);
+            for rail in scene.rails.iter().filter(|s| s.line == usize::MAX) {
+                let point = |at: Point| {
+                    let p = delta(at.map(|v| v / 40.), l.at);
+                    [dot(p, along), dot(p, across)]
+                };
+                let walk = Rail { a: point(rail.a), b: point(rail.b), radius: rail.radius / 40., line: usize::MAX };
+                assert!(!walk.hits(area), "clash {city} {:?}", l.text);
+            }
+        }
+    }
+}
+
+fn attr(element: &str, name: &str) -> f64 {
+    element.split_once(&format!(r#"{name}=""#)).unwrap().1.split('"').next().unwrap().parse().unwrap()
+}
+
+fn check_legend(svg: &str, map: &Map) {
+    let legend = svg.split_once(r#"id="legend""#).unwrap().1;
+    let mut columns: Vec<(f64, usize)> = Vec::new();
+    let mut right = f64::NEG_INFINITY;
+    let mut bottom = f64::NEG_INFINITY;
+    for row in legend.split("<rect ").skip(1) {
+        let left = attr(row, "x");
+        if let Some((_, count)) = columns.last_mut().filter(|(x, _)| *x == left) {
+            *count += 1;
+        } else {
+            if right.is_finite() {
+                assert!((left - right - 15.0).abs() < 0.03, "{}", map.name);
+            }
+            columns.push((left, 1));
+        }
+        bottom = bottom.max(attr(row, "y") + attr(row, "height"));
+        let mut end = left + attr(row, "width");
+        if let Some(name) = row.split("<text ").skip(2).find(|text| !text.contains("font-size=\"9.6\"")) {
+            let x = attr(name, "x");
+            assert!((x - end - 6.0).abs() < 0.02, "{}", map.name);
+            end = x + attr(name, "textLength");
+        }
+        right = right.max(end);
+    }
+    assert_eq!(columns.len(), map.lines.len().div_ceil(12).clamp(1, 3));
+    let n = columns[0].1;
+    assert!(columns.iter().all(|(_, count)| n.abs_diff(*count) <= 1));
+    let title = legend.split_once("<text ").unwrap().1;
+    let first = legend.split_once("<rect ").unwrap().1;
+    let top = attr(first, "y") - (attr(title, "y") + 0.15 * attr(title, "font-size"));
+    let mut source = String::new();
+    let limit = right.max(attr(title, "x") + attr(title, "textLength"));
+    for row in legend.split("<text ").skip(1).filter(|row| attr(row, "font-size") < 12.0) {
+        if source.is_empty() {
+            let gap = attr(row, "y") - 0.85 * attr(row, "font-size") - bottom;
+            assert!((gap - top).abs() < 0.03);
+        }
+        assert!(attr(row, "x") + attr(row, "textLength") <= limit + 0.03);
+        source.push_str(row.split_once('>').unwrap().1.split('<').next().unwrap());
+    }
+    let compact = |s: &str| s.split_whitespace().collect::<String>();
+    assert_eq!(compact(&source), compact(&escape(&map.attribution)));
+}
+
+#[test]
+fn walk_tree_is_minimal_stable_and_only_uses_declared_links() {
+    let mut map = Map::default();
+    for at in [[0., 0.], [3., 0.], [0., 2.], [3., 2.], [0.1, 0.]] {
+        map.stations.push(MapStation { at, ..MapStation::default() });
+    }
+    map.links = vec![[3, 1], [2, 3], [1, 0], [2, 0], [0, 3], [0, 2], [0, 0], [0, usize::MAX], [4, 3]];
+    let tree = visible_walks(&map);
+    assert_eq!(tree, [[0, 2], [1, 3], [0, 1], [3, 4]]);
+    map.links.reverse();
+    for pair in &mut map.links {
+        pair.reverse();
+    }
+    assert_eq!(visible_walks(&map), tree);
+}
+
+#[test]
+fn only_long_walks_with_a_change_elsewhere_can_disappear() {
+    let mut map = example();
+    map.links = vec![[0, 1]];
+    map.stations[0].lines = vec![0];
+    map.stations[1].lines = vec![1];
+    map.stations.push(MapStation { at: [0., 3.], lines: vec![0, 2], ..MapStation::default() });
+    assert_eq!(visible_walks(&map), map.links);
+    map.stations[2].lines.push(1);
+    assert!(visible_walks(&map).is_empty());
+    let svg = render(&map, &Theme::light());
+    assert!(!svg.contains("id=\"walks\""));
+    assert_eq!(map.links, [[0, 1]]);
+    map.stations[1].at = [4., 0.];
+    assert_eq!(visible_walks(&map), map.links);
+}
+
+#[test]
+fn legend_balances_three_columns_and_wraps_a_long_credit() {
+    let mut map = Map { name: "City".into(), attribution: "Source & contributors 线路资料".repeat(12), ..Map::default() };
+    for i in 1..=28 {
+        let name = if i == 2 { "A long name".to_owned() } else { i.to_string() };
+        map.lines.push(MapLine { short: i.to_string(), name, ..MapLine::default() });
+    }
+    map.lines[0].short = "1 airport express".into();
+    map.lines[0].name = map.lines[0].short.clone();
+    let svg = render(&map, &Theme::light());
+    check_legend(&svg, &map);
+    assert!(svg.matches("font-size=\"9.6\"").count() > 1);
+    assert_eq!(svg.matches(">1 airport express</text>").count(), 1);
+}
+
+#[test]
+fn legend_prefers_clearance_then_looks_inside_four_busy_corners() {
+    let mut drawing = Drawing::default();
+    for p in [[0., 0.], [490., 100.], [500., 500.]] {
+        drawing.occupied.push(Rect::centered(p, [20.; 2]));
+    }
+    let best = legend_box(&drawing, [80.; 2], 5.);
+    assert_eq!([best.min[0], best.max[1]], [-10., 510.]);
+    drawing.occupied.push(best);
+    drawing.occupied.push(Rect::centered([500., 0.], [20.; 2]));
+    let inner = legend_box(&drawing, [80.; 2], 5.);
+    assert!(drawing.clear(inner.grow(5.)));
+    assert_eq!(drawing.bounds().union(inner).min, drawing.bounds().min);
+    assert_eq!(drawing.bounds().union(inner).max, drawing.bounds().max);
+}
+
+fn check_track_ink(map: &Map, svg: &str) {
+    let bg = Color::parse(&Theme::dark().background).unwrap();
+    let layer = svg.split_once(r#"id="tracks""#).unwrap().1.split_once("</g>").unwrap().0;
+    let mut paths = layer.split("<path ").skip(1);
+    for track in courses(map, 40.0) {
+        let backing = (track.lines.len() > 1).then(|| paths.next().unwrap());
+        for &line in &track.lines {
+            let path = paths.next().unwrap();
+            let color = path.split_once(r#"stroke=""#).unwrap().1.split('"').next().unwrap();
+            let ratio = (Color::parse(color).unwrap().light() + 0.05) / (bg.light() + 0.05);
+            let black = Color::parse(&map.lines[line].color).is_some_and(|c| c.0 == [0; 3]);
+            assert!(ratio >= if black { 5.0 } else { 3.0 });
+            if let Some(base) = backing {
+                let step = attr(path, "stroke-width");
+                let under = attr(base, "stroke-width");
+                let bundle = step * track.lines.len() as f64;
+                assert!(under > bundle - step && under < bundle);
+                assert!(base.contains(r#"stroke-linecap="butt""#));
+            }
+        }
+    }
+    assert!(paths.next().is_none());
+}
+
+fn check_termini(map: &Map, svg: &str, ends: &Junctions, drawing: &Drawing) {
+    let owners: BTreeMap<_, _> = map.stations.iter().map(|s| (key(pixels(s.at, 40.0)), s.id.as_str())).collect();
+    let mut ends_by_line = Vec::new();
+    for (k, arms) in ends {
+        for arm in arms {
+            for (i, &line) in arm.lines.iter().enumerate() {
+                if terminal(arms, line) {
+                    ends_by_line.push((escape(short(&map.lines[line])), arm.lane(i), arm.dir, owners.get(k).copied()));
+                }
+            }
+        }
+    }
+    let layer = svg.split_once(r#"id="termini""#).unwrap().1.split_once("</g>").unwrap().0;
+    let total = ends_by_line.len();
+    let mut forward = 0;
+    let mut far: f64 = 0.;
+    for row in layer.split("<rect ").skip(1) {
+        let name = row.split_once("<text ").unwrap().1.split_once('>').unwrap().1.split('<').next().unwrap();
+        let origin = [attr(row, "x"), attr(row, "y")];
+        let dims = [attr(row, "width"), attr(row, "height")];
+        let rect = Rect::between(origin, along(origin, dims, 1.0));
+        let center = rect.center();
+        let index = ends_by_line
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.0 == name)
+            .min_by(|(_, a), (_, b)| distance(a.1, center).total_cmp(&distance(b.1, center)))
+            .unwrap()
+            .0;
+        let (_, at, incoming, owner) = ends_by_line.remove(index);
+        let nearest = [at[0].clamp(rect.min[0], rect.max[0]), at[1].clamp(rect.min[1], rect.max[1])];
+        assert!(distance(at, nearest) <= 10.6 + dims[1] + 0.02, "{} {name}", map.name);
+        let along_track = dot(delta(at, center), incoming);
+        assert!(owner.is_none() || along_track > 0.02);
+        forward += usize::from(along_track > 0.02);
+        let mut gap = f64::INFINITY;
+        for label in &drawing.names {
+            assert!(!label.hits(rect));
+            if Some(label.station.as_str()) == owner {
+                gap = gap.min(label.separation(rect));
+            } else {
+                assert!(label.separation(rect) + 0.02 >= 0.20 * dims[1]);
+            }
+        }
+        if distance(at, nearest) > 10.6 + 0.55 * dims[1] + 0.02 {
+            assert!(gap <= 0.5 * dims[1] + 0.02);
+        }
+        if owner.is_some() {
+            far = far.max(gap / dims[1]);
+        }
+    }
+    println!("{}: {total} ends, {forward} forward, max name gap {far:.2} badge heights", map.name);
+    assert!(far <= 1.5);
+}
+
+fn check_through_lanes(map: &Map, svg: &str, ends: &Junctions) -> usize {
+    let mut local = 0;
+    let mut measured = 0;
+    let markers = svg.split(r#" data-station=""#).skip(1);
+    for (station, marker) in map.stations.iter().zip(markers) {
+        let arms = &ends[&key(pixels(station.at, 40.0))];
+        let mut passing = BTreeMap::<_, Vec<_>>::new();
+        for arm in arms {
+            for (i, &line) in arm.lines.iter().enumerate() {
+                if !station.lines.contains(&line) {
+                    passing.entry(line).or_default().push(arm.lane(i));
+                }
+            }
+        }
+        local += usize::from(!passing.is_empty());
+        // Check the actual rotated rectangle on uninterrupted bundles.
+        if let Some(arm) = arms.first().filter(|a| {
+            a.lines.len() >= 2
+                && passing.is_empty()
+                && arms.iter().all(|b| a.lines.len() == b.lines.len() && dot(a.dir, b.dir).abs() > 0.99999)
+        }) {
+            let marker = marker.split_once("</g>").unwrap().0;
+            let width = attr(marker, "width") + attr(marker, "stroke-width");
+            let angle: f64 = marker.split_once("rotate(").unwrap().1.split(')').next().unwrap().parse().unwrap();
+            let (y, x) = crate::math::sin_cos(angle.to_radians());
+            assert!(dot(arm.dir, [x, y]).abs() < 0.001);
+            assert!((width - arm.width * arm.lines.len() as f64).abs() < 0.03, "{} {}", map.name, station.id);
+            measured += 1;
+        }
+        for (line, lanes) in passing {
+            if let &[a, b] = lanes.as_slice() {
+                assert!(distance(a, b) < 0.01, "{} line {line} changes sides at {}", map.name, station.id);
+            }
+        }
+    }
+    if map.name == "London" {
+        assert!(measured > 0);
+    }
+    local
+}
+
+#[test]
+fn legend_uses_natural_order_and_only_prints_distinct_names() {
+    let mut map = Map { name: "City & Bay".into(), ..Map::default() };
+    for name in ["U10", "10", "2", "U2", "11", "1", "U1", "3", "Bakerloo", "3bis", "Z", "A", "4"] {
+        map.lines.push(MapLine { name: name.into(), short: name.into(), ..MapLine::default() });
+    }
+    let legend_text = |map: &Map| {
+        let svg = render(map, &Theme::light());
+        svg.split_once(r#"id="legend""#).unwrap().1.to_owned()
+    };
+    let two = legend_text(&map);
+    let texts: Vec<_> = two.split("<text ").skip(1).map(|s| s.split_once('>').unwrap().1.split('<').next().unwrap()).collect();
+    assert_eq!(texts, ["City &amp; Bay", "1", "2", "3", "3bis", "4", "10", "11", "A", "Bakerloo", "U1", "U2", "U10", "Z"]);
+    let columns = |s: &str| {
+        let mut x: Vec<_> = s.split("<rect x=\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        x.dedup();
+        x.len()
+    };
+    assert_eq!(columns(&two), 2);
+    map.lines.pop();
+    assert_eq!(columns(&legend_text(&map)), 1);
+    map.lines[0].name = "Airport".into();
+    assert_eq!(legend_text(&map).matches(">Airport</text>").count(), 1);
+    assert!(natural_order("U99", "U123456789012345678901").is_lt());
+}
+
+#[test]
+fn legend_uses_free_corners_before_extending_the_canvas() {
+    let mut drawing = Drawing::default();
+    drawing.rails.push(Rail { a: [0.0; 2], b: [500.0; 2], radius: 3.0, line: 0 });
+    let bounds = drawing.bounds();
+    let place = |d: &Drawing| legend_box(d, [100.0, 80.0], 10.0);
+    let first = place(&drawing);
+    assert_eq!([first.max[0], first.min[1]], [bounds.max[0], bounds.min[1]]);
+    assert!(drawing.clear(first.grow(10.0)));
+    drawing.occupied.push(first);
+    let second = place(&drawing);
+    assert_eq!([second.min[0], second.max[1]], [bounds.min[0], bounds.max[1]]);
+    drawing.occupied.push(bounds);
+    let outside = place(&drawing);
+    assert!(drawing.clear(outside.grow(10.0)));
+    // Adding the shorter dimension should cost less than a new column.
+    assert_eq!(outside.max[0], bounds.max[0]);
+    assert_eq!(outside.max[1], bounds.min[1] - 10.0);
+}
+
+#[test]
+fn view_box_has_equal_margins_around_the_painted_content() {
+    let map = Map { stations: vec![MapStation { at: [2.0, 3.0], ..MapStation::default() }], ..Map::default() };
+    let svg = render(&map, &Theme::default());
+    let view = svg.split_once(r#"viewBox=""#).unwrap().1.split('"').next().unwrap();
+    let values: Vec<f64> = view.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let [x, y, w, h]: [f64; 4] = values.try_into().unwrap();
+    let radius = 6.4 * 0.65;
+    for gap in [80.0 - x, 120.0 - y, x + w - 80.0, y + h - 120.0] {
+        assert!((gap - radius - 1.7 * 12.0).abs() < 0.01);
+    }
+}
+
+#[test]
+fn walks_are_hollow_and_under_the_tracks_in_both_themes() {
+    let mut map = example();
+    map.links = vec![[0, 1], [0, 0], [1, usize::MAX]];
+    for theme in [Theme::light(), Theme::dark()] {
+        let svg = render(&map, &theme);
+        let (under, over) = svg.split_once(r#"id="tracks""#).unwrap();
+        assert!(over.contains(r#"id="stations""#));
+        let walks = under.split_once(r#"id="walks""#).unwrap().1;
+        assert_eq!(walks.matches(r#"d="M0 -3.2L153.6 160""#).count(), 2);
+        assert!(walks.contains(&format!(r#"stroke="{}" stroke-width="3.84""#, theme.ink)));
+        assert!(walks.contains(&format!(r#"stroke="{}" stroke-width="2.05""#, theme.background)));
+    }
+}
+
+#[test]
+fn terminal_badges_stay_local_or_are_omitted() {
+    let mut drawing = Drawing::default();
+    let find = |d: &Drawing| sign_position(d, [0.0; 2], [1.0, 0.0], [20.0, 10.0], 5.0, None);
+    assert_eq!(find(&drawing), Some(([15.0, 0.0], 1.0)));
+    drawing.occupied.push(Rect::between([4.0, -20.0], [50.0, 20.0]));
+    assert!(find(&drawing).unwrap().0[1].abs() >= 10.0);
+    drawing.occupied = vec![Rect::between([-50.0, 5.0], [50.0, 50.0]), Rect::between([-50.0, -50.0], [50.0, -5.0])];
+    assert_eq!(find(&drawing).unwrap().1, 0.82);
+    drawing.occupied.push(Rect::between([-50.0; 2], [50.0; 2]));
+    assert!(find(&drawing).is_none());
+    let svg = render(&example(), &Theme::light());
+    assert!(!svg.split_once(r#"id="tracks""#).unwrap().0.contains("<path"));
+}
+
+#[test]
+fn a_blocked_terminus_prefers_the_side_next_to_its_own_name() {
+    let mut drawing = Drawing::default();
+    drawing.occupied.push(Rect::centered([20., 0.], [5., 2.]));
+    for (id, y) in [("north", -26.), ("south", 26.)] {
+        let name = Label { station: id.into(), at: [10., y + 3.5], text: vec!["Bay".into()], ..Label::default() };
+        label(&mut drawing, &name, 1., 10.);
+    }
+    for (id, sign) in [("north", -1.), ("south", 1.)] {
+        let (p, scale) = sign_position(&drawing, [0.; 2], [1., 0.], [20., 12.], 10., Some(id)).unwrap();
+        assert!(p[0] > 0. && p[1] * sign > 0.);
+        let rect = Rect::centered(p, [20. * scale, 12. * scale]);
+        assert!(drawing.clear(rect));
+        for name in &drawing.names {
+            assert_eq!(name.separation(rect) < 6., name.station == id);
+        }
+    }
+}
+
+#[test]
+fn branched_services_keep_their_badges_at_the_matching_ends() {
+    let mut map = Map { lines: vec![MapLine { short: "A".into(), ..MapLine::default() }], ..Map::default() };
+    for (id, at) in [("north", [0., -4.]), ("east", [4., 0.]), ("southwest", [-4., 4.])] {
+        map.stations.push(MapStation { id: id.into(), at, lines: vec![0] });
+        map.tracks.push(Track { lines: vec![0], points: vec![[0.; 2], at] });
+        map.labels.push(Label { station: id.into(), text: vec![id.into()], at: along(at, [0., 1.], 0.65), ..Label::default() });
+    }
+    let svg = render(&map, &Theme::light());
+    let ends = tracks(&mut Drawing::default(), &map, &[Color([0; 3])], 40., 6.4);
+    let (drawing, _) = network(&map, &[Color([0; 3])], 40., 6.4, 12., Color([0; 3]), Color([255; 3]));
+    check_termini(&map, &svg, &ends, &drawing);
+    assert_eq!(svg.matches(">A</text>").count(), 4);
+}
+
+#[test]
+fn two_thin_lanes_have_a_continuous_backing_and_a_visible_black_route() {
+    let mut map = example();
+    map.tracks[0].lines = vec![0, 1];
+    map.lines[0].color = "#000000".into();
+    let theme = Theme { scale: 10., line_width: 0.04, ..Theme::dark() };
+    let svg = render(&map, &theme);
+    let paths = svg.split_once("id=\"tracks\"").unwrap().1.split_once("</g>").unwrap().0;
+    let mut strokes = paths.split("<path ").skip(1);
+    let backing = strokes.next().unwrap();
+    assert_eq!(attr(backing, "stroke-width"), 0.6);
+    assert!(backing.contains("M0 0L39.1 0A0.9 0.9 0 0 1 40 0.9L40 40"));
+    for lane in strokes {
+        assert_eq!(attr(lane, "stroke-width"), 0.4);
+    }
+    let bg = Color::parse(&theme.background).unwrap();
+    let grey = Color([0; 3]).on(bg);
+    assert_eq!(grey.0, [grey.0[0]; 3]);
+    assert!((grey.light() + 0.05) / (bg.light() + 0.05) >= 5.);
+    assert!(paths.contains(&format!("data-line=\"0\" stroke=\"{grey}\"")));
+    assert!(render(&map, &Theme::light()).contains("data-line=\"0\" stroke=\"#000000\""));
+}
+
+#[test]
+fn a_platform_shrinks_with_the_bundle_on_a_tight_turn() {
+    let mut map = example();
+    map.stations = vec![MapStation { at: [0.; 2], lines: vec![0, 1], ..MapStation::default() }];
+    map.tracks = vec![Track { points: vec![[0.; 2], [0.1, 0.], [0.1, 1.]], lines: vec![0, 1] }];
+    let svg = render(&map, &Theme { scale: 10., line_width: 0.2, ..Theme::default() });
+    let lane = svg.split_once("<path data-line=").unwrap().1;
+    let platform = svg.split_once("<rect transform=").unwrap().1;
+    assert_eq!(attr(lane, "stroke-width"), 1.);
+    assert!((attr(platform, "width") + attr(platform, "stroke-width") - 2.).abs() < 0.02);
+}
+
+#[test]
+fn joining_preserves_lane_order_at_reversed_edges() {
+    let mut map = example();
+    let [a, b, c] = [[0.0, 0.0], [1.0, 0.0], [2.0, -1.0]];
+    map.tracks = vec![Track { points: vec![a, b], lines: vec![2, 1] }, Track { points: vec![c, b], lines: vec![1, 2] }];
+    let joined = courses(&map, 1.0);
+    assert_eq!(joined.len(), 1);
+    assert_eq!(joined[0].points, [a, b, c]);
+    assert_eq!(joined[0].lines, [2, 1]);
+    map.tracks[1].lines.reverse();
+    assert_eq!(courses(&map, 1.0).len(), 2);
+}
+
+#[test]
+fn rings_and_branches_have_different_signs() {
+    let mut map = example();
+    let [a, b, c, d] = [[0.0, 0.0], [2.0, 0.0], [1.0, 3.0], [1.0, 1.0]];
+    let edge = |from, to| Track { points: vec![from, to], lines: vec![1] };
+    map.tracks = vec![edge(a, b), edge(c, b), edge(c, a)];
+    let ring = render(&map, &Theme::default());
+    assert!(ring.contains(r#"Z"/>"#));
+    assert!(ring.contains(r#"<g id="termini"></g>"#));
+    assert_eq!(ring.split_once(r#"<g id="stations""#).unwrap().0.matches('A').count(), 3);
+    map.tracks = vec![edge(a, d), edge(d, b), edge(c, d)];
+    assert_eq!(render(&map, &Theme::default()).matches(">L1</text>").count(), 4);
+}
+
+#[test]
+fn platforms_leave_room_for_through_lines() {
+    let mut map = example();
+    map.stations = vec![MapStation { id: "centre".into(), at: [0.0, 0.0], lines: vec![0, 2] }];
+    map.tracks = vec![Track { points: vec![[-4.0, 0.0], [4.0, 0.0]], lines: vec![0, 1, 2] }];
+    let theme = Theme { scale: 10.0, line_width: 0.2, ..Theme::default() };
+    let svg = render(&map, &theme);
+    let stops = svg.split_once(r#"id="stations""#).unwrap().1.split_once(r#"id="labels""#).unwrap().0;
+    assert_eq!(stops.matches("<rect ").count(), 2);
+    assert!(stops.contains("translate(0 -2)"));
+    assert!(stops.contains("translate(0 2)"));
+    assert!(svg.contains(r#"d="M-40 0L40 0""#));
+
+    // A different track can pass through the same location without
+    // contributing any lanes to the station's bundle.
+    let mut drawing = Drawing::default();
+    drawing.rails.push(Rail { line: 1, a: [0.0, -10.0], b: [0.0, 10.0], radius: 1.0 });
+    let ([x, y], radius) = drawing.platform(&map.stations[0], [0.0, 0.0], [0.0, 1.0], 2.0, 1.5);
+    assert!(x.abs() > 1.0 + radius);
+    assert_eq!(y, 0.0);
+    assert_eq!(segment_distance([-3.0, 0.0], [3.0, 0.0], [0.0, -2.0], [0.0, 2.0]), 0.0);
+}
+
+#[test]
+fn express_lane_continues_across_reversed_edges_and_a_branch() {
+    let mut map = example();
+    let at = [0.0, 0.0];
+    map.stations = vec![MapStation { at, lines: vec![0, 2], ..MapStation::default() }];
+    map.tracks = vec![
+        Track { points: vec![[-4.0, 0.0], at], lines: vec![0, 1] },
+        Track { points: vec![[4.0, 0.0], at], lines: vec![0, 1] },
+        Track { points: vec![[0.0, -4.0], at], lines: vec![2] },
+    ];
+    let svg = render(&map, &Theme { scale: 10.0, line_width: 0.2, ..Theme::default() });
+    let ends = tracks(&mut Drawing::default(), &map, &[Color([0; 3]); 3], 40.0, 6.4);
+    assert_eq!(check_through_lanes(&map, &svg, &ends), 1);
+    assert_eq!(svg.matches(r#"data-line="1""#).count(), 1);
+    assert!(svg.contains(r#"d="M-40 1L40 1""#));
+    assert!(svg.contains("translate(0 -1)"));
+}
+
+#[test]
+fn transfer_spans_the_outer_lane_centres_normal_to_a_diagonal() {
+    let mut map = example();
+    map.stations = vec![MapStation { at: [0.0; 2], lines: vec![0, 1, 2], ..MapStation::default() }];
+    map.tracks = vec![Track { points: vec![[-4.0; 2], [4.0; 2]], lines: vec![0, 1, 2] }];
+    let svg = render(&map, &Theme { scale: 10.0, line_width: 0.2, ..Theme::default() });
+    let station = svg.split_once(r#"id="stations""#).unwrap().1.split_once("</g>").unwrap().0;
+    assert!(station.contains("translate(0 0) rotate(-45)"));
+    // Three two-pixel lanes, including the border of the rotated marker.
+    assert!((attr(station, "width") + attr(station, "stroke-width") - 6.0).abs() < 0.02);
+}
+
+#[test]
+fn tilted_names_leave_their_empty_corners_free() {
+    let mut drawing = Drawing::default();
+    let name = Label { angle: 45.0, text: vec!["Long station name".into()], ..Label::default() };
+    label(&mut drawing, &name, 1.0, 12.0);
+    let corner = Rect::centered([10.0, 75.0], [20.0, 14.0]);
+    assert!(drawing.bounds().overlaps(corner));
+    assert!(drawing.clear(corner));
+    assert!(!drawing.clear(Rect::centered([40.0, 40.0], [20.0, 14.0])));
+}
+
+#[test]
+fn signs_keep_clear_of_tracks_and_names() {
+    let mut drawing = Drawing::default();
+    drawing.rails.push(Rail { line: 0, a: [0.0, 0.0], b: [80.0, 90.0], radius: 3.0 });
+    drawing.occupied.push(Rect::between([-90.0, -30.0], [-10.0, 10.0]));
+    let dims = [28.0, 16.0];
+    let (p, scale) = sign_position(&drawing, [0.0, 0.0], [-1.0, 0.0], dims, 10.0, None).unwrap();
+    let rect = Rect::centered(p, dims.map(|v| v * scale));
+    assert!(!drawing.rails[0].hits(rect) && !rect.overlaps(drawing.occupied[0]));
+}
+
+#[test]
+fn compact_numbers() {
+    for (v, expected) in [(3.0, "3"), (-0.001, "0"), (2.1, "2.1"), (-90.125, "-90.13"), (2.999, "3")] {
+        assert_eq!(Num(v).to_string(), expected);
+    }
+}
+
+fn example() -> Map {
+    Map {
+        name: "River & Bay".into(),
+        attribution: "<Source>".into(),
+        lines: (0..3)
+            .map(|i| MapLine {
+                id: i.to_string(),
+                short: format!("L{i}"),
+                name: format!("Line {i}"),
+                color: ["#003366", "#ffcc00", "#348243"][i].into(),
+                ..MapLine::default()
+            })
+            .collect(),
+        tracks: vec![Track { points: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]], lines: vec![2, 0, 1] }],
+        stations: vec![
+            MapStation { id: "a".into(), at: [0.0, 0.0], lines: vec![2, 0] },
+            MapStation { id: "b".into(), at: [4.0, 4.0], lines: vec![1] },
+        ],
+        labels: vec![
+            Label {
+                station: "a".into(),
+                at: [1.0, -1.0],
+                text: vec!["A & B".into(), "C < D".into()],
+                angle: -42.25,
+                anchor: Anchor::End,
+            },
+            Label { station: "b".into(), at: [5.0, 4.0], text: vec!["Last".into()], anchor: Anchor::Middle, ..Label::default() },
+        ],
+        ..Map::default()
+    }
+}
+
+fn paired(svg: &str) {
+    let mut stack = Vec::new();
+    assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>"));
+    for entity in svg.split('&').skip(1) {
+        assert!(["amp;", "lt;", "gt;", "quot;", "apos;"].iter().any(|e| entity.starts_with(e)));
+    }
+    for chunk in svg.split('<').skip(1) {
+        let (tag, _) = chunk.split_once('>').expect("unclosed tag");
+        assert_eq!(tag.matches('"').count() % 2, 0);
+        if let Some(end) = tag.strip_prefix('/') {
+            assert_eq!(stack.pop(), Some(end));
+        } else if !tag.ends_with('/') {
+            stack.push(tag.split_ascii_whitespace().next().unwrap());
+        }
+    }
+    assert!(stack.is_empty());
+}
+
+#[test]
+fn a_single_row_gets_the_width_reserved_for_its_glyphs() {
+    let mut drawing = Drawing::default();
+    let name = Label { text: vec!["WWWW".into()], ..Label::default() };
+    label(&mut drawing, &name, 40., 12.);
+    assert!(drawing.body.contains(r#"textLength="45.12" lengthAdjust="spacingAndGlyphs">WWWW</text>"#));
+    assert_eq!(drawing.names.len(), 1);
+    assert!((drawing.names[0].half[0] - 0.18 * 12. - 45.12 / 2.).abs() < 1e-10);
+}
+
+#[test]
+fn layers_and_text() {
+    let map = example();
+    let svg = render(&map, &Theme::default());
+    paired(&svg);
+    assert_eq!(svg.matches("<g class=").count(), map.stations.len());
+    for line in &map.lines {
+        assert!(svg.contains(&format!(r#"stroke="{}""#, line.color)));
+        assert_eq!(svg.matches(&format!(">{}</text>", line.short)).count(), 3, "{}", line.short);
+        assert!(svg.contains(&line.name));
+    }
+    for s in [
+        "River &amp; Bay",
+        "&lt;Source&gt;",
+        "A &amp; B",
+        "C &lt; D",
+        "Last",
+        r#"text-anchor="end" transform="rotate(-42.25 40 -40)""#,
+        r#"<tspan x="40" y="-26.2" textLength="30.24" lengthAdjust="spacingAndGlyphs">"#,
+        r#"text-anchor="middle""#,
+        r#"paint-order="stroke fill""#,
+    ] {
+        assert!(svg.contains(s), "{s}");
+    }
+    assert_eq!(render(&map, &Theme::light()), svg);
+}
+
+#[test]
+fn lanes_follow_the_track_and_share_a_center() {
+    let svg = render(&example(), &Theme { scale: 10.0, line_width: 0.2, ..Theme::default() });
+    // East then south. All three arcs have centre (34.5, 5.5).
+    for (color, path) in [
+        ("#348243", "M0 -2L34.5 -2A7.5 7.5 0 0 1 42 5.5L42 40"),
+        ("#003366", "M0 0L34.5 0A5.5 5.5 0 0 1 40 5.5L40 40"),
+        ("#ffcc00", "M0 2L34.5 2A3.5 3.5 0 0 1 38 5.5L38 40"),
+    ] {
+        assert!(svg.contains(&format!(r#"stroke="{color}" stroke-width="2" d="{path}""#)), "{path}");
+    }
+    // The passing lane at y=2 is outside the capsule. The last stop
+    // serves only the rightmost lane of the southbound track.
+    assert!(svg.contains("translate(0 -1) rotate(90)"));
+    assert!(svg.contains(r#"<circle cx="38" cy="40""#));
+}
+
+#[test]
+fn colors_and_defaults() {
+    let t: Theme = serde_json::from_str(r#"{"scale":50}"#).unwrap();
+    assert_eq!(t.scale, 50.0);
+    assert_eq!(t.line_width, Theme::light().line_width);
+    assert_eq!(Color([0; 3]).lettering(), "#fff");
+    assert_eq!(Color([255; 3]).lettering(), "#000");
+    for color in ["#A862A4", "#319F49", "#EF7C00", "#7DAD4C"] {
+        assert_eq!(Color::parse(color).unwrap().lettering(), "#fff", "{color}");
+    }
+    for color in ["#F0D722", "#87E0AA", "#82C8E6", "#F589A6"] {
+        assert_eq!(Color::parse(color).unwrap().lettering(), "#000", "{color}");
+    }
+    let bg = Color::parse(&Theme::dark().background).unwrap();
+    let blue = Color::parse("#036").unwrap();
+    assert!((blue.on(bg).light() + 0.05) / (bg.light() + 0.05) >= 3.0);
+    assert_eq!(blue.on(Color([255; 3])).0, blue.0);
+    paired(&render(&example(), &Theme::dark()));
+}
+
+#[test]
+fn malformed_input_is_inert() {
+    let mut map = example();
+    map.tracks[0].lines.push(usize::MAX);
+    map.tracks[0].points.extend([[4.0, 4.0], [0.0, f64::NAN], [f64::MAX, 0.0]]);
+    map.tracks.push(Track::default());
+    map.tracks.push(Track { points: vec![[1.0, 0.0]; 3], lines: vec![0] });
+    map.stations[0].id = "<stop>&'\"".into();
+    map.labels[0].angle = f64::NEG_INFINITY;
+    map.lines[0].color = "url(bad)".into();
+    map.name = "\0\u{ffff}<script>&\"'".into();
+    let theme = Theme { scale: f64::INFINITY, font: "a\" onload=\"bad".into(), ..Theme::default() };
+    for m in [&map, &Map::default()] {
+        let svg = render(m, &theme);
+        paired(&svg);
+        for bad in ["\0", "<script>", "url(", "NaN", "inf", r#" onload=""#] {
+            assert!(!svg.contains(bad));
+        }
+    }
+}

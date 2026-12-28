@@ -1,6 +1,8 @@
 """Builds example networks from OpenStreetMap route relations.
 
     python3 tools/osm.py vienna chengdu
+    python3 tools/osm.py --water london vienna chengdu
+    python3 tools/osm.py --water --output-dir tools/cache/water-test paris
 
 Writes examples/<city>.json. Data © OpenStreetMap contributors, ODbL.
 
@@ -20,6 +22,8 @@ in tools/fixes/<city>.json and are applied on every run, each with its source:
 names, or [name, near] for a name that occurs twice.
 """
 
+import argparse
+import heapq
 import json
 import math
 import re
@@ -55,13 +59,20 @@ def download(city):
     place = CITIES[city]
     area = ",".join(map(str, place["box"] if "box" in place else ["around:%d" % (place["km"] * 1000), *place["at"]]))
     query = f"[out:json][timeout:120];relation{place.get('filter', ROUTES)}({area});out body;node(r);out body;"
+    return overpass(city, query)["elements"]
+
+
+def overpass(city, query):
     request = urllib.request.Request(API, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "auto-metro-map"})
     for wait in (0, 20, 60):
         time.sleep(wait)
         try:
             with urllib.request.urlopen(request, timeout=180) as reply:
-                return json.load(reply)["elements"]
-        except OSError as error:
+                data = json.load(reply)
+                if "remark" in data or "elements" not in data:
+                    raise ValueError("incomplete response")
+                return data
+        except (OSError, ValueError) as error:
             print(city, error, file=sys.stderr)
     sys.exit(f"{city}: no answer from Overpass")
 
@@ -210,6 +221,175 @@ def correct(network, path):
     network["stations"] = [s for s in network["stations"] if s["id"] in used]
 
 
-for name in sys.argv[1:]:
-    build(name)
-    time.sleep(3)
+# Only the named trunks near each network. Different local names may refer
+# to successive reaches of a river.
+RIVERS = {
+    "london": ("51.32,-0.55,51.62,0.36", ("River Thames", "Thames")),
+    "vienna": ("48.08,16.20,48.36,16.62", ("Donau", "Neue Donau", "Donaukanal")),
+    "chengdu": ("30.30,103.80,30.90,104.30", ("锦江", "府河", "沙河")),
+    "paris": ("48.65,2.12,49.00,2.55", ("La Seine", "Seine")),
+    "berlin": ("52.37,13.08,52.65,13.75", ("Spree",)),
+    "guangzhou": ("22.90,113.05,23.30,113.65", ("珠江", "珠江前航道", "珠江后航道", "前航道", "后航道")),
+    "tokyo": ("35.53,139.63,35.87,139.96", ("隅田川",)),
+}
+
+
+def water_ways(city):
+    cache = ROOT / "cache" / f"water-{city}.json"
+    if not cache.exists():
+        box, names = RIVERS[city]
+        query = (f'[out:json][timeout:90];way["waterway"~"^(river|canal)$"]'
+                 f'["name"~"^({"|".join(names)})$"]({box});out geom;')
+        data = overpass(city, query)
+        if not data["elements"]:
+            sys.exit(f"{city}: no waterways found")
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return json.loads(cache.read_text(encoding="utf-8"))["elements"]
+
+
+def trunk(ways):
+    """Follow shared node ids, including joins in the middle of a way.
+    Two distance sweeps select the main course over short island channels.
+    Never bridge a gap between disconnected components.
+    """
+    graph = defaultdict(dict)
+    points = {}
+    for way in ways:
+        nodes = way["nodes"]
+        points.update(zip(nodes, way["geometry"]))
+        for a, b in zip(nodes, nodes[1:]):
+            graph[a][b] = graph[b][a] = metres(points[a], points[b])
+
+    def farthest(start):
+        distance = {start: 0}
+        previous = {start: None}
+        queue = [(0, start)]
+        while queue:
+            d, a = heapq.heappop(queue)
+            if d > distance[a]:
+                continue
+            for b, length in graph[a].items():
+                cost = d + length
+                if cost < distance.get(b, math.inf):
+                    previous[b] = a
+                    distance[b] = cost
+                    heapq.heappush(queue, (cost, b))
+        end = max(distance, key=lambda n: (distance[n], n))
+        return end, distance[end], previous
+
+    remaining = set(graph)
+    best, course = 0, []
+    while remaining:
+        start, _, component = farthest(min(remaining))
+        remaining.difference_update(component)
+        end, length, previous = farthest(start)
+        if length > best:
+            best, course = length, []
+            while end is not None:
+                course.append(points[end])
+                end = previous[end]
+    return course
+
+
+def simplify(course, stations, tolerance):
+    """Keep bends larger than tolerance (metres) and all station banks."""
+    k = 111_320 * math.cos(math.radians(course[0]["lat"]))
+
+    def project(p):
+        return p["lon"] * k, p["lat"] * 110_574
+
+    points = list(map(project, course))
+    stops = list(map(project, stations))
+
+    def crosses(a, b, x, y):
+        return (a[1] > y) != (b[1] > y) and x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+
+    def changes_bank(i, j):
+        a, b = points[i], points[j]
+        for x, y in stops:
+            if (min(a[0], b[0]) - tolerance <= x <= max(a[0], b[0]) + tolerance and
+                    min(a[1], b[1]) - tolerance <= y <= max(a[1], b[1]) + tolerance):
+                if sum(crosses(points[m], points[m+1], x, y) for m in range(i, j)) % 2 != crosses(a, b, x, y):
+                    return True
+        return False
+
+    keep = [0]
+    todo = [(0, len(points)-1)]
+    while todo:
+        i, j = todo.pop()
+        if j == i+1:
+            keep.append(j)
+            continue
+        x, y = points[i]
+        dx, dy = points[j][0]-x, points[j][1]-y
+
+        def error(m):
+            u, v = points[m][0]-x, points[m][1]-y
+            t = max(0, min(1, (u*dx + v*dy) / max(1e-12, dx*dx + dy*dy)))
+            return math.hypot(u-t*dx, v-t*dy)
+
+        split = max(range(i+1, j), key=error)
+        if error(split) > tolerance or changes_bank(i, j):
+            todo.extend(((split, j), (i, split)))
+        else:
+            keep.append(j)
+    return [[course[i]["lon"], course[i]["lat"]] for i in keep]
+
+
+def add_water(city, output):
+    source = ROOT.parent / "examples" / f"{city}.json"
+    network = json.loads(source.read_text(encoding="utf-8"))
+    ways = sorted(water_ways(city), key=lambda w: w["id"])
+    water = []
+    for name in RIVERS[city][1]:
+        group = [w for w in ways if w["tags"]["name"] == name]
+        if not group:
+            continue
+        course = trunk(group)
+        if len(course) < 2 or metres(course[0], course[-1]) < 2000:
+            continue
+        language = {}
+        for code in LANGUAGES:
+            key = "name:" + code
+            variants = Counter(w["tags"][key] for w in group if key in w["tags"])
+            if code == "zh-Hans" and not variants:
+                variants = Counter(w["tags"]["name:zh"] for w in group if "name:zh" in w["tags"])
+            if variants:
+                language[code] = variants.most_common(1)[0][0]
+        points = simplify(course, network["stations"], 45)
+        if len(points) > 300:
+            sys.exit(f"{city}: check simplification of {name}")
+        water.append(dict(name=name, names=language, kind="river", points=points))
+        print(city, name, len(course), "nodes,", len(points), "points")
+    if not water:
+        sys.exit(f"{city}: no continuous river")
+    network["water"] = water
+    credit = "© OpenStreetMap contributors, ODbL"
+    if credit not in network.get("attribution", ""):
+        network["attribution"] = (network.get("attribution", "") + ". " + credit).lstrip(". ")
+    if output.resolve() == (ROOT / "cache").resolve():
+        sys.exit("Choose a subdirectory to avoid overwriting the route cache")
+    output.mkdir(exist_ok=True, parents=True)
+    (output / source.name).write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--water", action="store_true", help="add water to an existing example without rebuilding routes")
+    parser.add_argument("--output-dir", type=Path, help="write water examples here instead of examples/")
+    parser.add_argument("cities", nargs="+", choices=sorted(CITIES.keys() | RIVERS.keys()))
+    args = parser.parse_args()
+    if args.output_dir and not args.water:
+        parser.error("--output-dir requires --water")
+    for index, name in enumerate(args.cities):
+        if index:
+            time.sleep(3)
+        if args.water:
+            if name not in RIVERS:
+                parser.error(f"no water selection for {name}")
+            add_water(name, args.output_dir or ROOT.parent / "examples")
+        else:
+            if name not in CITIES:
+                parser.error(f"no route selection for {name}")
+            build(name)

@@ -1,0 +1,746 @@
+use super::*;
+
+mod refine;
+
+pub(super) struct Random(pub(super) u64);
+impl Random {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+    fn index(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+// Hard penalties are kept separate so that large distances cannot buy
+// an invalid solution, even when the initial targets are very far apart.
+#[derive(Default, Copy, Clone, Debug)]
+pub(super) struct Cost {
+    pub(super) faults: i32,
+    soft: f64,
+}
+
+impl Cost {
+    fn plus(self, other: Self) -> Self {
+        Self { faults: self.faults + other.faults, soft: self.soft + other.soft }
+    }
+    pub(super) fn score(self) -> f64 {
+        self.soft + f64::from(self.faults) * 100.
+    }
+}
+
+// At a fork the two arms of a return loop can leave almost parallel.
+// Find the connected arms with the junction removed. A third arm in
+// the same component would make the continuation ambiguous again.
+fn loop_pair(g: &Graph, adj: &[Vec<usize>], v: usize, line: usize, e: usize, f: usize) -> bool {
+    let mut seen = vec![false; g.nodes.len()];
+    seen[v] = true;
+    let mut stack = vec![other(g, e, v)];
+    while let Some(u) = stack.pop() {
+        if seen[u] {
+            continue;
+        }
+        seen[u] = true;
+        // Two branching ends indicate alternate routes between them.
+        if adj[u].iter().filter(|&&e| g.edges[e].lines.contains(&line)).count() > 2 {
+            return false;
+        }
+        for &h in &adj[u] {
+            if g.edges[h].lines.contains(&line) {
+                stack.push(other(g, h, u));
+            }
+        }
+    }
+    seen[other(g, f, v)] && adj[v].iter().all(|&h| h == e || h == f || !g.edges[h].lines.contains(&line) || !seen[other(g, h, v)])
+}
+
+impl Junction {
+    pub(super) fn continuations(&mut self, g: &Graph, adj: &[Vec<usize>], v: usize) {
+        let r = &adj[v];
+        // Two services can terminate at the same station. Their
+        // relative angle affects clearance but is not a train turn.
+        self.terminal = r.len() == 2 && !g.edges[r[0]].lines.iter().any(|l| g.edges[r[1]].lines.contains(l));
+        self.crossing = g.nodes[v].station.is_none() && r.len() == 4;
+        for (j, &e) in r.iter().enumerate() {
+            for (k, &f) in r[..j].iter().enumerate() {
+                let mut direct = r.len() == 2;
+                let mut shared = false;
+                for l in &g.edges[e].lines {
+                    if g.edges[f].lines.contains(l) {
+                        shared = true;
+                        if r.iter().filter(|&&h| g.edges[h].lines.contains(l)).count() == 2 {
+                            direct = true;
+                        } else if loop_pair(g, adj, v, *l, e, f) {
+                            self.returns[j] |= 1 << k;
+                        }
+                    }
+                }
+                // A service with three or more arms has no explicit
+                // continuation in Graph. Reserve extra angular space
+                // for likely through services, allowing tight forks.
+                if shared && !direct {
+                    let a = other(g, e, v);
+                    let b = other(g, f, v);
+                    let bearing = |s: usize| angle(g.nodes[v].at, g.nodes[s].at);
+                    let cosine = crate::math::cos(bearing(a) - bearing(b));
+                    // The two legs of a triangular return loop form a
+                    // turn even when they leave the junction almost parallel.
+                    let closes = adj[a].iter().any(|&h| {
+                        other(g, h, a) == b
+                            && g.edges[h].lines.iter().any(|l| g.edges[e].lines.contains(l) && g.edges[f].lines.contains(l))
+                    });
+                    direct = closes
+                        || if r.len() <= 4 {
+                            cosine < 0.65
+                        } else {
+                            cosine < 0.05 || (cosine < 0.5 && (adj[a].len() == 1 || adj[b].len() == 1))
+                        };
+                }
+                if direct {
+                    self.through[j] |= 1 << k;
+                } else if shared {
+                    self.branch[j] |= 1 << k;
+                }
+            }
+        }
+    }
+
+    pub(super) fn cost(&self, dirs: [u8; 8], stage: Stage) -> Cost {
+        let mut cost = Cost::default();
+        let n = self.ends.len();
+        if n < 2 {
+            return cost;
+        }
+        let mut mask = 0u8;
+        let mut last = dirs[n - 1];
+        let mut wraps = 0;
+        for (i, &d) in dirs[..n].iter().enumerate() {
+            wraps += i32::from(d < last);
+            last = d;
+            if mask & (1 << d) != 0 {
+                cost.faults += 2;
+            }
+            mask |= 1 << d;
+            if self.fixed && self.allowed[i] != 0 && self.allowed[i] & (1 << d) == 0 {
+                let nearest = (0..8).filter(|k| self.allowed[i] & (1 << k) != 0).map(|k| gap(d, k)).min().unwrap_or(0);
+                cost.faults += i32::from(nearest);
+            }
+            cost.soft += crate::math::square(f64::from(gap(d, self.preferred[i]))) * 0.12;
+            let mut pairs = self.through[i] | self.branch[i];
+            while pairs != 0 {
+                let k = pairs.trailing_zeros() as usize;
+                pairs &= pairs - 1;
+                let turn = 4 - gap(d, dirs[k]);
+                if self.through[i] & (1 << k) != 0 {
+                    cost.faults += i32::from(turn > 2);
+                    cost.soft += stage.bend_weight()
+                        * match turn {
+                            0 => 0.,
+                            1 => {
+                                if matches!(stage, Stage::Repair | Stage::RepairDetail) {
+                                    1.4
+                                } else {
+                                    13.
+                                }
+                            }
+                            _ => {
+                                if matches!(stage, Stage::Repair | Stage::RepairDetail) {
+                                    2.2
+                                } else {
+                                    19.
+                                }
+                            }
+                        };
+                } else if turn > 2 {
+                    if (matches!(stage, Stage::Detail | Stage::RepairDetail) || n >= 5) && self.returns[i] & (1 << k) != 0 {
+                        cost.faults += 1;
+                    }
+                    cost.soft += 4.;
+                }
+            }
+        }
+        // At a crossing the two paths alternate in cyclic order.
+        // At least one opposite pair must continue straight through.
+        if (matches!(stage, Stage::Detail | Stage::RepairDetail) || self.align_first && stage == Stage::Repair)
+            && self.crossing
+            && gap(dirs[0], dirs[2]) != 4
+            && gap(dirs[1], dirs[3]) != 4
+        {
+            cost.faults += 1;
+        }
+        // One wrap, irrespective of which incident edge came first.
+        cost.faults += 2 * (wraps - 1).max(0);
+        cost
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stage {
+    Repair,
+    RepairDetail,
+    Cool,
+    Finish,
+    Detail,
+}
+
+impl Stage {
+    // Moving a transfer can otherwise buy a short walk with a pair of
+    // new turns. Keep trial moves cheap, then straighten the final runs.
+    fn bend_weight(self) -> f64 {
+        if matches!(self, Self::Finish | Self::Detail) {
+            2.5
+        } else {
+            1.
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Drawing<'a> {
+    mesh: &'a Mesh,
+    pub(super) heat: f64,
+    pub(super) scale: f64,
+    pub(super) stage: Stage,
+    pub(super) corrected: bool,
+    at: Vec<Cell>,
+    paths: Vec<Path>,
+    dirs: Vec<[u8; 8]>,
+}
+
+#[derive(Copy, Clone, Default)]
+struct Move {
+    at: Cell,
+    paths: [Path; 8],
+    cost: Cost,
+}
+
+// The open walking segment must avoid track, including at a bend.
+// A track directly connecting the two stops may coincide with the walk.
+pub(super) fn blocks([a, b]: [Cell; 2], path: Path) -> bool {
+    let [c, d] = path.ends;
+    if separated(a, b, c, d) || ([a, b].contains(&c) && [a, b].contains(&d)) {
+        return false;
+    }
+    let hit = |p, q| {
+        if p == a || p == b || q == a || q == b {
+            let other = if p == a || p == b { q } else { p };
+            other != a && other != b && intersects(a, b, other, other)
+        } else {
+            intersects(a, b, p, q)
+        }
+    };
+    hit(c, path.bend) || path.turns() && hit(path.bend, d)
+}
+
+struct Neighbourhood {
+    // Moving a stop changes the walks from that stop against fixed tracks
+    // and each incident track against both moving and fixed walks.
+    partners: Vec<(Cell, usize)>,
+    pinned: bool,
+    tracks: Vec<Path>,
+    fixed: Vec<[Cell; 2]>,
+    // Only edges that can meet a proposed path enter the inner loop.
+    nearby: [Vec<(usize, Option<usize>)>; 8],
+}
+
+impl Neighbourhood {
+    fn new(d: &Drawing, v: usize, r: i32) -> Self {
+        let row = &d.mesh.junctions[v];
+        let mut nearby = std::array::from_fn::<_, 8, _>(|_| Vec::new());
+        let mut low = d.at[v].map(|x| x - r);
+        let mut high = d.at[v].map(|x| x + r);
+        for end in &row.ends {
+            for i in 0..2 {
+                low[i] = low[i].min(d.at[end.far][i]);
+                high[i] = high[i].max(d.at[end.far][i]);
+            }
+        }
+        let mut fixed = Vec::new();
+        let mut partners = Vec::new();
+        let mut tracks = Vec::new();
+        // Repair is concerned only with track topology. A walking
+        // connection across two different faces cannot be made planar.
+        if d.stage != Stage::Repair {
+            for &[a, b] in &d.mesh.walks {
+                if a == v || b == v {
+                    let w = if a == v { b } else { a };
+                    for i in 0..2 {
+                        low[i] = low[i].min(d.at[w][i]);
+                        high[i] = high[i].max(d.at[w][i]);
+                    }
+                    let shared = usize::from(d.mesh.walk_degree[v] > 1) + usize::from(d.mesh.walk_degree[w] > 1);
+                    partners.push((d.at[w], shared));
+                } else if !separated(low, high, d.at[a], d.at[b]) {
+                    fixed.push([d.at[a], d.at[b]]);
+                }
+            }
+        }
+        for (k, p) in d.paths.iter().enumerate() {
+            if separated(low, high, p.ends[0], p.ends[1]) || row.ends.iter().any(|end| end.chain == k) {
+                continue;
+            }
+            if !partners.is_empty() {
+                tracks.push(*p);
+            }
+            let chain = &d.mesh.chains[k];
+            for (j, e) in row.ends.iter().enumerate() {
+                let a = d.at[v];
+                let b = d.at[e.far];
+                let low = std::array::from_fn(|i| (a[i] - r).min(b[i]));
+                let high = std::array::from_fn(|i| (a[i] + r).max(b[i]));
+                if !separated(low, high, p.ends[0], p.ends[1]) {
+                    let side = if chain.nodes[0] == e.far {
+                        Some(0)
+                    } else if chain.nodes.last() == Some(&e.far) {
+                        Some(1)
+                    } else {
+                        None
+                    };
+                    nearby[j].push((k, side));
+                }
+            }
+        }
+        Self { nearby, partners, tracks, fixed, pinned: d.mesh.pinned }
+    }
+
+    fn walk_cost(&self, at: Cell) -> f64 {
+        let mut cost = 0.;
+        for &(w, shared) in &self.partners {
+            let [x, y] = delta(at, w).map(f64::from);
+            let dist = (x * x + y * y).sqrt();
+            // A fixed ring leaves little room to move a whole group.
+            // Keep its markers distinct. On a free grid, favour the
+            // internal walks that hold the group together.
+            let (target, weight) = match (self.pinned, shared) {
+                (true, 0) => (1.25, 1.25),
+                (true, _) => (1.75, 1.),
+                (false, 2) => (1.25, 1.5),
+                (false, _) => (1.25, 1.),
+            };
+            let excess = (dist - target).max(0.);
+            cost += weight * (15. * excess + 2. * crate::math::square(excess) + 10. * (target - dist).max(0.));
+            for &p in &self.tracks {
+                if blocks([at, w], p) {
+                    cost += if self.pinned { 75. } else { 60. };
+                }
+            }
+        }
+        if self.pinned {
+            cost
+        } else {
+            1.5 * cost
+        }
+    }
+
+    fn walk_crossings(&self, at: Cell, p: Path) -> f64 {
+        let fixed = self.fixed.iter().filter(|&&link| blocks(link, p)).count();
+        let moving = self.partners.iter().filter(|&&(w, _)| blocks([at, w], p)).count();
+        (if self.pinned { 75. } else { 90. }) * (fixed + moving) as f64
+    }
+}
+
+impl<'a> Drawing<'a> {
+    pub(super) fn new(mesh: &'a Mesh, scale: f64) -> Self {
+        let at: Vec<_> = mesh.targets.iter().map(|p| p.map(|x| (x * scale).round() as i32)).collect();
+        let mut paths = vec![Path::default(); mesh.chains.len()];
+        let mut dirs = vec![[0; 8]; at.len()];
+        for &v in &mesh.active {
+            for (j, e) in mesh.junctions[v].ends.iter().enumerate() {
+                if e.side != 0 {
+                    continue;
+                }
+                let edge = mesh.chains[e.chain].edges[0];
+                let diagonal = mesh.pins[edge].is_some_and(|d| d % 2 != 0);
+                let p = Path::new(at[v], at[e.far], 0, diagonal);
+                paths[e.chain] = p;
+                dirs[v][j] = p.dirs[0];
+                dirs[e.far][e.slot] = p.dirs[1];
+            }
+        }
+        let heat = if mesh.pinned { 1.5 } else { 1. };
+        Self { mesh, heat, at, paths, scale, dirs, stage: Stage::Repair, corrected: false }
+    }
+
+    fn edge_cost(&self, e: End, p: Path, near: &[(usize, Option<usize>)]) -> Cost {
+        let mut dirs = self.dirs[e.far];
+        dirs[e.slot] = p.dirs[1 - e.side];
+        let mut c = self.mesh.junctions[e.far].cost(dirs, self.stage);
+        let [a, b] = p.ends;
+        if a == b {
+            c.faults += 4;
+        }
+        let n = self.mesh.chains[e.chain].edges.len() as f64;
+        if self.stage != Stage::Repair {
+            let [x, y] = delta(a, b).map(f64::from);
+            let [u, v] = self.mesh.heading[e.chain];
+            c.soft += 20. * (1. - (x * u + y * v) / (x * x + y * y).max(1.).sqrt());
+        }
+        let ratio = length(a, b) / (self.scale * n);
+        c.soft += self.stage.bend_weight()
+            * if p.turns() {
+                match self.stage {
+                    Stage::Repair | Stage::RepairDetail => 7.,
+                    Stage::Cool => 14.,
+                    Stage::Finish | Stage::Detail => 23.,
+                }
+            } else {
+                0.
+            };
+        if matches!(self.stage, Stage::Finish | Stage::Detail) {
+            c.soft += 4. * n * crate::math::square(crate::math::ln(ratio.max(0.1)));
+        }
+        c.soft += crate::math::square(ratio - 1.).min(16.) * n.sqrt() * 5. + 2. * (1. / ratio.max(0.08) - 1.).max(0.);
+        for &(k, side) in near {
+            let other = self.paths[k];
+            let hit = match side {
+                None => p.hits(other),
+                Some(s) => p.beyond(1 - e.side, other, s),
+            };
+            c.faults += i32::from(hit);
+        }
+        c
+    }
+
+    // Moving a site may change all its ports at once. Score each fold
+    // against fixed paths once, then enumerate only the bent chains.
+    fn try_at(&self, v: usize, at: Cell, near: &Neighbourhood, current: bool) -> Move {
+        let row = &self.mesh.junctions[v];
+        let n = row.ends.len();
+        let mut paths = [[Path::default(); 2]; 8];
+        let mut costs = [[Cost::default(); 2]; 8];
+        let mut variants = 0;
+        for (i, &e) in row.ends.iter().enumerate() {
+            let fixed = self.mesh.pins[self.mesh.chains[e.chain].edges[0]].is_some();
+            let p = if current || fixed { self.paths[e.chain] } else { Path::new(at, self.at[e.far], e.side, false) };
+            paths[i][0] = p;
+            costs[i][0] = self.edge_cost(e, p, &near.nearby[i]);
+            costs[i][0].soft += near.walk_crossings(at, p);
+            if !current && !fixed && p.turns() {
+                variants |= 1 << i;
+                let q = Path::new(at, self.at[e.far], e.side, true);
+                paths[i][1] = q;
+                costs[i][1] = self.edge_cost(e, q, &near.nearby[i]);
+                costs[i][1].soft += near.walk_crossings(at, q);
+            }
+        }
+        let mut best = Move { at, ..Move::default() };
+        let mut best_value = f64::INFINITY;
+        let mut choice = variants;
+        loop {
+            let mut cost = Cost::default();
+            let mut selected = [Path::default(); 8];
+            let mut dirs = [0; 8];
+            for i in 0..n {
+                let j = (choice >> i) & 1;
+                let p = paths[i][j];
+                selected[i] = p;
+                dirs[i] = p.dirs[row.ends[i].side];
+                cost = cost.plus(costs[i][j]);
+            }
+            cost = cost.plus(row.cost(dirs, self.stage));
+            if cost.score() < best_value {
+                for (i, e) in row.ends.iter().enumerate() {
+                    for (j, f) in row.ends[..i].iter().enumerate() {
+                        cost.faults += i32::from(selected[i].beyond(e.side, selected[j], f.side));
+                    }
+                }
+                if cost.score() < best_value {
+                    best_value = cost.score();
+                    best.cost = cost;
+                    best.paths = selected;
+                }
+            }
+            if choice == 0 {
+                break;
+            }
+            choice = (choice - 1) & variants;
+        }
+        let t = self.mesh.targets[v];
+        let distance = crate::math::hypot(f64::from(at[0]) / self.scale - t[0], f64::from(at[1]) / self.scale - t[1]);
+        if self.mesh.corners[v] {
+            best.cost.soft += 80. * distance.min(2.);
+        }
+        best.cost.soft += near.walk_cost(at);
+        best.cost.soft += distance * 0.55 + crate::math::square(distance.min(10.)) * 0.09;
+        best
+    }
+
+    fn apply(&mut self, v: usize, m: Move) {
+        self.at[v] = m.at;
+        for (i, e) in self.mesh.junctions[v].ends.iter().enumerate() {
+            let p = m.paths[i];
+            self.paths[e.chain] = p;
+            self.dirs[v][i] = p.dirs[e.side];
+            self.dirs[e.far][e.slot] = p.dirs[1 - e.side];
+        }
+    }
+
+    fn conflicts(&self) -> (i64, Vec<usize>) {
+        let mut count = 0;
+        let mut bad = Vec::new();
+        for &v in &self.mesh.active {
+            let row = &self.mesh.junctions[v];
+            let mut faults = row.cost(self.dirs[v], self.stage).faults;
+            for (i, e) in row.ends.iter().enumerate() {
+                let p = self.paths[e.chain];
+                faults += i32::from(p.ends[0] == p.ends[1]);
+                for f in &row.ends[..i] {
+                    faults += i32::from(p.beyond(e.side, self.paths[f.chain], f.side));
+                }
+                for (k, q) in self.paths.iter().enumerate() {
+                    if !separated(p.ends[0], p.ends[1], q.ends[0], q.ends[1]) {
+                        let c = &self.mesh.chains[k];
+                        let shared = |x| c.nodes[0] == x || c.nodes.last() == Some(&x);
+                        if !shared(v) && !shared(e.far) && p.hits(*q) {
+                            faults += 1;
+                        }
+                    }
+                }
+            }
+            if faults > 0 {
+                count += i64::from(faults);
+                bad.push(v);
+            }
+        }
+        (count, bad)
+    }
+
+    fn climb(&mut self, v: usize, r: i32) {
+        let near = Neighbourhood::new(self, v, r);
+        let [x, y] = self.at[v];
+        let r = if self.mesh.junctions[v].fixed { 0 } else { r };
+        let mut best = self.try_at(v, [x, y], &near, true);
+        for dx in -r..=r {
+            for dy in -r..=r {
+                let m = self.try_at(v, [x + dx, y + dy], &near, false);
+                if (matches!(self.stage, Stage::Repair | Stage::RepairDetail) || m.cost.faults == 0)
+                    && m.cost.score() < best.cost.score()
+                {
+                    best = m;
+                }
+            }
+        }
+        self.apply(v, best);
+    }
+
+    // Keep the best legal drawing during cooling. Each delta covers
+    // exactly the changed terms: the moved site, its incident chains
+    // and the turn costs at their other ends.
+    fn polish(&mut self, rng: &mut Random, order: &mut [usize]) {
+        self.stage = Stage::Cool;
+        let mut best = self.clone();
+        let (mut energy, mut minimum) = (0., 0.);
+
+        let mut bends = 0isize;
+        for sweep in 0..140 {
+            let heat = if sweep < 80 {
+                10. * crate::math::square(1. - sweep as f64 / 80.)
+            } else {
+                8. * crate::math::square(1. - (sweep - 80) as f64 / 60.)
+            };
+            let heat = heat * self.heat;
+            for i in 0..order.len() {
+                let j = i + rng.index(order.len() - i);
+                order.swap(i, j);
+                let v = order[i];
+                if self.mesh.junctions[v].fixed {
+                    continue;
+                }
+                let [x, y] = self.at[v];
+                let r = if sweep < 80 { 1 } else { 2 };
+                let near = Neighbourhood::new(self, v, r);
+                let old = self.try_at(v, [x, y], &near, true);
+                let size = (2 * r + 1) as usize;
+                let at = [x + rng.index(size) as i32 - r, y + rng.index(size) as i32 - r];
+                let m = self.try_at(v, at, &near, false);
+                let delta = m.cost.soft - old.cost.soft;
+                if m.cost.faults == 0 && (delta < 0. || rng.unit() < crate::math::exp(-delta / heat)) {
+                    let count = |x: Move| x.paths.iter().filter(|p| p.turns()).count() as isize;
+                    bends += count(m) - count(old);
+                    self.apply(v, m);
+                    energy += delta;
+                }
+            }
+            // Rank saved layouts more strongly by bends than trial moves.
+            let rank = energy + 3. * bends as f64;
+            if rank < minimum {
+                best.clone_from(self);
+                minimum = rank;
+            }
+        }
+        *self = best;
+        self.stage = Stage::Finish;
+        for _ in 0..4 {
+            for &v in order.iter() {
+                self.climb(v, 3);
+            }
+        }
+    }
+
+    pub(super) fn solve(&mut self, rng: &mut Random) -> bool {
+        // Verify an exact unit grid before accepting it unchanged.
+        // There are no interior bends or spacing errors to improve.
+        if self.mesh.walks.is_empty()
+            && self.scale == 1.
+            && self.mesh.active.iter().all(|&v| point(self.at[v]) == self.mesh.targets[v])
+            && self
+                .paths
+                .iter()
+                .zip(&self.mesh.chains)
+                .all(|(p, c)| !p.turns() && length(p.ends[0], p.ends[1]) == c.edges.len() as f64)
+            && self.conflicts().0 == 0
+        {
+            return true;
+        }
+        // An isolated sampled circle already has a symmetric lattice
+        // guide. Optimizing its bearings independently breaks symmetry.
+        if self.mesh.active.iter().all(|&v| self.mesh.corners[v])
+            && self.paths.iter().all(|p| !p.turns())
+            && self.conflicts().0 == 0
+        {
+            return true;
+        }
+        let mut order = self.mesh.active.clone();
+        for pass in 0..5 {
+            for i in 0..order.len() {
+                let j = i + rng.index(order.len() - i);
+                order.swap(i, j);
+                self.climb(order[i], if pass == 0 { 2 } else { 1 });
+            }
+        }
+        if !self.repair(rng) {
+            return false;
+        }
+        self.polish(rng, &mut order);
+        self.stage = Stage::Detail;
+        // Resolve a coincident pair of corners or a tight return loop by
+        // moving one of its arms before disturbing the rest of the map.
+        for _ in 0..3 {
+            let (_, bad) = self.conflicts();
+            if bad.is_empty() {
+                return true;
+            }
+            self.corrected = true;
+            for v in bad {
+                self.climb(v, 3);
+                for end in &self.mesh.junctions[v].ends {
+                    if self.mesh.junctions[v].cost(self.dirs[v], self.stage).faults == 0 {
+                        break;
+                    }
+                    self.climb(end.far, 3);
+                }
+            }
+        }
+        self.stage = Stage::RepairDetail;
+        if !self.repair(rng) {
+            return false;
+        }
+        self.stage = Stage::Detail;
+        for _ in 0..3 {
+            for &v in &order {
+                self.climb(v, 3);
+            }
+        }
+        self.conflicts().0 == 0
+    }
+
+    fn repair(&mut self, rng: &mut Random) -> bool {
+        // Search near unresolved conflicts. Restart each cooling run
+        // from the drawing with the fewest remaining violations.
+        let (mut best_count, mut bad) = self.conflicts();
+        let mut best = self.clone();
+        let pinned = self.mesh.pins.iter().any(Option::is_some);
+        for round in 0..if pinned { 45 } else { 90 } {
+            if bad.is_empty() {
+                break;
+            }
+            let temp = 70. * crate::math::square(1. - (round % 15) as f64 / 15.) + 1.;
+            for _ in 0..bad.len() * 6 {
+                let mut v = bad[rng.index(bad.len())];
+                for _ in 0..rng.index(3) {
+                    let ends = &self.mesh.junctions[v].ends;
+                    v = ends[rng.index(ends.len())].far;
+                }
+                if self.mesh.junctions[v].fixed {
+                    continue;
+                }
+                let near = Neighbourhood::new(self, v, 1);
+                let [x, y] = self.at[v];
+                let old = self.try_at(v, [x, y], &near, true);
+                let at = [x + rng.index(3) as i32 - 1, y + rng.index(3) as i32 - 1];
+                let m = self.try_at(v, at, &near, false);
+                let diff = m.cost.score() - old.cost.score();
+                if diff < 0. || rng.unit() < crate::math::exp(-diff / temp) {
+                    self.apply(v, m);
+                }
+            }
+            for &v in &bad {
+                self.climb(v, 1);
+                if round % 10 == 0 && pinned {
+                    for end in &self.mesh.junctions[v].ends {
+                        self.climb(end.far, 4);
+                    }
+                    self.climb(v, 4);
+                }
+            }
+            let (count, next) = self.conflicts();
+            bad = next;
+            if count < best_count {
+                best_count = count;
+                best = self.clone();
+            } else if round % 15 == 14 {
+                self.clone_from(&best);
+                bad = self.conflicts().1;
+            }
+        }
+        best_count == 0
+    }
+
+    pub(super) fn expand(&self, g: &Graph) -> Routed {
+        let mut at: Vec<_> = self.at.iter().copied().map(point).collect();
+        let mut paths = vec![Vec::new(); g.edges.len()];
+        for (chain, &path) in self.mesh.chains.iter().zip(&self.paths) {
+            let [a, b] = path.ends;
+            let bend = length(a, path.bend);
+            let total = length(a, b);
+            let n = chain.edges.len();
+            let mut prev = 0.;
+            for (j, &e) in chain.edges.iter().enumerate() {
+                let (u, v) = (chain.nodes[j], chain.nodes[j + 1]);
+                let t = total * ((j + 1) as f64 / n as f64);
+                if j + 1 < n {
+                    let (p, q, r) =
+                        if t <= bend { (a, path.bend, t / bend) } else { (path.bend, b, (t - bend) / (total - bend)) };
+                    at[v] = std::array::from_fn(|k| f64::from(p[k]) + f64::from(q[k] - p[k]) * r);
+                }
+                let mut course = vec![at[u]];
+                if prev < bend && bend < t {
+                    course.push(point(path.bend));
+                }
+                course.push(at[v]);
+                if g.edges[e].ends[0] != u {
+                    course.reverse();
+                }
+                paths[e] = course;
+                prev = t;
+            }
+        }
+        // Isolated stations have no incident edge to participate in the search.
+        for &v in &self.mesh.isolated {
+            let mut a = self.at[v];
+            while self.paths.iter().any(|p| p.hits(Path::new(a, a, 0, false))) || at[..v].contains(&point(a)) {
+                a[0] += 1;
+            }
+            at[v] = point(a);
+        }
+        Routed { at, paths }
+    }
+}

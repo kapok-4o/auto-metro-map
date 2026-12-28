@@ -131,7 +131,10 @@ function App() {
         </div>
         <button aria-label={t.close} onClick={() => setSelected(undefined)}><Icon name="close" /></button>
       </section>}
-      <div className="status" role="status">{pending && (draft ? t.stops(draft.stops.length) : t.loading)}</div>
+      <div className="status" role="status">
+        {pending ? (draft ? t.stops(draft.stops.length) : t.loading)
+          : ready && result?.preview && t.preview(result.preview.level, result.preview.compromised)}
+      </div>
       {problem && <div className="error" role="alert">
         {explain(problem, locale)}
         <button aria-label={t.close} onClick={() => setProblem(undefined)}><Icon name="close" /></button>

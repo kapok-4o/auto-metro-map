@@ -8,7 +8,7 @@ use auto_metro_map::{
     model::{Label, MapStation, Point},
     svg, Map, Network, Options,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
 thread_local! {
@@ -88,7 +88,18 @@ struct Waypoint {
     at: Option<Point>,
 }
 
-fn grow_map(request: Addition) -> Result<Map, String> {
+// Keep map fields at the top level so older editors can still render
+// the response. The extra fields describe this addition alone.
+#[derive(Serialize)]
+struct Preview {
+    #[serde(flatten)]
+    map: Map,
+    level: u8,
+    compromised: bool,
+    blockages: Vec<grow::Blockage>,
+}
+
+fn grow_map(request: Addition) -> Result<Vec<u8>, String> {
     let Addition { mut map, line, options } = request;
     let mut stops = Vec::new();
     for stop in line.stops {
@@ -113,14 +124,24 @@ fn grow_map(request: Addition) -> Result<Map, String> {
         });
     }
     let new = NewLine { id: line.id, name: line.name, short: line.short, color: line.color, stops };
-    grow::add_line(&map, &new, &options).map_err(|e| e.to_string())
+    match grow::preview_line(&map, &new, &options) {
+        Ok(grow::Addition { map, level, blockages, .. }) => {
+            serde_json::to_vec(&Preview { map, level, compromised: level == 5, blockages }).map_err(|e| e.to_string())
+        }
+        Err(grow::PreviewError::Input(e)) => Err(e.to_string()),
+        Err(grow::PreviewError::InvisibleHop { from }) => Ok(serde_json::json!({
+            "error": "No visible track between stops", "from": from, "to": from + 1
+        })
+        .to_string()
+        .into_bytes()),
+    }
 }
 
 /// A stop with only an id reuses a station. Supply a name for a new stop
 /// and optionally an exact grid position for one placed by hand.
 #[no_mangle]
 pub extern "C" fn add_line(input: *mut u8, len: usize) -> *const u8 {
-    call(input, len, |r| encode(grow_map(r)?))
+    call(input, len, grow_map)
 }
 
 /// Accept a plain map as before, with optional theme and text size fields.

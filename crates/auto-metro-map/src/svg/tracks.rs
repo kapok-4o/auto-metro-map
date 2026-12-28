@@ -1,0 +1,362 @@
+use super::{
+    along, delta, direction, distance, escape, pixels, point_distance, right, Color, Drawing, Map, Num, Point, Rail, Track,
+};
+use std::{collections::BTreeMap, fmt::Write};
+
+// Round a whole bundle before offsetting it. The points where the straight
+// sections meet the circle have the same longitudinal position in every lane.
+struct Bend {
+    enter: Point,
+    leave: Point,
+    incoming: Point,
+    outgoing: Point,
+    radius: f64,
+    side: f64,
+}
+
+impl Bend {
+    fn new(a: Point, p: Point, b: Point, radius: f64) -> Self {
+        let u = direction(a, p);
+        let v = direction(p, b);
+        let cross = u[0] * v[1] - u[1] * v[0];
+        let dot = u[0] * v[0] + u[1] * v[1];
+        if cross.abs() < 1e-8 {
+            return Self { enter: p, leave: p, incoming: u, outgoing: v, radius: 0.0, side: 0.0 };
+        }
+        // The tangent length is r * tan(turn / 2). Choose the stable
+        // half-angle identity on either side of a right angle.
+        let tangent = if dot < 0.0 { (1.0 - dot) / cross.abs() } else { cross.abs() / (1.0 + dot) };
+        let trim = (radius * tangent).min(distance(a, p).min(distance(p, b)));
+        Self {
+            enter: along(p, u, -trim),
+            leave: along(p, v, trim),
+            incoming: u,
+            outgoing: v,
+            radius: trim / tangent,
+            side: cross.signum(),
+        }
+    }
+
+    fn shrink(&mut self, p: Point, factor: f64) {
+        self.enter = along(p, delta(self.enter, p), factor);
+        self.leave = along(p, delta(self.leave, p), factor);
+        self.radius *= factor;
+    }
+
+    fn middle(&self) -> (Point, Point) {
+        if self.side == 0.0 {
+            return (self.enter, self.incoming);
+        }
+        let tangent = direction(self.incoming.map(|v| -v), self.outgoing);
+        let center = along(self.enter, right(self.incoming), self.side * self.radius);
+        (along(center, right(tangent), -self.side * self.radius), tangent)
+    }
+
+    fn append(&self, out: &mut String, shift: f64, record: &mut impl FnMut(Point, f64)) {
+        let a = along(self.enter, right(self.incoming), shift);
+        let b = along(self.leave, right(self.outgoing), shift);
+        let [x, y] = a.map(Num);
+        let _ = write!(out, "L{x} {y}");
+        record(a, 0.0);
+        let [x, y] = b.map(Num);
+        let r = self.radius - self.side * shift;
+        if r >= 0.005 {
+            let (p, u) = self.middle();
+            record(along(p, right(u), shift), r);
+            record(b, r);
+            let r = Num(r);
+            let _ = write!(out, "A{r} {r} 0 0 {} {x} {y}", u8::from(self.side > 0.0));
+        } else if a != b {
+            let _ = write!(out, "L{x} {y}");
+            record(b, 0.0);
+        }
+    }
+}
+
+fn offset(index: usize, count: usize, width: f64) -> f64 {
+    (index as f64 - (count as f64 - 1.0) / 2.0) * width
+}
+
+// Lines and direction are always viewed from the junction looking outwards.
+pub(super) struct Arm {
+    at: Point,
+    pub(super) dir: Point,
+    pub(super) lines: Vec<usize>,
+    pub(super) width: f64,
+}
+
+impl Arm {
+    pub(super) fn lane(&self, index: usize) -> Point {
+        along(self.at, right(self.dir), offset(index, self.lines.len(), self.width))
+    }
+}
+
+pub(super) type Junctions = BTreeMap<[u64; 2], Vec<Arm>>;
+
+pub(super) fn key(at: Point) -> [u64; 2] {
+    at.map(|v| if v == 0.0 { 0 } else { v.to_bits() })
+}
+
+// Join compatible tracks before rounding. The two ends with the same
+// orientation must have reversed lane lists when traversed consecutively.
+pub(super) fn courses(map: &Map, scale: f64) -> Vec<Track> {
+    let mut endpoints = BTreeMap::<_, Vec<_>>::new();
+    let mut edges = Vec::new();
+    for track in &map.tracks {
+        let mut points: Vec<_> = track.points.iter().map(|p| pixels(*p, scale)).collect();
+        points.dedup_by(|a, b| distance(*a, *b) < super::MIN_SEGMENT_PX);
+        let lines: Vec<_> = track.lines.iter().copied().filter(|&i| i < map.lines.len()).collect();
+        if points.len() < 2 || lines.is_empty() {
+            continue;
+        }
+        endpoints.entry(key(points[0])).or_default().push((edges.len(), 0));
+        endpoints.entry(key(points[points.len() - 1])).or_default().push((edges.len(), 1));
+        edges.push(Track { points, lines });
+    }
+    // Hand-built maps can put a stop inside a straight instead of splitting
+    // the track at the station. Insert only the missing vertices.
+    let interior: Vec<_> =
+        map.stations.iter().map(|s| pixels(s.at, scale)).filter(|p| !endpoints.contains_key(&key(*p))).collect();
+    if !interior.is_empty() {
+        for edge in &mut edges {
+            let mut path = vec![edge.points[0]];
+            for pair in edge.points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let start = path.len();
+                path.extend(interior.iter().copied().filter(|&p| p != a && p != b && point_distance(p, a, b) < 1e-7));
+                path[start..].sort_by(|&p, &q| distance(p, a).total_cmp(&distance(q, a)));
+                path.push(b);
+            }
+            path.dedup();
+            edge.points = path;
+        }
+    }
+    let stops: BTreeMap<_, _> = map.stations.iter().map(|s| (key(pixels(s.at, scale)), &s.lines)).collect();
+    let mut next = vec![[None; 2]; edges.len()];
+    for (point, incident) in &endpoints {
+        // At a local stop there is no marker to hide a change of sides
+        // for express services. Carry the incoming order through the whole
+        // bundle, even if a separate branch also calls at this station.
+        if let Some(served) = stops.get(point) {
+            let mut bundles = BTreeMap::<_, Vec<_>>::new();
+            for &(edge, end) in incident {
+                let lines = &edges[edge].lines;
+                if lines.iter().any(|line| !served.contains(line)) {
+                    let mut members = lines.clone();
+                    members.sort_unstable();
+                    bundles.entry(members).or_default().push((edge, end));
+                }
+            }
+            for bundle in bundles.values() {
+                if let &[(a, i), (b, j)] = bundle.as_slice() {
+                    next[a][i] = Some((b, j));
+                    next[b][j] = Some((a, i));
+                }
+            }
+        }
+        let &[(a, i), (b, j)] = incident.as_slice() else {
+            continue;
+        };
+        let (left, right) = (&edges[a].lines, &edges[b].lines);
+        let compatible = if i == j { left.iter().eq(right.iter().rev()) } else { left == right };
+        if compatible {
+            next[a][i] = Some((b, j));
+            next[b][j] = Some((a, i));
+        }
+    }
+    // Start at open ends. A second pass picks up any remaining cycles.
+    let open = (0..edges.len()).flat_map(|e| [(e, 0), (e, 1)]).filter(|&(e, i)| next[e][i].is_none());
+    let mut seen = vec![false; edges.len()];
+    let mut runs = Vec::new();
+    for (mut e, mut i) in open.chain((0..edges.len()).map(|e| (e, 0))) {
+        if seen[e] {
+            continue;
+        }
+        let mut lines = edges[e].lines.clone();
+        if i == 1 {
+            lines.reverse();
+        }
+        let mut points = Vec::new();
+        while !seen[e] {
+            seen[e] = true;
+            let edge = &mut edges[e];
+            if i == 1 {
+                edge.points.reverse();
+            }
+            if !points.is_empty() {
+                points.pop();
+            }
+            points.append(&mut edge.points);
+            let Some(pair) = next[e][1 - i] else {
+                break;
+            };
+            (e, i) = pair;
+        }
+        runs.push(Track { points, lines });
+    }
+    runs
+}
+
+fn bends_for(points: &[Point], closed: bool, n: f64, width: f64, ends: &Junctions) -> Vec<Bend> {
+    let last = points.len() - 1;
+    let mut bends = Vec::new();
+    for i in 1..=if closed { last } else { last - 1 } {
+        let (a, p, b) = (points[i - 1], points[i], points[if i == last { 1 } else { i + 1 }]);
+        let mut bend = Bend::new(a, p, b, width * (1.25 + n / 2.0));
+        if ends.contains_key(&key(p)) {
+            // Limit how far the midpoint cuts inside a station corner.
+            // Keep room for the inside lane of a shared track.
+            let miss = distance(p, bend.middle().0);
+            if miss > 0.45 * width {
+                let min_radius = if n > 1.0 { n * width / 2.0 } else { 0.0 };
+                let factor = (0.45 * width / miss).max(min_radius / bend.radius).min(1.0);
+                bend.shrink(p, factor);
+            }
+        }
+        bends.push(bend);
+    }
+    // Share a short straight between the two fillets that consume it.
+    // An isolated turn can use the full length of either straight.
+    for i in 0..bends.len() {
+        let j = (i + 1) % bends.len();
+        if j == 0 && !closed {
+            break;
+        }
+        let (p, q) = (points[i + 1], points[j + 1]);
+        let available = distance(p, q);
+        let needed = distance(p, bends[i].leave) + distance(q, bends[j].enter);
+        if needed > available {
+            bends[i].shrink(p, available / needed);
+            bends[j].shrink(q, available / needed);
+        }
+    }
+    bends
+}
+
+pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64, width: f64) -> Junctions {
+    let mut ends = Junctions::new();
+    for station in &map.stations {
+        ends.entry(key(pixels(station.at, scale))).or_default();
+    }
+    drawing.body.push_str(r#"<g id="tracks" fill="none" stroke-linejoin="round" stroke-linecap="round">"#);
+    for Track { points, lines } in courses(map, scale) {
+        let last = points.len() - 1;
+        let closed = last > 2 && points[0] == points[last];
+        let n = lines.len() as f64;
+        let bends = bends_for(&points, closed, n, width, &ends);
+        // A tight hairpin can leave less room than the requested half-width.
+        // Narrow the bundle together so the innermost arc never folds back.
+        let step = bends.iter().filter(|b| b.side != 0.0 && n > 1.0).fold(width, |w, b| w.min(2.0 * b.radius / n)).max(0.01);
+        let arm = |at, dir, reverse| Arm {
+            at,
+            dir,
+            lines: if reverse { lines.iter().rev().copied().collect() } else { lines.clone() },
+            width: step,
+        };
+        for (p, bend) in points[1..].iter().zip(&bends) {
+            if let Some(arms) = ends.get_mut(&key(*p)) {
+                let (at, dir) = bend.middle();
+                arms.push(arm(at, dir, false));
+                arms.push(arm(at, dir.map(|v| -v), true));
+            }
+        }
+        let start = arm(points[0], direction(points[0], points[1]), false);
+        let end = arm(points[last], direction(points[last], points[last - 1]), true);
+        let (origin, dir) = if closed {
+            let b = &bends[bends.len() - 1];
+            (b.leave, b.outgoing)
+        } else {
+            (start.at, start.dir)
+        };
+        let mut stroke = |line: usize, shift: f64, backing: bool| {
+            let mut pen = along(origin, right(dir), shift);
+            let [x, y] = pen.map(Num);
+            if backing {
+                let _ = write!(
+                    drawing.body,
+                    r#"<path stroke-linecap="butt" stroke="{}" stroke-width="{}" d="M{x} {y}"#,
+                    colors[line],
+                    Num(step * (n - 0.5))
+                );
+            } else {
+                let _ = write!(
+                    drawing.body,
+                    r#"<path data-line="{}" stroke="{}" stroke-width="{}" d="M{x} {y}"#,
+                    escape(&map.lines[line].id),
+                    colors[line],
+                    Num(step)
+                );
+            }
+            let mut record = |point: Point, arc_radius: f64| {
+                if !backing && point != pen {
+                    let half = distance(pen, point) / 2.0;
+                    let sag = arc_radius - (arc_radius * arc_radius - half * half).max(0.0).sqrt();
+                    drawing.rails.push(Rail { a: pen, b: point, line, radius: step / 2.0 + sag });
+                }
+                pen = point;
+            };
+            for (i, bend) in bends.iter().enumerate() {
+                // The station already has its arms. A straight continuation
+                // needs no SVG vertex, except to record the closing segment.
+                if bend.incoming == bend.outgoing && !(closed && i + 1 == bends.len()) {
+                    continue;
+                }
+                bend.append(&mut drawing.body, shift, &mut record);
+            }
+            if closed {
+                drawing.body.push_str(r#"Z"/>"#);
+            } else {
+                let finish = along(end.at, right(end.dir), -shift);
+                record(finish, 0.0);
+                let [x, y] = finish.map(Num);
+                let _ = write!(drawing.body, r#"L{x} {y}"/>"#);
+            }
+        };
+        // Extend the backing three quarters of a lane past the outer
+        // seams. This covers antialiased edges even on narrow bends, but
+        // leaves both outer contours to the actual route colours.
+        if n > 1.0 {
+            stroke(lines[0], 0.0, true);
+        }
+        for (i, &line) in lines.iter().enumerate() {
+            stroke(line, offset(i, lines.len(), step), false);
+        }
+        if !closed {
+            for arm in [start, end] {
+                ends.entry(key(arm.at)).or_default().push(arm);
+            }
+        }
+    }
+    drawing.body.push_str("</g>");
+    ends
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_straights_are_shared_without_backtracking() {
+        let points = [[0.0, 0.0], [12.0, 0.0], [12.0, 3.5], [26.0, 3.5]];
+        let turns = bends_for(&points, false, 2.0, 2.0, &Junctions::new());
+        assert!(turns[0].leave[1] <= turns[1].enter[1]);
+        assert!((turns[0].radius - 1.75).abs() < 1e-10);
+        let single = bends_for(&points[..3], false, 2.0, 2.0, &Junctions::new());
+        assert!((single[0].radius - 3.5).abs() < 1e-10);
+    }
+
+    #[test]
+    fn arbitrary_bends_are_concentric_in_both_directions() {
+        for end in [[13.0, -9.0], [13.0, 9.0], [-7.0, 14.0], [-7.0, -14.0]] {
+            let b = Bend::new([-20.0, 0.0], [0.0, 0.0], end, 5.0);
+            let center = along(b.enter, right(b.incoming), b.side * b.radius);
+            for shift in [-2.0, 0.0, 2.0] {
+                let r = b.radius - b.side * shift;
+                let entry = along(b.enter, right(b.incoming), shift);
+                let exit = along(b.leave, right(b.outgoing), shift);
+                assert!((distance(entry, center) - r).abs() < 1e-10);
+                assert!((distance(exit, center) - r).abs() < 1e-10);
+            }
+        }
+    }
+}

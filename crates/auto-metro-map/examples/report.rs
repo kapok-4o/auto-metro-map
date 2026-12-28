@@ -1,8 +1,10 @@
 //! `cargo run --example report -- [directory]` draws all example networks
 //! into directory (default: report) and writes index.html there.
-//! `cargo run --example report -- before after` reads the two snapshots
-//! without rerunning layout and writes after/compare.html. The largest
-//! absolute score changes come first, followed by unpaired snapshots.
+//! `report old-draw new-draw [networks ...]` compares two draw executables
+//! on one or more input directories (default: examples). `report old new`
+//! also accepts two snapshot directories with a JSON file per city.
+//! Both print Markdown. Use `report --html old new` for the SVG comparison
+//! in new/compare.html. Only snapshot generation retries layout failures.
 //! If the default layout fails, try a spread of 0.5 and show the actual
 //! spread in the report so the two layouts can be compared on their merits.
 
@@ -14,6 +16,9 @@ use std::{
     fmt::Write,
     fs,
     path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -23,12 +28,12 @@ fn main() -> Result<()> {
     match args.as_slice() {
         [] => generate(Path::new("report")),
         [output] => generate(output),
-        [before, after] => {
+        [flag, before, after] if flag == Path::new("--html") => {
             let mut cities = stems(before)?;
             cities.extend(stems(after)?);
             publish(Some(before), after, &cities)
         }
-        _ => Err("usage: report [output-directory] | report before-directory after-directory".into()),
+        [before, after, inputs @ ..] => compare(before, after, inputs),
     }
 }
 
@@ -45,8 +50,241 @@ fn stems(directory: &Path) -> Result<BTreeSet<String>> {
     Ok(cities)
 }
 
+// Keep the two programs on exactly the same input. Larger networks start
+// first so that one slow city is less likely to hold up the final batch.
+struct Job {
+    city: String,
+    input: PathBuf,
+    bytes: u64,
+}
+
+fn jobs(before: &Path, after: &Path, inputs: &[PathBuf]) -> Result<Vec<Job>> {
+    let mut jobs = Vec::new();
+    if before.is_dir() && after.is_dir() {
+        if !inputs.is_empty() {
+            return Err("snapshot directories already specify the cities".into());
+        }
+        let mut cities = stems(before)?;
+        cities.extend(stems(after)?);
+        for city in cities {
+            jobs.push(Job { input: format!("{city}.json").into(), city, bytes: 0 });
+        }
+    } else if before.is_file() && after.is_file() {
+        let default = [examples()];
+        let dirs = if inputs.is_empty() { &default[..] } else { inputs };
+        for dir in dirs {
+            for stem in stems(dir)? {
+                let input = dir.join(format!("{stem}.json"));
+                let bytes = input.metadata()?.len();
+                let city = if dirs.len() > 1 { format!("{}/{stem}", dir.display()) } else { stem };
+                jobs.push(Job { city, input, bytes });
+            }
+        }
+    } else {
+        return Err("expected two draw executables or two snapshot directories".into());
+    }
+    if jobs.is_empty() {
+        return Err("no JSON files found".into());
+    }
+    jobs.sort_by_key(|j| std::cmp::Reverse(j.bytes));
+    Ok(jobs)
+}
+
+type Reading = std::result::Result<serde_json::Value, &'static str>;
+
+fn parse_report(bytes: &[u8]) -> Reading {
+    // Older draw programs append a human-readable timing line after the JSON.
+    let mut stream = serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>();
+    let Some(Ok(value)) = stream.next() else { return Err("invalid JSON") };
+    if !METRICS.iter().any(|(key, _, _)| value.get(key).is_some_and(|v| v.is_number())) {
+        return Err("no measurements");
+    }
+    Ok(value)
+}
+
+fn measure(source: &Path, input: &Path) -> Reading {
+    if source.is_dir() {
+        let bytes = fs::read(source.join(input)).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "absent",
+            _ => "unreadable",
+        })?;
+        return parse_report(&bytes);
+    }
+    // The original draw interface requires an SVG destination. Discard
+    // the image so workers never share a file or overwrite a snapshot.
+    let sink = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let output = Command::new(source).arg(input).arg(sink).output().map_err(|_| "could not start")?;
+    if !output.status.success() {
+        return Err("draw failed");
+    }
+    let mut data = parse_report(&output.stdout)?;
+    // The draw command takes no layout options. Label the convention
+    // explicitly since older binaries do not print their defaults.
+    if data.get("spread").is_none() && data.get("text_size").is_none() && data.get("language").is_none() {
+        data["draw_defaults"] = true.into();
+    }
+    Ok(data)
+}
+
+struct Comparison<'a> {
+    city: &'a str,
+    before: Reading,
+    after: Reading,
+}
+
+fn compare(before: &Path, after: &Path, inputs: &[PathBuf]) -> Result<()> {
+    let jobs = jobs(before, after, inputs)?;
+    let before = before.canonicalize()?;
+    let after = after.canonicalize()?;
+    let workers = thread::available_parallelism().map_or(2, usize::from).clamp(2, 8).min(jobs.len());
+    let next = AtomicUsize::new(0);
+    let mut rows = thread::scope(|scope| -> Result<Vec<Comparison<'_>>> {
+        let mut threads = Vec::new();
+        for _ in 0..workers {
+            threads.push(thread::Builder::new().spawn_scoped(scope, || {
+                let mut rows = Vec::new();
+                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    rows.push(Comparison {
+                        city: &job.city,
+                        before: measure(&before, &job.input),
+                        after: measure(&after, &job.input),
+                    });
+                }
+                rows
+            })?);
+        }
+        let mut rows = Vec::new();
+        for worker in threads {
+            rows.extend(worker.join().map_err(|_| "comparison worker failed")?);
+        }
+        Ok(rows)
+    })?;
+    rows.sort_by_key(|r| r.city);
+    let mut output = std::io::stdout().lock();
+    std::io::Write::write_all(&mut output, markdown(&rows).as_bytes())?;
+    let failed = rows.iter().flat_map(|r| [&r.before, &r.after]).filter(|r| matches!(r, Err(e) if *e != "absent")).count();
+    if failed > 0 {
+        return Err(format!("{failed} measurements failed. See the status column.").into());
+    }
+    Ok(())
+}
+
+fn cell(s: &str) -> String {
+    escape(s).replace('\\', "\\\\").replace('|', "\\|").replace(['\r', '\n'], " ")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Group {
+    Same,
+    Different,
+    Unknown,
+}
+
+impl Group {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Same => "Matching settings",
+            Self::Different => "Different settings",
+            Self::Unknown => "Incomplete settings or missing measurements",
+        }
+    }
+}
+
+fn settings(data: Option<&serde_json::Value>) -> String {
+    let Some(data) = data else { return "—".into() };
+    if data["draw_defaults"] == true {
+        return "draw defaults (unreported)".into();
+    }
+    let numeric = |key: &str| data[key].as_f64().map_or_else(|| "—".into(), |x| x.to_string());
+    let language = data["language"].as_str().map_or_else(|| "—".into(), |s| format!("{s:?}"));
+    format!("spread={}, text_size={}, language={language}", numeric("spread"), numeric("text_size"))
+}
+
+fn group(a: Option<&serde_json::Value>, b: Option<&serde_json::Value>) -> Group {
+    let (Some(a), Some(b)) = (a, b) else { return Group::Unknown };
+    let mut result = Group::Same;
+    for key in ["spread", "text_size", "language"] {
+        let valid = |v: &serde_json::Value| if key == "language" { v.is_string() } else { v.is_number() };
+        if !valid(&a[key]) || !valid(&b[key]) {
+            result = Group::Unknown;
+        } else if a[key] != b[key] {
+            return Group::Different;
+        }
+    }
+    result
+}
+
+fn markdown(rows: &[Comparison<'_>]) -> String {
+    let mut out = String::from(
+        "Values and status are shown before → after. A dash means unavailable. Only matching settings enter the ranking.\n",
+    );
+    let mut losses = Vec::new();
+    for section in [Group::Same, Group::Different, Group::Unknown] {
+        let mut header = false;
+        for row in rows {
+            let (before, after) = (row.before.as_ref().ok(), row.after.as_ref().ok());
+            if group(before, after) != section {
+                continue;
+            }
+            if !header {
+                let _ = write!(out, "\n### {}\n\n| City | Status | Before settings | After settings |", section.title());
+                for (key, _, _) in METRICS {
+                    let _ = write!(out, " {key} |");
+                }
+                let _ = writeln!(out, "\n|---|---|---|---|{}", "---:|".repeat(METRICS.len()));
+                header = true;
+            }
+            let status = |v: &Reading| v.as_ref().err().copied().unwrap_or("ok");
+            let _ = write!(
+                out,
+                "| {} | {} → {} | {} | {} |",
+                cell(row.city),
+                status(&row.before),
+                status(&row.after),
+                cell(&settings(before)),
+                cell(&settings(after))
+            );
+            for &(key, _, goal) in METRICS {
+                let (a, b) = (before.and_then(|v| v[key].as_f64()), after.and_then(|v| v[key].as_f64()));
+                let display = |v: Option<f64>| v.map(number).unwrap_or_else(|| "—".into());
+                let mut pair = format!("{} → {}", display(a), display(b));
+                if let (Some(x), Some(y)) = (a, b) {
+                    if x != y && number(x) == number(y) {
+                        pair = format!("{x} → {y}");
+                    }
+                    let loss = match goal {
+                        Lower => y - x,
+                        Higher => x - y,
+                        Context => 0.,
+                    };
+                    if section == Group::Same && loss > 0. {
+                        losses.push((loss / x.abs().max(1.), row.city, key, pair.clone()));
+                    }
+                }
+                let _ = write!(out, " {pair} |");
+            }
+            out.push('\n');
+        }
+    }
+    losses.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| (a.1, a.2).cmp(&(b.1, b.2))));
+    out.push_str("\n### Largest regressions\n\n");
+    if losses.is_empty() {
+        out.push_str("No regressions among comparable measurements.\n");
+    } else {
+        out.push_str("Ranked by deterioration divided by max(1, |before|). Station and hop counts are context only.\n\n");
+        for (i, (loss, city, key, pair)) in losses.iter().take(10).enumerate() {
+            let _ = writeln!(out, "{}. {} · `{key}` · {pair} (loss {})", i + 1, cell(city), number(*loss));
+        }
+    }
+    out
+}
+
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+}
+
 fn generate(output: &Path) -> Result<()> {
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let input = examples();
     let cities = stems(&input)?;
     fs::create_dir_all(output)?;
     if input.canonicalize()? == output.canonicalize()? {
@@ -69,6 +307,8 @@ fn generate(output: &Path) -> Result<()> {
         let report = quality::measure_with_text_size(&net, &graph, &map, theme.text_size);
         let mut data = serde_json::to_value(&report)?;
         data["spread"] = options.spread.into();
+        data["text_size"] = options.text_size.into();
+        data["language"] = options.language.into();
         data["attribution"] = map.attribution.clone().into();
         data["name"] = net.name.into();
         fs::write(output.join(format!("{city}.svg")), svg::render(&map, &theme))?;
@@ -128,12 +368,18 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("hops", "Network hops", Context),
     ("hard_violations", "Hard violations", Lower),
     ("missing_stations", "Missing stations", Lower),
+    ("duplicate_stations", "Duplicate stations", Lower),
+    ("extra_stations", "Unknown stations", Lower),
+    ("wrong_station_lines", "Incorrect stopping lines", Lower),
+    ("wrong_labels", "Incorrect names", Lower),
     ("missing_hops", "Missing hops", Lower),
     ("extra_hops", "Extra hops", Lower),
     ("off_axis_segments", "Off-axis segments", Lower),
     ("station_hits", "Non-stop marker hits", Lower),
     ("track_overlaps", "Overlapping tracks", Lower),
     ("false_crossings", "Unjustified crossings", Lower),
+    ("added_crossings", "Crossings of added services", Context),
+    ("touching_corners", "Non-crossing contacts", Lower),
     ("label_track_overlaps", "Name / track", Lower),
     ("label_marker_overlaps", "Name / marker", Lower),
     ("label_label_overlaps", "Name / name", Lower),
@@ -142,12 +388,23 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("wrong_station_order", "Wrong cyclic order", Lower),
     ("on_axis", "On-axis length share", Higher),
     ("bends", "Bends", Lower),
+    ("short_bends", "Bends with an arm under half a cell", Lower),
+    ("kinks", "Short double bends", Lower),
+    ("walk_triangles", "Walking loops", Lower),
+    ("near_parallel", "Close parallel track (cells)", Lower),
     ("bends_at_interchanges", "Bends at interchanges", Lower),
     ("bends_over_90", "Turns over 90°", Lower),
     ("worst_detour", "Worst detour", Lower),
     ("detours_over_1_5", "Detours over 1.5", Lower),
     ("spacing", "Spacing P90 / P10", Lower),
+    ("spacing_median", "Median line spacing ratio", Lower),
+    ("spacing_worst", "Worst line spacing ratio", Lower),
+    ("empty", "Empty area share", Lower),
     ("labelled", "Named stations", Higher),
+    ("missing_important_names", "Unnamed transfers and termini", Lower),
+    ("missing_ordinary_names", "Unnamed ordinary stations", Lower),
+    ("slanted_on_vertical", "Oblique names on vertical track", Lower),
+    ("side_switches", "Name side changes", Lower),
     ("horizontal_ratio", "Horizontal share", Higher),
     ("label_flips", "Name side or angle changes", Lower),
     ("direction_error", "Transfer bearing error (°)", Lower),
@@ -185,6 +442,7 @@ fn change(before: Option<f64>, after: Option<f64>, goal: Goal) -> String {
 }
 
 fn table(html: &mut String, before: Option<&Snapshot>, after: Option<&Snapshot>, compare: bool) {
+    let comparable = group(before.map(|s| &s.numbers), after.map(|s| &s.numbers)) == Group::Same;
     html.push_str("<div class=scroll><table><thead><tr><th scope=col>Measure</th>");
     html.push_str(if compare { "<th>Before</th><th>After</th><th>Change</th>" } else { "<th>Value</th>" });
     html.push_str("</tr></thead><tbody>");
@@ -197,7 +455,11 @@ fn table(html: &mut String, before: Option<&Snapshot>, after: Option<&Snapshot>,
         }
         html.push_str(&cell(b));
         if compare {
-            html.push_str(&change(a, b, goal));
+            if comparable {
+                html.push_str(&change(a, b, goal));
+            } else {
+                html.push_str("<td>—</td>");
+            }
         }
         html.push_str("</tr>");
     }
@@ -206,10 +468,7 @@ fn table(html: &mut String, before: Option<&Snapshot>, after: Option<&Snapshot>,
 
 fn figure(html: &mut String, data: Option<&Snapshot>, title: &str, caption: &str) {
     let _ = write!(html, "<figure><figcaption>{caption}");
-    if let Some(spread) = value(data, "spread") {
-        let note = if spread == Options::default().spread { "" } else { " (non-default)" };
-        let _ = write!(html, " · Spread {spread}{note}");
-    }
+    let _ = write!(html, " · {}", escape(&settings(data.map(|s| &s.numbers))));
     html.push_str("</figcaption>");
     if let Some(snapshot) = data {
         let src = image_url(&snapshot.svg);
@@ -231,7 +490,14 @@ struct City<'a> {
 }
 
 impl City<'_> {
+    fn group(&self) -> Group {
+        group(self.before.as_ref().map(|s| &s.numbers), self.after.as_ref().map(|s| &s.numbers))
+    }
+
     fn difference(&self) -> f64 {
+        if self.group() != Group::Same {
+            return -1.;
+        }
         match (value(self.before.as_ref(), "score"), value(self.after.as_ref(), "score")) {
             (Some(a), Some(b)) => (b - a).abs(),
             _ => -1.0, // An unpaired snapshot follows even an unchanged pair.
@@ -239,7 +505,7 @@ impl City<'_> {
     }
 
     fn by_change(a: &Self, b: &Self) -> std::cmp::Ordering {
-        b.difference().total_cmp(&a.difference()).then_with(|| a.key.cmp(b.key))
+        a.group().cmp(&b.group()).then_with(|| b.difference().total_cmp(&a.difference())).then_with(|| a.key.cmp(b.key))
     }
 }
 
@@ -263,14 +529,21 @@ fn publish(before: Option<&Path>, after: &Path, cities: &BTreeSet<String>) -> Re
     let mode = if compare { "Snapshot comparison" } else { "Network quality" };
     let _ = write!(html, "<header><h1>{mode}</h1><p>Higher scores are better. Each hard violation costs 1,000 points. ");
     if compare {
-        html.push_str("Cities are ordered by absolute score change, largest first. ");
+        html.push_str("Only cities with matching settings are ranked by absolute score change. ");
     }
     html.push_str("Click any map to zoom.</p><nav>");
     for (index, city) in snapshots.iter().enumerate() {
         let _ = write!(html, "<a href=\"#city{index}\">{}</a>", escape(city.key));
     }
     html.push_str("</nav></header><main>");
-    for (index, City { key: city, before: a, after: b }) in snapshots.into_iter().enumerate() {
+    let mut previous = None;
+    for (index, snapshot) in snapshots.into_iter().enumerate() {
+        let section = snapshot.group();
+        if compare && previous != Some(section) {
+            let _ = write!(html, "<h2>{}</h2>", section.title());
+            previous = Some(section);
+        }
+        let City { key: city, before: a, after: b } = snapshot;
         let title =
             escape(b.as_ref().or(a.as_ref()).and_then(|s| s.numbers["name"].as_str()).filter(|s| !s.is_empty()).unwrap_or(city));
         let layout = if compare { "compare" } else { "single" };
@@ -349,6 +622,73 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_pretty_draw_output_and_plain_snapshots() {
+        let old = parse_report(b"{\n  \"score\": 12.0\n}\nlaid out in 6ms\n").unwrap();
+        let new = parse_report(br#"{"score":12.0}"#).unwrap();
+        assert_eq!(old, new);
+        assert!(parse_report(b"not JSON").is_err());
+        assert!(parse_report(br#"{"stations":[],"lines":[]}"#).is_err());
+    }
+
+    #[test]
+    fn missing_values_and_failed_draws_are_not_improvements() {
+        let row = Comparison { city: "a|b\nc", before: Ok(serde_json::json!({"bends":2})), after: Err("draw failed") };
+        let output = markdown(&[row]);
+        assert!(output.contains(r"| a\|b c | ok → draw failed |"));
+        assert!(output.contains(" 2 → — |"));
+        assert!(output.contains("No regressions"));
+    }
+
+    fn measured(mut data: serde_json::Value) -> serde_json::Value {
+        data["spread"] = 0.6.into();
+        data["text_size"] = 0.3.into();
+        data["language"] = "".into();
+        data
+    }
+
+    #[test]
+    fn only_matching_settings_are_ranked() {
+        let first = measured(serde_json::json!({"score":87}));
+        let mut other = measured(serde_json::json!({"score":84.5}));
+        other["spread"] = 0.5.into();
+        let output = markdown(&[Comparison { city: "test", before: Ok(first.clone()), after: Ok(other.clone()) }]);
+        for text in ["Different settings", "spread=0.6", "spread=0.5", "text_size=0.3", "No regressions"] {
+            assert!(output.contains(text));
+        }
+        let old = Snapshot { numbers: first.clone(), svg: String::new() };
+        let new = Snapshot { numbers: other, svg: String::new() };
+        let mut html = String::new();
+        table(&mut html, Some(&old), Some(&new), true);
+        assert!(!html.contains("Worse"));
+        for (key, value) in [("language", "fr".into()), ("text_size", 0.4.into())] {
+            let mut other = first.clone();
+            other[key] = value;
+            assert!(group(Some(&first), Some(&other)) == Group::Different);
+        }
+        let legacy = serde_json::json!({"spread":0.6});
+        assert!(group(Some(&first), Some(&legacy)) == Group::Unknown);
+        assert!(group(Some(&new.numbers), Some(&legacy)) == Group::Different);
+    }
+
+    #[test]
+    fn ranks_only_deterioration_with_stable_ties_and_a_ten_item_limit() {
+        let cities = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+        let rows = cities.map(|city| Comparison {
+            city,
+            before: Ok(measured(serde_json::json!({"stations":1,"bends":0,"labelled":3,"score":50,"empty":0.25}))),
+            after: Ok(measured(
+                serde_json::json!({"stations":500,"bends":1,"labelled":5,"score":if city=="k" {-1} else {50},"empty":0.249}),
+            )),
+        });
+        let output = markdown(&rows);
+        let list: Vec<_> = output.lines().filter(|l| l.contains(" · ")).collect();
+        assert_eq!(list.len(), 10);
+        assert!(list[0].starts_with("1. k · `score` · 50 → -1"));
+        assert!(list[1].starts_with("2. a · `bends` · 0 → 1"));
+        assert!(list[9].starts_with("10. i · `bends`"));
+    }
+
+    #[test]
     fn every_report_field_has_a_row() {
         let data = serde_json::to_value(quality::Report::default()).unwrap();
         let fields: BTreeSet<_> = data.as_object().unwrap().keys().map(String::as_str).collect();
@@ -357,10 +697,14 @@ mod tests {
 
     #[test]
     fn changes_follow_each_metrics_direction() {
-        let old =
-            Snapshot { numbers: serde_json::json!({"score":10,"missing_hops":0,"labelled":5,"bends":12}), svg: String::new() };
-        let new =
-            Snapshot { numbers: serde_json::json!({"score":0,"missing_hops":1,"labelled":6,"bends":11}), svg: String::new() };
+        let old = Snapshot {
+            numbers: measured(serde_json::json!({"score":10,"missing_hops":0,"labelled":5,"bends":12})),
+            svg: String::new(),
+        };
+        let new = Snapshot {
+            numbers: measured(serde_json::json!({"score":0,"missing_hops":1,"labelled":6,"bends":11})),
+            svg: String::new(),
+        };
         let mut html = String::new();
         table(&mut html, Some(&old), Some(&new), true);
         for result in ["bad>Worse -10", "bad>Worse +1", "good>Better +1", "good>Better -1"] {
@@ -371,7 +715,7 @@ mod tests {
 
     #[test]
     fn changes_of_either_sign_precede_unpaired_cities() {
-        let score = |n| Some(Snapshot { numbers: serde_json::json!({"score": n}), svg: String::new() });
+        let score = |n| Some(Snapshot { numbers: measured(serde_json::json!({"score": n})), svg: String::new() });
         let mut cities = [
             City { key: "a", before: None, after: score(100) },
             City { key: "b", before: score(3), after: score(3) },

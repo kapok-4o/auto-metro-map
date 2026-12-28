@@ -12,6 +12,38 @@ const core = wrap(instance)
 const examples = new URL('../../examples/', import.meta.url)
 const load = file => parseNetwork(readFileSync(new URL(file, examples), 'utf8'))
 
+const checksums = JSON.parse(readFileSync(new URL('./layout-checksums.json', import.meta.url), 'utf8'))
+
+// Compare the full serialized map before parsing can change a double.
+// The editor imports a subset of the network, so give the core the original
+// fixture here to exercise rivers as well as the transport layers.
+function checksum(bytes) {
+  let hash = 0xcbf29ce484222325n
+  for (const byte of bytes) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n)
+  }
+  return hash.toString(16).padStart(16, '0')
+}
+
+function layoutChecksums(api, network) {
+  const input = Buffer.from(`{"network":${network}}`)
+  const ptr = api.alloc(input.length)
+  assert.ok(ptr)
+  new Uint8Array(api.memory.buffer, ptr, input.length).set(input)
+  const out = api.layout(ptr, input.length)
+  const bytes = Buffer.from(api.memory.buffer, out, api.result_len())
+  // Rendering reuses the Wasm result buffer. Hash the map first.
+  const map = checksum(bytes)
+  const drawing = JSON.parse(bytes.toString('utf8'))
+  assert.ok(drawing.stations?.length)
+  return { map, svg: checksum(Buffer.from(core.render(drawing, defaults))) }
+}
+
+const cities = ['berlin', 'chengdu', 'guangzhou', 'london', 'paris', 'tokyo', 'vienna']
+test('all reference cities have native and Wasm checksums', () => {
+  assert.deepEqual(Object.keys(checksums).sort(), cities)
+})
+
 for (const file of readdirSync(examples).filter(file => file.endsWith('.json'))) {
   test(file, t => {
     const network = load(file)
@@ -19,6 +51,12 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     const result = draw(core, network, defaults)
     const elapsed = performance.now() - start
     const { map, svg, geoSvg, spread, languages } = result
+    const expected = checksums[file.slice(0, -5)]
+    if (expected) {
+      assert.equal(spread, defaults.spread)
+      const original = readFileSync(new URL(file, examples), 'utf8')
+      assert.deepEqual(layoutChecksums(instance.exports, original), expected)
+    }
     const options = { ...defaults, spread }
     assert.deepEqual(map, core.layout(network, options))
     assert.equal(svg, core.render(map, options))
@@ -50,6 +88,8 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     const before = performance.now()
     const preview = renderMap(core, network, result, options, draft)
     const added = performance.now() - before
+    assert.ok(Number.isInteger(preview.preview.level) && preview.preview.level >= 0 && preview.preview.level <= 5)
+    assert.equal(preview.preview.compromised, preview.preview.level === 5)
     assert.equal(preview.map.lines.length, map.lines.length + 1)
     assert.equal(preview.map.tracks.length, map.tracks.length + 1)
     assert.deepEqual(preview.map.stations.at(-1).at, [x - 3, y])
@@ -88,6 +128,33 @@ test('a line can reuse a station and stop at a specific blank point without movi
   assert.match(core.render(next), /&lt;New&gt;/)
   assert.throws(() => core.addLine(next, line, defaults), { code: 'route' })
   assert.throws(() => core.addLine(map, { ...line, stops: [] }, defaults), { code: 'route' })
+})
+
+test('a blocked last exit still draws a line and warns about the compromise', () => {
+  const map = core.layout(load('tiny.json'), defaults)
+  map.stations = [{ id: 'a', at: [0, 0], lines: [0] }, { id: 'b', at: [8, 0], lines: [0] }]
+  map.links = []
+  map.labels = [{ station: 'a', text: ['Oak'], at: [0.32, 0.09], angle: 0, anchor: 'start' }]
+  map.tracks = Array.from({ length: 7 }, (_, i) => {
+    const angle = (i + 1) * Math.PI / 4
+    return { lines: [0], points: [[0, 0], [0.3 * Math.cos(angle), 0.3 * Math.sin(angle)]] }
+  })
+  const line = { ...newLine(map, 'en'), stops: [{ id: 'a' }, { id: 'b' }] }
+  const next = core.addLine(map, line, defaults)
+  assert.equal(next.level, 5)
+  assert.equal(next.compromised, true)
+  assert.ok(next.blockages.length)
+  assert.ok(core.render(next).includes('data-line="' + line.id + '"'))
+})
+
+test('a collapsed return trip reports its interval instead of confirming an empty line', () => {
+  const map = core.layout(load('tiny.json'), defaults)
+  map.tracks = []
+  map.labels = []
+  map.links = []
+  map.stations = [{ id: 'a', at: [0, 0], lines: [0] }, { id: 'b', at: [0.01, 0], lines: [0] }]
+  const line = { ...newLine(map, 'en'), stops: [{ id: 'a' }, { id: 'n', name: 'New' }, { id: 'a' }] }
+  assert.throws(() => core.addLine(map, line, defaults), { code: 'route', field: '1:2' })
 })
 
 test('invalid buffers and malformed requests return errors without trapping', () => {

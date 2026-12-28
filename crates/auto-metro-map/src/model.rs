@@ -18,6 +18,8 @@ pub struct Network {
     /// Where the data comes from. Shown next to the map.
     #[serde(default)]
     pub attribution: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub water: Vec<crate::water::Water>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -86,6 +88,8 @@ pub struct Map {
     /// Walking transfers, as indices into [`Map::stations`].
     #[serde(default)]
     pub links: Vec<[usize; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub water: Vec<crate::water::Water>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -95,6 +99,9 @@ pub struct MapLine {
     pub short: String,
     pub color: String,
     pub mode: Mode,
+    /// The service was drawn on a finished map without a geographic route.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub added: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -168,6 +175,7 @@ impl Map {
             short: if l.short.is_empty() { l.id.clone() } else { l.short.clone() },
             color: l.color.clone(),
             mode: l.mode,
+            added: false,
         });
         let stations = graph.nodes.iter().zip(&routed.at).filter_map(|(n, at)| {
             let id = network.stations[n.station?].id.clone();
@@ -190,6 +198,7 @@ impl Map {
             tracks: tracks.collect(),
             labels,
             links,
+            water: Vec::new(),
         }
     }
 }

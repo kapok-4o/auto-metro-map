@@ -1,0 +1,453 @@
+use super::*;
+
+// A circular service can have a tail. Peel terminal branches before
+// walking each remaining degree-two component in track order.
+pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
+    use std::collections::BTreeMap;
+    let mut lines = BTreeMap::new();
+    for edge in &g.edges {
+        for &line in &edge.lines {
+            let row = lines.entry(line).or_insert_with(BTreeMap::new);
+            let [a, b] = edge.ends;
+            row.entry(a).or_insert_with(Vec::new).push(b);
+            row.entry(b).or_insert_with(Vec::new).push(a);
+        }
+    }
+    let mut rings = Vec::new();
+    for mut adj in lines.into_values() {
+        let forks: std::collections::BTreeSet<_> = adj.iter().filter_map(|(&v, es)| (es.len() > 2).then_some(v)).collect();
+        let mut leaves: Vec<_> = adj.iter().filter_map(|(&v, ns)| (ns.len() == 1).then_some(v)).collect();
+        while let Some(v) = leaves.pop() {
+            for w in adj.remove(&v).unwrap_or_default() {
+                if let Some(ns) = adj.get_mut(&w) {
+                    ns.retain(|&x| x != v);
+                    if ns.len() == 1 {
+                        leaves.push(w);
+                    }
+                }
+            }
+        }
+        while let Some((&start, _)) = adj.first_key_value() {
+            let mut ring = Vec::new();
+            let mut stack = vec![start];
+            let mut simple = true;
+            while let Some(v) = stack.pop() {
+                if let Some(next) = adj.remove(&v) {
+                    simple &= next.len() == 2;
+                    ring.push(v);
+                    stack.extend(next);
+                }
+            }
+            // Two forks may mark a branch that rejoins the trunk. Only
+            // keep large, open circuits in this ambiguous case.
+            if simple
+                && ring.len() >= 8
+                && (ring.iter().filter(|&v| forks.contains(v)).count() <= 1
+                    || ring.len() >= 16 && ring.iter().all(|&v| g.nodes[v].station.is_some()) && broad_loop(g, &ring))
+            {
+                rings.push(ring);
+            }
+        }
+    }
+    rings
+}
+
+// Distinguish a ring with several spurs from two nearly parallel
+// branches. Compare the enclosed area with a circle of equal perimeter.
+fn broad_loop(g: &Graph, ring: &[usize]) -> bool {
+    let mut twice = 0.;
+    let mut perimeter = 0.;
+    for (i, &v) in ring.iter().enumerate() {
+        let a = g.nodes[v].at;
+        let b = g.nodes[ring[(i + 1) % ring.len()]].at;
+        twice += a[0] * b[1] - a[1] * b[0];
+        perimeter += crate::shape::distance(a, b);
+    }
+    twice.abs() * std::f64::consts::TAU > 0.45 * crate::math::square(perimeter)
+}
+
+// A regular target ring may contain many degree-two stops on a side.
+// Contract its straight runs, but never contract away its corners.
+pub(super) fn ring_corners(g: &Graph, targets: &[Point]) -> Vec<bool> {
+    use std::collections::BTreeMap;
+    let mut lines = BTreeMap::new();
+    for edge in &g.edges {
+        for line in edge.lines.iter().map(Some).chain(edge.lines.is_empty().then_some(None)) {
+            let row = lines.entry(line).or_insert_with(BTreeMap::new);
+            let [a, b] = edge.ends;
+            row.entry(a).or_insert_with(Vec::new).push(b);
+            row.entry(b).or_insert_with(Vec::new).push(a);
+        }
+    }
+    let mut corners = vec![false; g.nodes.len()];
+    for line in lines.values() {
+        if line.len() < 4 || line.values().any(|v| v.len() != 2) {
+            continue;
+        }
+        let mut turns = Vec::new();
+        let mut valid = true;
+        for (&v, ns) in line {
+            let bearing = |i: usize| {
+                let [x, y] = std::array::from_fn(|k| targets[i][k] - targets[v][k]);
+                let d = crate::math::atan2(y, x) / std::f64::consts::FRAC_PI_4;
+                if (d - d.round()).abs() > 0.25 || x.abs() + y.abs() < 1e-8 {
+                    None
+                } else {
+                    Some((d.round() as i32).rem_euclid(8) as u8)
+                }
+            };
+            if let (Some(a), Some(b)) = (bearing(ns[0]), bearing(ns[1])) {
+                match gap(a, b) {
+                    4 => continue,
+                    2 | 3 => {
+                        turns.push(v);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            valid = false;
+            break;
+        }
+        if valid && matches!(turns.len(), 4 | 8) {
+            for i in turns {
+                corners[i] = true;
+            }
+        }
+    }
+    corners
+}
+
+// A sampled circle has no distinguished first corner. Align one
+// octagon to the sample order, instead of rounding eight points
+// independently (which can make opposite sides unequal).
+pub(super) fn circular_guide(nodes: &[usize], cuts: &[usize], targets: &mut [Point]) -> bool {
+    if nodes.len() <= 8 {
+        return false;
+    }
+    let samples = &nodes[..nodes.len() - 1];
+    let centre: Point = std::array::from_fn(|k| samples.iter().map(|&v| targets[v][k]).sum::<f64>() / samples.len() as f64);
+    let radius = |p: Point| crate::math::hypot(p[0] - centre[0], p[1] - centre[1]);
+    let r = radius(targets[nodes[0]]);
+    if r < 0.5 || samples.iter().any(|&v| (radius(targets[v]) - r).abs() > r * 0.04) {
+        return false;
+    }
+    let size = (2. * r * crate::math::cos(std::f64::consts::FRAC_PI_8)).round().max(3.);
+    let trim = (size * (1. - 1. / SQRT_2)).round();
+    let a = size - trim;
+    let oct = [[size, a], [a, size], [trim, size], [0., a], [0., trim], [trim, 0.], [a, 0.], [size, trim]];
+    let origin = centre.map(|x| (x - size / 2.).round());
+    let sector = |i: usize| angle(centre, targets[nodes[i]]) / std::f64::consts::FRAC_PI_4;
+    let start = sector(0).floor() as i32;
+    let step = if (sector(cuts[1]) - sector(0)).rem_euclid(8.) < 4. { 1 } else { -1 };
+    for (j, &index) in cuts.iter().enumerate() {
+        let k = (start + step * j as i32).rem_euclid(8) as usize;
+        targets[nodes[index]] = std::array::from_fn(|axis| origin[axis] + oct[k][axis]);
+    }
+    true
+}
+
+// Enumerate the directions at one ring junction up to rotation. A
+// crowded outside fan can force a corner, a crowded inside fan can
+// forbid it. In either case a nearest-cell fit alone can be impossible.
+pub(super) fn corner_modes(g: &Graph, adj: &[Vec<usize>], ring: &[usize]) -> Vec<[bool; 2]> {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let v = ring[i];
+            let es = &adj[v];
+            let slot = |w| es.iter().position(|&e| other(g, e, v) == w).unwrap_or(0);
+            let mut row = Junction::default();
+            row.ends.resize(es.len(), End::default());
+            row.continuations(g, adj, v);
+            let a = slot(ring[(i + n - 1) % n]);
+            let b = slot(ring[(i + 1) % n]);
+            let mut allowed = [false; 2];
+            for mask in (1u8..=255).step_by(2) {
+                if mask.count_ones() as usize != es.len() {
+                    continue;
+                }
+                let mut dirs = [0; 8];
+                for (k, d) in (0..8).filter(|&d| mask & (1 << d) != 0).enumerate() {
+                    dirs[(b + k) % es.len()] = d;
+                }
+                if matches!(dirs[a], 3 | 4) && row.cost(dirs, Stage::Repair).faults == 0 {
+                    allowed[4 - dirs[a] as usize] = true;
+                }
+            }
+            allowed
+        })
+        .collect()
+}
+
+// Removing the ring leaves components on either side. In clockwise
+// order, the edges after the forward ring edge and before the reverse
+// ring edge lead into the interior.
+fn ring_sides(g: &Graph, adj: &[Vec<usize>], ring: &[usize], fixed: &[bool]) -> Vec<i8> {
+    let n = ring.len();
+    let mut side = vec![0i8; adj.len()];
+    let mut queue = std::collections::VecDeque::new();
+    for (i, &v) in ring.iter().enumerate() {
+        let es = &adj[v];
+        let slot = |w| es.iter().position(|&e| other(g, e, v) == w).unwrap_or(0);
+        let first = slot(ring[(i + 1) % n]);
+        let last = slot(ring[(i + n - 1) % n]);
+        let mut region = 1;
+        for k in 1..es.len() {
+            let j = (first + k) % es.len();
+            if j == last {
+                region = -1;
+                continue;
+            }
+            let u = other(g, es[j], v);
+            if !fixed[u] {
+                side[u] = region;
+                queue.push_back(u);
+            }
+        }
+    }
+    while let Some(v) = queue.pop_front() {
+        for &e in &adj[v] {
+            let u = other(g, e, v);
+            if !fixed[u] && side[u] == 0 {
+                side[u] = side[v];
+                queue.push_back(u);
+            }
+        }
+    }
+    side
+}
+
+pub(super) fn shared_circuit(g: &Graph, adj: &[Vec<usize>], ring: &[usize]) -> bool {
+    ring.iter()
+        .enumerate()
+        .all(|(i, &v)| adj[v].iter().any(|&e| other(g, e, v) == ring[(i + 1) % ring.len()] && g.edges[e].lines.len() > 1))
+}
+
+pub(super) fn multiple_spurs(g: &Graph, adj: &[Vec<usize>], ring: &[usize]) -> bool {
+    let &[v, next, ..] = ring else {
+        return false;
+    };
+    let Some(&e) = adj[v].iter().find(|&&e| other(g, e, v) == next) else {
+        return false;
+    };
+    g.edges[e].lines.iter().any(|line| {
+        ring.iter().filter(|&&v| adj[v].iter().filter(|&&e| g.edges[e].lines.contains(line)).count() > 2).take(2).count() == 2
+    })
+}
+
+// Project a large circular service onto one convex perimeter. Distances
+// between stops are measured along the perimeter, splitting a stop interval
+// only when a crossing needs its own port.
+pub(super) fn fit_ring(
+    g: &Graph,
+    adj: &[Vec<usize>],
+    ring: &[usize],
+    targets: &mut [Point],
+    scale: f64,
+    pins: &mut [Option<u8>],
+    nested: bool,
+) -> bool {
+    let n = ring.len();
+    let stops = ring.iter().filter(|&&v| g.nodes[v].station.is_some()).count();
+    if stops < 8 {
+        return false;
+    }
+    let mean: Point = std::array::from_fn(|k| ring.iter().map(|&v| targets[v][k]).sum::<f64>() / n as f64);
+    let extent = |k: usize| {
+        let values = ring.iter().map(|&v| targets[v][k]);
+        values.clone().fold(f64::NEG_INFINITY, f64::max) - values.fold(f64::INFINITY, f64::min)
+    };
+    let corner_modes = corner_modes(g, adj, ring);
+    let forced = corner_modes.iter().filter(|m| !m[0]).count();
+    // A common frame leaves parallel corridors between concentric
+    // rings. The taller frame gives radial lines room to turn at the
+    // top and bottom without consuming the entire horizontal span.
+    let aspect = if nested {
+        0.75
+    } else if forced >= 2 {
+        1.
+    } else {
+        // Leave room on the short sides for the spurs to enter.
+        let ratio = extent(0) / extent(1).max(0.1);
+        if multiple_spurs(g, adj, ring) {
+            ratio.clamp(1. / 1.2, 1.2)
+        } else {
+            ratio.clamp(0.65, 1.75)
+        }
+    };
+    // An octagon with equal sides has perimeter about 3.31 times
+    // its width. Leave extra space in the centre for through lines.
+    let size = (stops as f64 * 1.24).max(n as f64) * scale / 3.31;
+    let w = (size * aspect.sqrt()).round().max(4.) as i32;
+    let h = (size / aspect.sqrt()).round().max(4.) as i32;
+    let trim = (if forced >= 2 { 0.32 } else { 0.29 } * f64::from(w.min(h))).round() as i32;
+    let corners = [[trim, 0], [w - trim, 0], [w, trim], [w, h - trim], [w - trim, h], [trim, h], [0, h - trim], [0, trim]];
+    let mut cells = Vec::new();
+    let mut offsets = Vec::new();
+    let mut length = 0.;
+    for i in 0..8 {
+        let mut p = corners[i];
+        let q = corners[(i + 1) % 8];
+        let step = delta(p, q).map(i32::signum);
+        while p != q {
+            cells.push(p);
+            offsets.push(length);
+            length += if i % 2 == 0 { 1. } else { SQRT_2 };
+            p = [p[0] + step[0], p[1] + step[1]];
+        }
+    }
+    let count = cells.len();
+    if count < n {
+        return false;
+    }
+    let mut times = Vec::with_capacity(n);
+    for i in 0..n {
+        if g.nodes[ring[i]].station.is_none() {
+            continue;
+        }
+        let mut span = 1;
+        while g.nodes[ring[(i + span) % n]].station.is_none() {
+            span += 1;
+        }
+        for j in 0..span {
+            times.push(length / stops as f64 / span as f64 * (j as f64));
+        }
+    }
+    let mut t = 0.;
+    for (i, x) in times.iter_mut().enumerate() {
+        if i > 0 && g.nodes[ring[i]].station.is_some() {
+            t += length / stops as f64;
+        }
+        *x += t;
+    }
+    // Try each starting phase, walking the ring in one direction.
+    // Corner feasibility takes precedence over geographic proximity.
+    let mut best = f64::INFINITY;
+    let mut chosen = Vec::new();
+    let mut indices = vec![0; n];
+    for start in 0..count {
+        let mut score = 0.;
+        for i in 0..n {
+            let target = (offsets[start] + times[i]) % length;
+            let right = offsets.partition_point(|&x| x < target);
+            let left = (right + count - 1) % count;
+            let prev = if right == 0 { offsets[left] - length } else { offsets[left] };
+            let next = if right == count { length } else { offsets[right] };
+            let ix = if target - prev < next - target { left } else { right % count };
+            let ix = if i > 0 && ix == indices[i - 1] { (ix + 1) % count } else { ix };
+            indices[i] = ix;
+            let v = ring[i];
+            let p = cells[ix];
+            let incoming = direction(cells[(ix + count - 1) % count], p);
+            let outgoing = direction(p, cells[(ix + 1) % count]);
+            let turn = usize::from(incoming != outgoing);
+            if !corner_modes[i][turn] {
+                score += 1e5;
+            }
+            let dx = (targets[v][0] - mean[0]) * scale - f64::from(2 * p[0] - w) / 2.;
+            let dy = (targets[v][1] - mean[1]) * scale - f64::from(2 * p[1] - h) / 2.;
+            score += dx * dx + dy * dy;
+        }
+        if indices.iter().enumerate().map(|(i, &ix)| (indices[(i + 1) % n] + count - ix) % count).sum::<usize>() != count
+            || (0..n).any(|i| indices[i] == indices[(i + 1) % n])
+        {
+            continue;
+        }
+        if score < best {
+            best = score;
+            chosen.clone_from(&indices);
+        }
+    }
+    if chosen.is_empty() {
+        return false;
+    }
+    let centre = [w, h].map(|x| f64::from(x) / 2.);
+    let origin: Point = std::array::from_fn(|k| (mean[k] * scale - centre[k]).round());
+    let mut shifts = vec![[0.; 2]; targets.len()];
+    let mut fixed: Vec<_> = adj.iter().map(|es| es.iter().any(|&e| pins[e].is_some())).collect();
+    if ring.iter().any(|&v| fixed[v]) {
+        return false;
+    }
+    for (i, &v) in ring.iter().enumerate() {
+        let ix = chosen[i];
+        fixed[v] = true;
+        shifts[v] = std::array::from_fn(|k| (origin[k] + f64::from(cells[ix][k])) / scale - targets[v][k]);
+        let w = ring[(i + 1) % n];
+        let Some(e) = adj[v].iter().copied().find(|&e| other(g, e, v) == w) else {
+            return false;
+        };
+        pins[e] = Some(if g.edges[e].ends[0] == v {
+            direction(cells[ix], cells[(ix + 1) % count])
+        } else {
+            let j = chosen[(i + 1) % n];
+            direction(cells[j], cells[(j + count - 1) % count])
+        });
+    }
+    // Spread the displacement over neighbouring tracks so that a line
+    // crossing the perimeter starts on the correct side of it.
+    // A forced rotation can carry a station a long way around the ring.
+    // Let its walking partners follow that displacement more closely
+    // than the next stop along a track.
+    let mut partners = vec![Vec::new(); adj.len()];
+    if forced >= 2 {
+        for [a, b] in walks(g) {
+            partners[a].push(b);
+            partners[b].push(a);
+        }
+    }
+    for _ in 0..24 {
+        for (v, es) in adj.iter().enumerate() {
+            if !fixed[v] && !es.is_empty() {
+                shifts[v] = std::array::from_fn(|k| {
+                    let trains = es.iter().map(|&e| shifts[other(g, e, v)][k]).sum::<f64>();
+                    let transfers = partners[v].iter().map(|&w| shifts[w][k]).sum::<f64>();
+                    (trains + 4. * transfers) / (es.len() as f64 + 0.12 + 4. * partners[v].len() as f64)
+                });
+            }
+        }
+    }
+    // Two pinned corners remove the freedom to rotate the ring.
+    // Push exterior branches back outside before the first search.
+    if forced >= 2 {
+        let side = ring_sides(g, adj, ring, &fixed);
+        let mut extra = vec![[0.; 2]; targets.len()];
+        for (v, &region) in side.iter().enumerate() {
+            if region != -1 {
+                continue;
+            }
+            let [x, y] = std::array::from_fn(|k| (targets[v][k] + shifts[v][k]) * scale - origin[k] - centre[k]);
+            let alpha = (x.abs() / centre[0])
+                .max(y.abs() / centre[1])
+                .max((x.abs() + y.abs()) / (centre[0] + centre[1] - f64::from(trim)));
+            let distance = adj[v].iter().filter(|&&e| fixed[other(g, e, v)]).count();
+            let border = 1. + (if distance >= 2 { 1.5 } else { 0.95 }) * scale / centre[0].min(centre[1]);
+            if alpha < border {
+                extra[v] = [x, y].map(|a| a * (border / alpha.max(0.01) - 1.) / scale);
+            }
+        }
+        for _ in 0..12 {
+            for (v, es) in adj.iter().enumerate() {
+                if side[v] == -1 {
+                    let d = std::array::from_fn(|k| {
+                        es.iter().map(|&e| extra[other(g, e, v)][k]).sum::<f64>() / (es.len() as f64 + 0.1)
+                    });
+                    if d[0] * d[0] + d[1] * d[1] > extra[v][0] * extra[v][0] + extra[v][1] * extra[v][1] {
+                        extra[v] = d;
+                    }
+                }
+            }
+        }
+        for (t, d) in shifts.iter_mut().zip(extra) {
+            for k in 0..2 {
+                t[k] += d[k];
+            }
+        }
+    }
+    for (t, d) in targets.iter_mut().zip(shifts) {
+        for k in 0..2 {
+            t[k] += d[k];
+        }
+    }
+    true
+}

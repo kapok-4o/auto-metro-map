@@ -1,5 +1,5 @@
 use crate::{csv::Table, Error, Files};
-use auto_metro_map::model::Station;
+use auto_metro_map::{math, model::Station};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Default)]
@@ -121,6 +121,6 @@ fn nearby(a: &Station, b: &Station) -> bool {
         return false;
     }
     let dl = (a.lon - b.lon).abs();
-    let dx = dl.min(360.0 - dl) * 111_320.0 * ((a.lat + b.lat) / 2.0).to_radians().cos();
-    dx.hypot(dy) <= MERGE_METRES
+    let dx = dl.min(360.0 - dl) * 111_320.0 * math::cos(((a.lat + b.lat) / 2.0).to_radians());
+    math::hypot(dx, dy) <= MERGE_METRES
 }

@@ -41,6 +41,7 @@ export function useDrawing(initial: Source) {
 
     function failed(error: Problem) {
       running = false
+      if (draft) setPreview(undefined)
       setProblem(error)
       setPending(false)
       if (shown) setProject(shown.project)
