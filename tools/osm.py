@@ -3,6 +3,18 @@
     python3 tools/osm.py vienna chengdu
 
 Writes examples/<city>.json. Data © OpenStreetMap contributors, ODbL.
+
+The raw answer is kept in tools/cache, delete it to fetch again. Corrections live
+in tools/fixes/<city>.json and are applied on every run, each with its source:
+
+    {"expected": {"lines": 5, "stations": 98, "source": "https://…"},
+     "stations": [{"match": "Old", "near": [16.3, 48.2], "name": "New", "names": {"en": "New"}, "source": "https://…"},
+                  {"match": "Twin", "near": [16.4, 48.2], "merge_into": "Old", "source": "https://…"}],
+     "lines": [{"match": "U1", "name": "U1", "short": "U1", "color": "#e20613", "paths": [["A", "B"]], "source": "https://…"},
+               {"match": "X", "drop": true, "source": "https://…"}],
+     "links": [["A", "B"]]}
+
+`near` is only needed when a name occurs twice. `paths` uses station names.
 """
 
 import json
@@ -29,7 +41,20 @@ LANGUAGES = ("en", "zh-Hans", "ja", "de", "fr")
 STOP_ROLES = ("stop", "stop_entry_only", "stop_exit_only")
 
 
+ROOT = Path(__file__).parent
+
+
 def fetch(city):
+    cache = ROOT / "cache" / f"{city}.json"
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
+    elements = download(city)
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text(json.dumps(elements, ensure_ascii=False), encoding="utf-8")
+    return elements
+
+
+def download(city):
     (s, w, n, e), route = CITIES[city]
     query = f"[out:json][timeout:120];relation{route}({s},{w},{n},{e});out body;node(r);out body;"
     request = urllib.request.Request(API, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "auto-metro-map"})
@@ -108,9 +133,63 @@ def build(city):
             del s["names"]
     network = {"name": city.title(), "attribution": "© OpenStreetMap contributors, ODbL",
                "stations": [s for s in stations if s["id"] in used], "lines": out}
-    target = Path(__file__).parent.parent / "examples" / f"{city}.json"
+    correct(network, ROOT / "fixes" / f"{city}.json")
+    target = ROOT.parent / "examples" / f"{city}.json"
     target.write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(city, len(network["stations"]), "stations", len(out), "lines:", " ".join(line["id"] for line in out))
+    print(city, len(network["stations"]), "stations", len(network["lines"]), "lines:", " ".join(line["id"] for line in network["lines"]))
+
+
+def correct(network, path):
+    """Applies the corrections of one city. Every one of them must still match."""
+    if not path.exists():
+        return
+    fixes = json.loads(path.read_text(encoding="utf-8"))
+
+    def find(name, near=None):
+        found = [s for s in network["stations"] if s["name"] == name]
+        if near:
+            found.sort(key=lambda s: metres(s, {"lon": near[0], "lat": near[1]}))
+        elif len(found) > 1:
+            sys.exit(f"{path.name}: {name} occurs {len(found)} times, add `near`")
+        if not found:
+            sys.exit(f"{path.name}: no station called {name}")
+        return found[0]
+
+    renamed = []
+    for fix in fixes.get("stations", []):
+        station = find(fix["match"], fix.get("near"))
+        if "merge_into" in fix:
+            into = find(fix["merge_into"], fix.get("into_near"))["id"]
+            for line in network["lines"]:
+                line["paths"] = [[into if s == station["id"] else s for s in p] for p in line["paths"]]
+                line["paths"] = [[s for i, s in enumerate(p) if i == 0 or p[i - 1] != s] for p in line["paths"]]
+        elif fix.get("drop"):
+            for line in network["lines"]:
+                line["paths"] = [[s for s in p if s != station["id"]] for p in line["paths"]]
+        else:
+            renamed.append((station, fix))
+            if fix.get("names"):
+                station["names"] = {**station.get("names", {}), **fix["names"]}
+            for key in ("lon", "lat"):
+                station[key] = fix.get(key, station[key])
+    for station, fix in renamed:
+        station["name"] = fix.get("name", station["name"])
+    for fix in fixes.get("lines", []):
+        lines = [line for line in network["lines"] if line["id"] == fix["match"]]
+        if not lines and not fix.get("paths"):
+            sys.exit(f"{path.name}: no line {fix['match']}")
+        line = lines[0] if lines else {"id": fix["match"], "name": fix["match"], "short": fix["match"], "color": "#808080", "paths": []}
+        if fix.get("drop"):
+            network["lines"].remove(line)
+            continue
+        if not lines:
+            network["lines"].append(line)
+        line.update({k: fix[k] for k in ("id", "name", "short", "color", "mode") if k in fix})
+        if fix.get("paths"):
+            line["paths"] = [[find(*n)["id"] if isinstance(n, list) else find(n)["id"] for n in p] for p in fix["paths"]]
+    network["links"] = [[find(a)["id"], find(b)["id"]] for a, b in fixes.get("links", [])]
+    used = {s for line in network["lines"] for p in line["paths"] for s in p}
+    network["stations"] = [s for s in network["stations"] if s["id"] in used]
 
 
 for name in sys.argv[1:] or CITIES:
