@@ -42,7 +42,7 @@ impl Graph {
             }
             let [x, y] = delta(self.nodes.get(other)?.at, crossing.at);
             let norm = x.hypot(y);
-            (norm > 0.0 && norm.is_finite()).then(|| [x / norm, y / norm])
+            (norm > 0.0 && norm.is_finite()).then_some([x / norm, y / norm])
         };
         let [x, y] = outward(self.edges.get(edge)?)?;
         // Both unit vectors point outwards, so opposite rays give the smallest dot product.

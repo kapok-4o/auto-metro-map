@@ -142,7 +142,7 @@ fn offset(p: Point, [x, y]: Point, u: f64, v: f64) -> Point {
 }
 fn unit([x, y]: Point) -> Option<Point> {
     let len = x.hypot(y);
-    (len.is_finite() && len > 1e-9).then(|| [x / len, y / len])
+    (len.is_finite() && len > 1e-9).then_some([x / len, y / len])
 }
 
 #[derive(Clone, Copy, Debug)]

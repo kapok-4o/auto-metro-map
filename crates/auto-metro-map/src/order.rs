@@ -285,8 +285,7 @@ fn preferences(
             continue;
         };
         let lines = unique_lines(&edge.lines);
-        for endpoint in 0..2 {
-            let node = edge.ends[endpoint];
+        for (endpoint, &node) in edge.ends.iter().enumerate() {
             if node >= graph.nodes.len() {
                 continue;
             }

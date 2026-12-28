@@ -772,9 +772,9 @@ pub(crate) fn adjust(
     lengths(&mesh, graph, &stops, size, retry, &mut problem)?;
     // Keep uncongested branches near their previous positions.
     if retry {
-        for i in 0..mesh.points.len() {
-            for k in 0..2 {
-                problem.prefer(&vec![(2 * i + k, 1.)], mesh.points[i][k], 0.005);
+        for (i, point) in mesh.points.iter().enumerate() {
+            for (k, &at) in point.iter().enumerate() {
+                problem.prefer(&vec![(2 * i + k, 1.)], at, 0.005);
             }
         }
     }
