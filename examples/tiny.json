@@ -1,0 +1,19 @@
+{
+  "name": "Tiny",
+  "attribution": "Invented",
+  "stations": [
+    {"id": "a", "name": "North Gate", "lon": 10.000, "lat": 50.030},
+    {"id": "b", "name": "Market", "lon": 10.004, "lat": 50.012},
+    {"id": "c", "name": "Harbour", "lon": 10.031, "lat": 50.009},
+    {"id": "d", "name": "University", "lon": 10.028, "lat": 49.991},
+    {"id": "e", "name": "Mill Lane", "lon": 10.003, "lat": 49.989},
+    {"id": "f", "name": "South Park", "lon": 9.999, "lat": 49.965},
+    {"id": "g", "name": "Airport", "lon": 10.071, "lat": 49.978},
+    {"id": "h", "name": "West End", "lon": 9.962, "lat": 50.001}
+  ],
+  "lines": [
+    {"id": "1", "name": "Line 1", "color": "#d7263d", "paths": [["a", "b", "e", "f"]]},
+    {"id": "2", "name": "Ring", "color": "#1b998b", "paths": [["b", "c", "d", "e", "b"]]},
+    {"id": "3", "name": "Line 3", "color": "#2e86ab", "paths": [["h", "b", "c", "g"]]}
+  ]
+}

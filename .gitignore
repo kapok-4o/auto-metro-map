@@ -1,0 +1,7 @@
+/target
+node_modules
+dist
+*.svg
+!/docs/*.svg
+.DS_Store
+/report
