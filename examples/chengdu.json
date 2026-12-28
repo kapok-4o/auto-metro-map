@@ -1,0 +1,3841 @@
+{
+ "name": "Chengdu",
+ "attribution": "© OpenStreetMap contributors, ODbL",
+ "stations": [
+  {
+   "id": "s1",
+   "name": "五根松",
+   "lon": 104.07909,
+   "lat": 30.50432,
+   "names": {
+    "en": "Wugensong"
+   }
+  },
+  {
+   "id": "s2",
+   "name": "广都",
+   "lon": 104.0734,
+   "lat": 30.51304,
+   "names": {
+    "en": "Guangdu"
+   }
+  },
+  {
+   "id": "s3",
+   "name": "四河",
+   "lon": 104.06724,
+   "lat": 30.51944,
+   "names": {
+    "en": "Sihe"
+   }
+  },
+  {
+   "id": "s4",
+   "name": "华府大道",
+   "lon": 104.06697,
+   "lat": 30.52828,
+   "names": {
+    "en": "Huafu Avenue"
+   }
+  },
+  {
+   "id": "s5",
+   "name": "天府五街",
+   "lon": 104.06662,
+   "lat": 30.53963,
+   "names": {
+    "en": "5th Tianfu Street"
+   }
+  },
+  {
+   "id": "s6",
+   "name": "天府三街",
+   "lon": 104.06629,
+   "lat": 30.54921,
+   "names": {
+    "en": "3rd Tianfu Street"
+   }
+  },
+  {
+   "id": "s7",
+   "name": "世纪城",
+   "lon": 104.06631,
+   "lat": 30.55732,
+   "names": {
+    "en": "Century City"
+   }
+  },
+  {
+   "id": "s8",
+   "name": "锦城广场",
+   "lon": 104.06341,
+   "lat": 30.57141,
+   "names": {
+    "en": "Jincheng Plaza"
+   }
+  },
+  {
+   "id": "s9",
+   "name": "孵化园",
+   "lon": 104.06283,
+   "lat": 30.57791,
+   "names": {
+    "en": "Incubation Park"
+   }
+  },
+  {
+   "id": "s10",
+   "name": "金融城",
+   "lon": 104.06148,
+   "lat": 30.5849,
+   "names": {
+    "en": "Financial City"
+   }
+  },
+  {
+   "id": "s11",
+   "name": "高新",
+   "lon": 104.06145,
+   "lat": 30.59663,
+   "names": {
+    "en": "Hi-Tech Zone"
+   }
+  },
+  {
+   "id": "s12",
+   "name": "火车南站",
+   "lon": 104.06455,
+   "lat": 30.60679,
+   "names": {
+    "en": "South Railway Station"
+   }
+  },
+  {
+   "id": "s13",
+   "name": "桐梓林",
+   "lon": 104.06466,
+   "lat": 30.61774,
+   "names": {
+    "en": "Tongzilin"
+   }
+  },
+  {
+   "id": "s14",
+   "name": "倪家桥",
+   "lon": 104.06371,
+   "lat": 30.62725,
+   "names": {
+    "en": "Nijiaqiao"
+   }
+  },
+  {
+   "id": "s15",
+   "name": "省体育馆",
+   "lon": 104.06388,
+   "lat": 30.63566,
+   "names": {
+    "en": "Sichuan Gymnasium"
+   }
+  },
+  {
+   "id": "s16",
+   "name": "华西坝",
+   "lon": 104.06314,
+   "lat": 30.64584,
+   "names": {
+    "en": "Huaxiba"
+   }
+  },
+  {
+   "id": "s17",
+   "name": "锦江宾馆",
+   "lon": 104.06362,
+   "lat": 30.65196,
+   "names": {
+    "en": "Jinjiang Hotel"
+   }
+  },
+  {
+   "id": "s18",
+   "name": "天府广场",
+   "lon": 104.06378,
+   "lat": 30.65987,
+   "names": {
+    "en": "Tianfu Square"
+   }
+  },
+  {
+   "id": "s19",
+   "name": "骡马市",
+   "lon": 104.06329,
+   "lat": 30.66892,
+   "names": {
+    "en": "Luomashi"
+   }
+  },
+  {
+   "id": "s20",
+   "name": "文殊院",
+   "lon": 104.06514,
+   "lat": 30.6745,
+   "names": {
+    "en": "Wenshu Monastery"
+   }
+  },
+  {
+   "id": "s21",
+   "name": "人民北路",
+   "lon": 104.07006,
+   "lat": 30.68771,
+   "names": {
+    "en": "Renmin North Road"
+   }
+  },
+  {
+   "id": "s22",
+   "name": "火车北站",
+   "lon": 104.07153,
+   "lat": 30.69794,
+   "names": {
+    "en": "North Railway Station"
+   }
+  },
+  {
+   "id": "s23",
+   "name": "升仙湖",
+   "lon": 104.08094,
+   "lat": 30.707,
+   "names": {
+    "en": "Shengxian Lake"
+   }
+  },
+  {
+   "id": "s24",
+   "name": "韦家碾",
+   "lon": 104.08424,
+   "lat": 30.72019,
+   "names": {
+    "en": "Weijianian"
+   }
+  },
+  {
+   "id": "s25",
+   "name": "犀浦",
+   "lon": 103.96832,
+   "lat": 30.76046,
+   "names": {
+    "en": "Xipu Railway Station"
+   }
+  },
+  {
+   "id": "s26",
+   "name": "天河路",
+   "lon": 103.97399,
+   "lat": 30.74844,
+   "names": {
+    "en": "Tianhe Road"
+   }
+  },
+  {
+   "id": "s27",
+   "name": "百草路",
+   "lon": 103.97717,
+   "lat": 30.73559,
+   "names": {
+    "en": "Baicao Road"
+   }
+  },
+  {
+   "id": "s28",
+   "name": "金周路",
+   "lon": 103.99379,
+   "lat": 30.72414,
+   "names": {
+    "en": "Jinzhou Road"
+   }
+  },
+  {
+   "id": "s29",
+   "name": "金科北路",
+   "lon": 104.00426,
+   "lat": 30.72328,
+   "names": {
+    "en": "Jinke North Road"
+   }
+  },
+  {
+   "id": "s30",
+   "name": "迎宾大道",
+   "lon": 104.01107,
+   "lat": 30.71597,
+   "names": {
+    "en": "Yingbin Avenue"
+   }
+  },
+  {
+   "id": "s31",
+   "name": "茶店子客运站",
+   "lon": 104.00977,
+   "lat": 30.70771,
+   "names": {
+    "en": "Chadianzi Bus Terminal Station"
+   }
+  },
+  {
+   "id": "s32",
+   "name": "羊犀立交",
+   "lon": 104.00984,
+   "lat": 30.69636,
+   "names": {
+    "en": "Yangxi Flyover"
+   }
+  },
+  {
+   "id": "s33",
+   "name": "一品天下",
+   "lon": 104.01819,
+   "lat": 30.69144,
+   "names": {
+    "en": "Yipintianxia"
+   }
+  },
+  {
+   "id": "s34",
+   "name": "蜀汉路东",
+   "lon": 104.02714,
+   "lat": 30.68511,
+   "names": {
+    "en": "Shuhan Road East"
+   }
+  },
+  {
+   "id": "s35",
+   "name": "白果林",
+   "lon": 104.03096,
+   "lat": 30.67664,
+   "names": {
+    "en": "Baiguolin"
+   }
+  },
+  {
+   "id": "s36",
+   "name": "中医大·省医院",
+   "lon": 104.03823,
+   "lat": 30.66855,
+   "names": {
+    "en": "Chengdu University of TCM & Sichuan Provincial People's Hospital"
+   }
+  },
+  {
+   "id": "s37",
+   "name": "通惠门",
+   "lon": 104.04587,
+   "lat": 30.66477,
+   "names": {
+    "en": "Tonghuimen"
+   }
+  },
+  {
+   "id": "s38",
+   "name": "人民公园",
+   "lon": 104.05364,
+   "lat": 30.66148,
+   "names": {
+    "en": "People's Park"
+   }
+  },
+  {
+   "id": "s39",
+   "name": "春熙路",
+   "lon": 104.07698,
+   "lat": 30.656,
+   "names": {
+    "en": "Chunxi Road"
+   }
+  },
+  {
+   "id": "s40",
+   "name": "东门大桥",
+   "lon": 104.08494,
+   "lat": 30.65055,
+   "names": {
+    "en": "Dongmen Bridge"
+   }
+  },
+  {
+   "id": "s41",
+   "name": "牛王庙",
+   "lon": 104.09099,
+   "lat": 30.64718,
+   "names": {
+    "en": "Niuwangmiao"
+   }
+  },
+  {
+   "id": "s42",
+   "name": "牛市口",
+   "lon": 104.1052,
+   "lat": 30.64009,
+   "names": {
+    "en": "Niushikou"
+   }
+  },
+  {
+   "id": "s43",
+   "name": "东大路",
+   "lon": 104.1098,
+   "lat": 30.63577,
+   "names": {
+    "en": "Dongdalu Road"
+   }
+  },
+  {
+   "id": "s44",
+   "name": "塔子山公园",
+   "lon": 104.12025,
+   "lat": 30.63187,
+   "names": {
+    "en": "Tazishan Park"
+   }
+  },
+  {
+   "id": "s45",
+   "name": "成都东客站",
+   "lon": 104.1374,
+   "lat": 30.63176,
+   "names": {
+    "en": "Chengdu East Railway Station"
+   }
+  },
+  {
+   "id": "s46",
+   "name": "成渝立交",
+   "lon": 104.14465,
+   "lat": 30.62736,
+   "names": {
+    "en": "Chengyu Flyover"
+   }
+  },
+  {
+   "id": "s47",
+   "name": "惠王陵",
+   "lon": 104.15001,
+   "lat": 30.61511,
+   "names": {
+    "en": "Huiwangling"
+   }
+  },
+  {
+   "id": "s48",
+   "name": "洪河",
+   "lon": 104.15501,
+   "lat": 30.60737,
+   "names": {
+    "en": "Honghe"
+   }
+  },
+  {
+   "id": "s49",
+   "name": "成都行政学院",
+   "lon": 104.16824,
+   "lat": 30.59964,
+   "names": {
+    "en": "Chengdu Academy of Governance"
+   }
+  },
+  {
+   "id": "s50",
+   "name": "龙泉驿火车站",
+   "lon": 104.19415,
+   "lat": 30.59763
+  },
+  {
+   "id": "s51",
+   "name": "大面铺",
+   "lon": 104.19894,
+   "lat": 30.595,
+   "names": {
+    "en": "Damianpu"
+   }
+  },
+  {
+   "id": "s52",
+   "name": "连山坡",
+   "lon": 104.21048,
+   "lat": 30.59014,
+   "names": {
+    "en": "Lianshanpo"
+   }
+  },
+  {
+   "id": "s53",
+   "name": "界牌",
+   "lon": 104.22285,
+   "lat": 30.58536,
+   "names": {
+    "en": "Jiepai"
+   }
+  },
+  {
+   "id": "s54",
+   "name": "书房",
+   "lon": 104.23974,
+   "lat": 30.57818,
+   "names": {
+    "en": "Shufang"
+   }
+  },
+  {
+   "id": "s55",
+   "name": "龙平路",
+   "lon": 104.25654,
+   "lat": 30.57554,
+   "names": {
+    "en": "Longping Road"
+   }
+  },
+  {
+   "id": "s56",
+   "name": "龙泉驿",
+   "lon": 104.26594,
+   "lat": 30.5629,
+   "names": {
+    "en": "Longquanyi"
+   }
+  },
+  {
+   "id": "s57",
+   "name": "万盛",
+   "lon": 103.81681,
+   "lat": 30.67795,
+   "names": {
+    "en": "Wansheng"
+   }
+  },
+  {
+   "id": "s58",
+   "name": "杨柳河",
+   "lon": 103.82906,
+   "lat": 30.68353,
+   "names": {
+    "en": "Yangliuhe"
+   }
+  },
+  {
+   "id": "s59",
+   "name": "凤溪河",
+   "lon": 103.84102,
+   "lat": 30.68999,
+   "names": {
+    "en": "Fengxihe"
+   }
+  },
+  {
+   "id": "s60",
+   "name": "南熏大道",
+   "lon": 103.84969,
+   "lat": 30.69223,
+   "names": {
+    "en": "Nanxun Avenue"
+   }
+  },
+  {
+   "id": "s61",
+   "name": "光华公园",
+   "lon": 103.85863,
+   "lat": 30.68703,
+   "names": {
+    "en": "Guanghua Park"
+   }
+  },
+  {
+   "id": "s62",
+   "name": "涌泉",
+   "lon": 103.87138,
+   "lat": 30.68114,
+   "names": {
+    "en": "Yongquan"
+   }
+  },
+  {
+   "id": "s63",
+   "name": "凤凰大街",
+   "lon": 103.88709,
+   "lat": 30.67986,
+   "names": {
+    "en": "Fenghuang Avenue"
+   }
+  },
+  {
+   "id": "s64",
+   "name": "马厂坝",
+   "lon": 103.91174,
+   "lat": 30.68017,
+   "names": {
+    "en": "Machangba"
+   }
+  },
+  {
+   "id": "s65",
+   "name": "非遗博览园",
+   "lon": 103.92044,
+   "lat": 30.67676,
+   "names": {
+    "en": "Intangible Cultural Heritage Park"
+   }
+  },
+  {
+   "id": "s66",
+   "name": "蔡桥",
+   "lon": 103.94295,
+   "lat": 30.67216,
+   "names": {
+    "en": "Caiqiao"
+   }
+  },
+  {
+   "id": "s67",
+   "name": "中坝",
+   "lon": 103.96184,
+   "lat": 30.67601,
+   "names": {
+    "en": "Zhongba"
+   }
+  },
+  {
+   "id": "s68",
+   "name": "成都西站",
+   "lon": 103.97415,
+   "lat": 30.68699,
+   "names": {
+    "en": "Chengdu West Railway Station"
+   }
+  },
+  {
+   "id": "s69",
+   "name": "清江西路",
+   "lon": 103.99635,
+   "lat": 30.67913,
+   "names": {
+    "en": "Qingjiang West Road"
+   }
+  },
+  {
+   "id": "s70",
+   "name": "文化宫",
+   "lon": 104.00727,
+   "lat": 30.67426,
+   "names": {
+    "en": "Cultural Palace"
+   }
+  },
+  {
+   "id": "s71",
+   "name": "西南财大",
+   "lon": 104.01802,
+   "lat": 30.67288,
+   "names": {
+    "en": "Southwestern University of Finance and Economics"
+   }
+  },
+  {
+   "id": "s72",
+   "name": "草堂北路",
+   "lon": 104.02597,
+   "lat": 30.67155,
+   "names": {
+    "en": "Caotang North Road"
+   }
+  },
+  {
+   "id": "s73",
+   "name": "宽窄巷子",
+   "lon": 104.0479,
+   "lat": 30.66777,
+   "names": {
+    "en": "Kuanzhaixiangzi Alleys"
+   }
+  },
+  {
+   "id": "s74",
+   "name": "太升南路",
+   "lon": 104.07397,
+   "lat": 30.66725,
+   "names": {
+    "en": "Taisheng South Road"
+   }
+  },
+  {
+   "id": "s75",
+   "name": "市二医院",
+   "lon": 104.08178,
+   "lat": 30.66297,
+   "names": {
+    "en": "Chengdu Second People's Hospital"
+   }
+  },
+  {
+   "id": "s76",
+   "name": "玉双路",
+   "lon": 104.09654,
+   "lat": 30.65615,
+   "names": {
+    "en": "Yushuang Road"
+   }
+  },
+  {
+   "id": "s77",
+   "name": "双桥路",
+   "lon": 104.11111,
+   "lat": 30.64877,
+   "names": {
+    "en": "Shuangqiao Road"
+   }
+  },
+  {
+   "id": "s78",
+   "name": "万年场",
+   "lon": 104.11654,
+   "lat": 30.64665,
+   "names": {
+    "en": "Wannianchang"
+   }
+  },
+  {
+   "id": "s79",
+   "name": "槐树店",
+   "lon": 104.13686,
+   "lat": 30.6521,
+   "names": {
+    "en": "Huaishudian"
+   }
+  },
+  {
+   "id": "s80",
+   "name": "来龙",
+   "lon": 104.162,
+   "lat": 30.64926,
+   "names": {
+    "en": "Lailong"
+   }
+  },
+  {
+   "id": "s81",
+   "name": "十陵",
+   "lon": 104.17026,
+   "lat": 30.64832,
+   "names": {
+    "en": "Shiling"
+   }
+  },
+  {
+   "id": "s82",
+   "name": "成都大学",
+   "lon": 104.17851,
+   "lat": 30.64905,
+   "names": {
+    "en": "Chengdu University"
+   }
+  },
+  {
+   "id": "s83",
+   "name": "明蜀王陵",
+   "lon": 104.19412,
+   "lat": 30.65073,
+   "names": {
+    "en": "Mingshuwangling"
+   }
+  },
+  {
+   "id": "s84",
+   "name": "西河",
+   "lon": 104.21789,
+   "lat": 30.64977,
+   "names": {
+    "en": "Xihe"
+   }
+  },
+  {
+   "id": "s85",
+   "name": "成都医学院",
+   "lon": 104.19213,
+   "lat": 30.81927,
+   "names": {
+    "en": "Chengdu Medical College"
+   }
+  },
+  {
+   "id": "s86",
+   "name": "石油大学",
+   "lon": 104.18392,
+   "lat": 30.82107,
+   "names": {
+    "en": "Southwest Petroleum University"
+   }
+  },
+  {
+   "id": "s87",
+   "name": "钟楼",
+   "lon": 104.1724,
+   "lat": 30.82308,
+   "names": {
+    "en": "Clock Tower"
+   }
+  },
+  {
+   "id": "s88",
+   "name": "马超西路",
+   "lon": 104.16232,
+   "lat": 30.81523,
+   "names": {
+    "en": "Machao West Road"
+   }
+  },
+  {
+   "id": "s89",
+   "name": "团结新区",
+   "lon": 104.15613,
+   "lat": 30.8062,
+   "names": {
+    "en": "Tuanjiexinqu"
+   }
+  },
+  {
+   "id": "s90",
+   "name": "锦水河",
+   "lon": 104.15114,
+   "lat": 30.79959,
+   "names": {
+    "en": "Jinshuihe"
+   }
+  },
+  {
+   "id": "s91",
+   "name": "三河场",
+   "lon": 104.13661,
+   "lat": 30.78705,
+   "names": {
+    "en": "Sanhechang"
+   }
+  },
+  {
+   "id": "s92",
+   "name": "金华寺东路",
+   "lon": 104.123,
+   "lat": 30.7728,
+   "names": {
+    "en": "Jinhuasi East Road"
+   }
+  },
+  {
+   "id": "s93",
+   "name": "植物园",
+   "lon": 104.11889,
+   "lat": 30.76574,
+   "names": {
+    "en": "Botanical Garden"
+   }
+  },
+  {
+   "id": "s94",
+   "name": "军区总医院",
+   "lon": 104.11166,
+   "lat": 30.74701,
+   "names": {
+    "en": "Chengdu Junqu General Hospital"
+   }
+  },
+  {
+   "id": "s95",
+   "name": "熊猫大道",
+   "lon": 104.10562,
+   "lat": 30.72804,
+   "names": {
+    "en": "Panda Avenue"
+   }
+  },
+  {
+   "id": "s96",
+   "name": "动物园",
+   "lon": 104.10077,
+   "lat": 30.716,
+   "names": {
+    "en": "Chengdu Zoo"
+   }
+  },
+  {
+   "id": "s97",
+   "name": "昭觉寺南路",
+   "lon": 104.09451,
+   "lat": 30.70551,
+   "names": {
+    "en": "Zhaojuesi South Road"
+   }
+  },
+  {
+   "id": "s98",
+   "name": "驷马桥",
+   "lon": 104.09136,
+   "lat": 30.69795,
+   "names": {
+    "en": "Sima Bridge"
+   }
+  },
+  {
+   "id": "s99",
+   "name": "李家沱",
+   "lon": 104.09227,
+   "lat": 30.69177,
+   "names": {
+    "en": "Lijiatuo"
+   }
+  },
+  {
+   "id": "s100",
+   "name": "前锋路",
+   "lon": 104.09009,
+   "lat": 30.68073,
+   "names": {
+    "en": "Qianfeng Road"
+   }
+  },
+  {
+   "id": "s101",
+   "name": "红星桥",
+   "lon": 104.08808,
+   "lat": 30.67495,
+   "names": {
+    "en": "Hongxingqiao"
+   }
+  },
+  {
+   "id": "s102",
+   "name": "新南门",
+   "lon": 104.07311,
+   "lat": 30.6465,
+   "names": {
+    "en": "Xinnanmen"
+   }
+  },
+  {
+   "id": "s103",
+   "name": "磨子桥",
+   "lon": 104.07344,
+   "lat": 30.63997,
+   "names": {
+    "en": "Moziqiao"
+   }
+  },
+  {
+   "id": "s104",
+   "name": "衣冠庙",
+   "lon": 104.04959,
+   "lat": 30.63692,
+   "names": {
+    "en": "Yiguanmiao"
+   }
+  },
+  {
+   "id": "s105",
+   "name": "高升桥",
+   "lon": 104.03967,
+   "lat": 30.64285,
+   "names": {
+    "en": "Gaoshengqiao"
+   }
+  },
+  {
+   "id": "s106",
+   "name": "红牌楼",
+   "lon": 104.02782,
+   "lat": 30.63743,
+   "names": {
+    "en": "Hongpailou"
+   }
+  },
+  {
+   "id": "s107",
+   "name": "太平园",
+   "lon": 104.01923,
+   "lat": 30.62802,
+   "names": {
+    "en": "Tapingyuan"
+   }
+  },
+  {
+   "id": "s108",
+   "name": "川藏立交",
+   "lon": 104.00421,
+   "lat": 30.62581,
+   "names": {
+    "en": "Chuanzang Flyover"
+   }
+  },
+  {
+   "id": "s109",
+   "name": "武侯立交",
+   "lon": 103.99134,
+   "lat": 30.62943,
+   "names": {
+    "en": "Wuhou Flyover"
+   }
+  },
+  {
+   "id": "s110",
+   "name": "武青南路",
+   "lon": 103.98266,
+   "lat": 30.62485,
+   "names": {
+    "en": "Wuqing South Road"
+   }
+  },
+  {
+   "id": "s111",
+   "name": "双凤桥",
+   "lon": 103.9676,
+   "lat": 30.61864,
+   "names": {
+    "en": "Shuangfengqiao"
+   }
+  },
+  {
+   "id": "s112",
+   "name": "龙桥路",
+   "lon": 103.94256,
+   "lat": 30.60804
+  },
+  {
+   "id": "s113",
+   "name": "航都大街",
+   "lon": 103.9349,
+   "lat": 30.59386,
+   "names": {
+    "en": "Hangdu Street"
+   }
+  },
+  {
+   "id": "s114",
+   "name": "迎春桥",
+   "lon": 103.93189,
+   "lat": 30.58237,
+   "names": {
+    "en": "Yingchunqiao"
+   }
+  },
+  {
+   "id": "s115",
+   "name": "东升",
+   "lon": 103.92334,
+   "lat": 30.57402,
+   "names": {
+    "en": "Dongsheng"
+   }
+  },
+  {
+   "id": "s116",
+   "name": "双流广场",
+   "lon": 103.91859,
+   "lat": 30.5677,
+   "names": {
+    "en": "Shuangliu Square"
+   }
+  },
+  {
+   "id": "s117",
+   "name": "三里坝",
+   "lon": 103.91265,
+   "lat": 30.55652,
+   "names": {
+    "en": "Sanliba"
+   }
+  },
+  {
+   "id": "s118",
+   "name": "双流西站",
+   "lon": 103.91493,
+   "lat": 30.54584,
+   "names": {
+    "en": "Shuangliu West Railway Station"
+   }
+  },
+  {
+   "id": "s119",
+   "name": "崔家店",
+   "lon": 104.13386,
+   "lat": 30.66778,
+   "names": {
+    "en": "Cuijiadian"
+   }
+  },
+  {
+   "id": "s120",
+   "name": "双店路",
+   "lon": 104.13404,
+   "lat": 30.65998,
+   "names": {
+    "en": "Shaungdian Road"
+   }
+  },
+  {
+   "id": "s121",
+   "name": "迎晖路",
+   "lon": 104.13672,
+   "lat": 30.64045,
+   "names": {
+    "en": "Yinghui Road"
+   }
+  },
+  {
+   "id": "s122",
+   "name": "大观",
+   "lon": 104.13014,
+   "lat": 30.62394,
+   "names": {
+    "en": "Daguan"
+   }
+  },
+  {
+   "id": "s123",
+   "name": "狮子山",
+   "lon": 104.12197,
+   "lat": 30.61872,
+   "names": {
+    "en": "Shizishan"
+   }
+  },
+  {
+   "id": "s124",
+   "name": "四川师大",
+   "lon": 104.11412,
+   "lat": 30.61097,
+   "names": {
+    "en": "Sichuan Normal University"
+   }
+  },
+  {
+   "id": "s125",
+   "name": "琉璃场",
+   "lon": 104.09715,
+   "lat": 30.60969,
+   "names": {
+    "en": "Liulichang"
+   }
+  },
+  {
+   "id": "s126",
+   "name": "三瓦窑",
+   "lon": 104.07506,
+   "lat": 30.60661,
+   "names": {
+    "en": "Sanwayao"
+   }
+  },
+  {
+   "id": "s127",
+   "name": "神仙树",
+   "lon": 104.0455,
+   "lat": 30.61249,
+   "names": {
+    "en": "Shenxianshu"
+   }
+  },
+  {
+   "id": "s128",
+   "name": "高朋大道",
+   "lon": 104.03158,
+   "lat": 30.61934,
+   "names": {
+    "en": "Gaopeng Avenue"
+   }
+  },
+  {
+   "id": "s129",
+   "name": "武侯大道",
+   "lon": 104.01036,
+   "lat": 30.6399,
+   "names": {
+    "en": "Wuhou Avenue"
+   }
+  },
+  {
+   "id": "s130",
+   "name": "龙爪堰",
+   "lon": 104.00654,
+   "lat": 30.65396,
+   "names": {
+    "en": "Longzhuayan"
+   }
+  },
+  {
+   "id": "s131",
+   "name": "东坡路",
+   "lon": 104.00602,
+   "lat": 30.66345,
+   "names": {
+    "en": "Dongpo Road"
+   }
+  },
+  {
+   "id": "s132",
+   "name": "金沙博物馆",
+   "lon": 104.01018,
+   "lat": 30.68004,
+   "names": {
+    "en": "Jinsha Site Museum"
+   }
+  },
+  {
+   "id": "s133",
+   "name": "茶店子",
+   "lon": 104.02889,
+   "lat": 30.69894,
+   "names": {
+    "en": "Chadianzi"
+   }
+  },
+  {
+   "id": "s134",
+   "name": "花照壁",
+   "lon": 104.03839,
+   "lat": 30.69906,
+   "names": {
+    "en": "Huazhaobi"
+   }
+  },
+  {
+   "id": "s135",
+   "name": "西南交大",
+   "lon": 104.04646,
+   "lat": 30.69741,
+   "names": {
+    "en": "Southwest Jiaotong University"
+   }
+  },
+  {
+   "id": "s136",
+   "name": "九里堤",
+   "lon": 104.05483,
+   "lat": 30.69713,
+   "names": {
+    "en": "Jiulidi"
+   }
+  },
+  {
+   "id": "s137",
+   "name": "北站西二路",
+   "lon": 104.06361,
+   "lat": 30.6966,
+   "names": {
+    "en": "2nd Beizhan West Road"
+   }
+  },
+  {
+   "id": "s138",
+   "name": "府青路",
+   "lon": 104.10426,
+   "lat": 30.6966,
+   "names": {
+    "en": "Fuqing Road"
+   }
+  },
+  {
+   "id": "s139",
+   "name": "八里庄",
+   "lon": 104.11549,
+   "lat": 30.68926,
+   "names": {
+    "en": "Balizhuang"
+   }
+  },
+  {
+   "id": "s140",
+   "name": "二仙桥",
+   "lon": 104.12412,
+   "lat": 30.68359,
+   "names": {
+    "en": "Erxianqiao"
+   }
+  },
+  {
+   "id": "s141",
+   "name": "理工大学",
+   "lon": 104.13411,
+   "lat": 30.67628,
+   "names": {
+    "en": "Chengdu University of Technology"
+   }
+  },
+  {
+   "id": "s142",
+   "name": "武侯祠",
+   "lon": 104.04893,
+   "lat": 30.64758,
+   "names": {
+    "en": "Wohou Shrine"
+   }
+  },
+  {
+   "id": "s143",
+   "name": "簇锦",
+   "lon": 104.0059,
+   "lat": 30.61385,
+   "names": {
+    "en": "Cujin"
+   }
+  },
+  {
+   "id": "s144",
+   "name": "华兴",
+   "lon": 103.99926,
+   "lat": 30.60121,
+   "names": {
+    "en": "Huaxing"
+   }
+  },
+  {
+   "id": "s145",
+   "name": "金花",
+   "lon": 103.9679,
+   "lat": 30.59422,
+   "names": {
+    "en": "Jinhua"
+   }
+  },
+  {
+   "id": "s146",
+   "name": "双流机场1航站楼",
+   "lon": 103.95733,
+   "lat": 30.58132,
+   "names": {
+    "en": "Terminal 1 of Shuangliu International Airport"
+   }
+  },
+  {
+   "id": "s147",
+   "name": "双流机场2航站楼",
+   "lon": 103.95409,
+   "lat": 30.57227,
+   "names": {
+    "en": "Terminal 2 of Shuangliu International Airport"
+   }
+  },
+  {
+   "id": "s148",
+   "name": "应天寺",
+   "lon": 103.90268,
+   "lat": 30.53852,
+   "names": {
+    "en": "Yingtian Temple"
+   }
+  },
+  {
+   "id": "s149",
+   "name": "黄水",
+   "lon": 103.88924,
+   "lat": 30.5219,
+   "names": {
+    "en": "Huangshui"
+   }
+  },
+  {
+   "id": "s150",
+   "name": "花源",
+   "lon": 103.87879,
+   "lat": 30.48814,
+   "names": {
+    "en": "Huayuan"
+   }
+  },
+  {
+   "id": "s151",
+   "name": "新津站",
+   "lon": 103.87121,
+   "lat": 30.46583,
+   "names": {
+    "en": "Xinjin Railway Station"
+   }
+  },
+  {
+   "id": "s152",
+   "name": "花桥",
+   "lon": 103.85521,
+   "lat": 30.44443,
+   "names": {
+    "en": "Huaqiao"
+   }
+  },
+  {
+   "id": "s153",
+   "name": "五津",
+   "lon": 103.81084,
+   "lat": 30.42609,
+   "names": {
+    "en": "Wujin"
+   }
+  },
+  {
+   "id": "s154",
+   "name": "儒林路",
+   "lon": 103.80118,
+   "lat": 30.41915,
+   "names": {
+    "en": "Rulin Road"
+   }
+  },
+  {
+   "id": "s155",
+   "name": "刘家碾",
+   "lon": 103.78919,
+   "lat": 30.418,
+   "names": {
+    "en": "Liujianian"
+   }
+  },
+  {
+   "id": "s156",
+   "name": "新平",
+   "lon": 103.77939,
+   "lat": 30.41117,
+   "names": {
+    "en": "Xinping"
+   }
+  },
+  {
+   "id": "s157",
+   "name": "华阳",
+   "lon": 104.06765,
+   "lat": 30.50578,
+   "names": {
+    "en": "Huayang"
+   }
+  },
+  {
+   "id": "s158",
+   "name": "海昌路",
+   "lon": 104.06841,
+   "lat": 30.49507,
+   "names": {
+    "en": "Haichang Road"
+   }
+  },
+  {
+   "id": "s159",
+   "name": "广福",
+   "lon": 104.06733,
+   "lat": 30.4808,
+   "names": {
+    "en": "Guangfu"
+   }
+  },
+  {
+   "id": "s160",
+   "name": "红石公园",
+   "lon": 104.07041,
+   "lat": 30.46674,
+   "names": {
+    "en": "Hongshi Park"
+   }
+  },
+  {
+   "id": "s161",
+   "name": "麓湖",
+   "lon": 104.07071,
+   "lat": 30.45684,
+   "names": {
+    "en": "Luhu Lake"
+   }
+  },
+  {
+   "id": "s162",
+   "name": "武汉路",
+   "lon": 104.07102,
+   "lat": 30.44482,
+   "names": {
+    "en": "Wuhan Road"
+   }
+  },
+  {
+   "id": "s163",
+   "name": "天府公园",
+   "lon": 104.07517,
+   "lat": 30.43558,
+   "names": {
+    "en": "Tianfu Park"
+   }
+  },
+  {
+   "id": "s164",
+   "name": "西博城",
+   "lon": 104.07319,
+   "lat": 30.42682,
+   "names": {
+    "en": "Western China Int'l Expo City"
+   }
+  },
+  {
+   "id": "s165",
+   "name": "广州路",
+   "lon": 104.0745,
+   "lat": 30.42101,
+   "names": {
+    "en": "Guangzhou Road"
+   }
+  },
+  {
+   "id": "s166",
+   "name": "兴隆湖",
+   "lon": 104.07373,
+   "lat": 30.40761,
+   "names": {
+    "en": "Xinglong Lake"
+   }
+  },
+  {
+   "id": "s167",
+   "name": "科学城",
+   "lon": 104.07027,
+   "lat": 30.39392,
+   "names": {
+    "en": "Science City"
+   }
+  },
+  {
+   "id": "s168",
+   "name": "金融城东",
+   "lon": 104.08222,
+   "lat": 30.58187,
+   "names": {
+    "en": "Financial City East"
+   }
+  },
+  {
+   "id": "s169",
+   "name": "心岛",
+   "lon": 104.07032,
+   "lat": 30.57824,
+   "names": {
+    "en": "Xindao"
+   }
+  },
+  {
+   "id": "s170",
+   "name": "锦城大道",
+   "lon": 104.04796,
+   "lat": 30.57716,
+   "names": {
+    "en": "Jincheng Avenue"
+   }
+  },
+  {
+   "id": "s171",
+   "name": "三元",
+   "lon": 104.02346,
+   "lat": 30.58378,
+   "names": {
+    "en": "Sanyuan"
+   }
+  },
+  {
+   "id": "s172",
+   "name": "太平寺",
+   "lon": 104.00987,
+   "lat": 30.59371,
+   "names": {
+    "en": "Taiping Temple"
+   }
+  },
+  {
+   "id": "s173",
+   "name": "簇桥",
+   "lon": 103.98814,
+   "lat": 30.60969,
+   "names": {
+    "en": "Cuqiao"
+   }
+  },
+  {
+   "id": "s174",
+   "name": "机投桥",
+   "lon": 103.97581,
+   "lat": 30.64823,
+   "names": {
+    "en": "Jitouqiao"
+   }
+  },
+  {
+   "id": "s175",
+   "name": "培风",
+   "lon": 103.97464,
+   "lat": 30.66392,
+   "names": {
+    "en": "Peifeng"
+   }
+  },
+  {
+   "id": "s176",
+   "name": "黄田坝",
+   "lon": 103.96905,
+   "lat": 30.70068,
+   "names": {
+    "en": "Huangtianba"
+   }
+  },
+  {
+   "id": "s177",
+   "name": "望丛祠",
+   "lon": 103.87565,
+   "lat": 30.81034,
+   "names": {
+    "en": "Wangcong Temple"
+   }
+  },
+  {
+   "id": "s178",
+   "name": "和平街",
+   "lon": 103.88511,
+   "lat": 30.8032,
+   "names": {
+    "en": "Heping Street"
+   }
+  },
+  {
+   "id": "s179",
+   "name": "郫筒",
+   "lon": 103.89245,
+   "lat": 30.79878,
+   "names": {
+    "en": "Pitong"
+   }
+  },
+  {
+   "id": "s180",
+   "name": "蜀新大道",
+   "lon": 103.90138,
+   "lat": 30.79376,
+   "names": {
+    "en": "Shuxin Avenue"
+   }
+  },
+  {
+   "id": "s181",
+   "name": "檬梓",
+   "lon": 103.91226,
+   "lat": 30.78742,
+   "names": {
+    "en": "Mengzi"
+   }
+  },
+  {
+   "id": "s182",
+   "name": "尚锦路",
+   "lon": 103.92179,
+   "lat": 30.77977,
+   "names": {
+    "en": "Shangjin Road"
+   }
+  },
+  {
+   "id": "s183",
+   "name": "红高路",
+   "lon": 103.93467,
+   "lat": 30.77243,
+   "names": {
+    "en": "Honggao Road"
+   }
+  },
+  {
+   "id": "s184",
+   "name": "天宇路",
+   "lon": 103.95126,
+   "lat": 30.75738,
+   "names": {
+    "en": "Tianyu Road"
+   }
+  },
+  {
+   "id": "s185",
+   "name": "兴业北街",
+   "lon": 103.98111,
+   "lat": 30.76122,
+   "names": {
+    "en": "Xingye North Street"
+   }
+  },
+  {
+   "id": "s186",
+   "name": "梓潼宫",
+   "lon": 103.99105,
+   "lat": 30.75049,
+   "names": {
+    "en": "Zitonggong"
+   }
+  },
+  {
+   "id": "s187",
+   "name": "侯家桥",
+   "lon": 104.00246,
+   "lat": 30.73926,
+   "names": {
+    "en": "Houjiaqiao"
+   }
+  },
+  {
+   "id": "s188",
+   "name": "兴盛",
+   "lon": 104.01925,
+   "lat": 30.73333,
+   "names": {
+    "en": "Xingsheng"
+   }
+  },
+  {
+   "id": "s189",
+   "name": "青杠",
+   "lon": 104.02359,
+   "lat": 30.72799,
+   "names": {
+    "en": "Qinggang"
+   }
+  },
+  {
+   "id": "s190",
+   "name": "西华大道",
+   "lon": 104.02944,
+   "lat": 30.72121,
+   "names": {
+    "en": "Xihua Avenue"
+   }
+  },
+  {
+   "id": "s191",
+   "name": "金府",
+   "lon": 104.03492,
+   "lat": 30.71423,
+   "names": {
+    "en": "Jinfu"
+   }
+  },
+  {
+   "id": "s192",
+   "name": "星河",
+   "lon": 104.0417,
+   "lat": 30.70472,
+   "names": {
+    "en": "Xinghe"
+   }
+  },
+  {
+   "id": "s193",
+   "name": "沙湾",
+   "lon": 104.04865,
+   "lat": 30.69202,
+   "names": {
+    "en": "Shawan"
+   }
+  },
+  {
+   "id": "s194",
+   "name": "西北桥",
+   "lon": 104.05563,
+   "lat": 30.68814,
+   "names": {
+    "en": "Xibei Bridge"
+   }
+  },
+  {
+   "id": "s195",
+   "name": "梁家巷",
+   "lon": 104.08049,
+   "lat": 30.68486,
+   "names": {
+    "en": "Liangjiaxiang"
+   }
+  },
+  {
+   "id": "s196",
+   "name": "建设北路",
+   "lon": 104.09695,
+   "lat": 30.67437,
+   "names": {
+    "en": "Jianshe North Road"
+   }
+  },
+  {
+   "id": "s197",
+   "name": "新鸿路",
+   "lon": 104.09953,
+   "lat": 30.66543,
+   "names": {
+    "en": "Xinhong Road"
+   }
+  },
+  {
+   "id": "s198",
+   "name": "顺江路",
+   "lon": 104.0906,
+   "lat": 30.63749,
+   "names": {
+    "en": "Shunjiang Road"
+   }
+  },
+  {
+   "id": "s199",
+   "name": "三官堂",
+   "lon": 104.09287,
+   "lat": 30.63092,
+   "names": {
+    "en": "Sanguantang"
+   }
+  },
+  {
+   "id": "s200",
+   "name": "东光",
+   "lon": 104.09565,
+   "lat": 30.62203,
+   "names": {
+    "en": "Dongguang"
+   }
+  },
+  {
+   "id": "s201",
+   "name": "琉三路",
+   "lon": 104.09561,
+   "lat": 30.60302,
+   "names": {
+    "en": "Liusan Road"
+   }
+  },
+  {
+   "id": "s202",
+   "name": "金石路",
+   "lon": 104.08634,
+   "lat": 30.59272,
+   "names": {
+    "en": "Jinshi Road"
+   }
+  },
+  {
+   "id": "s203",
+   "name": "中和",
+   "lon": 104.094,
+   "lat": 30.5605,
+   "names": {
+    "en": "Zhonghe"
+   }
+  },
+  {
+   "id": "s204",
+   "name": "张家寺",
+   "lon": 104.0959,
+   "lat": 30.55203,
+   "names": {
+    "en": "Zhangjiasi"
+   }
+  },
+  {
+   "id": "s205",
+   "name": "陆肖",
+   "lon": 104.09584,
+   "lat": 30.54155,
+   "names": {
+    "en": "Luxiao"
+   }
+  },
+  {
+   "id": "s206",
+   "name": "观东",
+   "lon": 104.09592,
+   "lat": 30.53337,
+   "names": {
+    "en": "Guandong"
+   }
+  },
+  {
+   "id": "s207",
+   "name": "新通大道",
+   "lon": 104.09596,
+   "lat": 30.52399,
+   "names": {
+    "en": "Xintong Avenue"
+   }
+  },
+  {
+   "id": "s208",
+   "name": "新川路",
+   "lon": 104.09816,
+   "lat": 30.51792,
+   "names": {
+    "en": "Xinchuan Road"
+   }
+  },
+  {
+   "id": "s209",
+   "name": "龙灯山",
+   "lon": 104.09872,
+   "lat": 30.51144,
+   "names": {
+    "en": "Longdengshan"
+   }
+  },
+  {
+   "id": "s210",
+   "name": "蒲草塘",
+   "lon": 104.09595,
+   "lat": 30.50421,
+   "names": {
+    "en": "Pucaotang"
+   }
+  },
+  {
+   "id": "s211",
+   "name": "万安",
+   "lon": 104.09687,
+   "lat": 30.49752,
+   "names": {
+    "en": "Wan'an"
+   }
+  },
+  {
+   "id": "s212",
+   "name": "麓山大道",
+   "lon": 104.1008,
+   "lat": 30.4855,
+   "names": {
+    "en": "Lushan Avenue"
+   }
+  },
+  {
+   "id": "s213",
+   "name": "沈阳路",
+   "lon": 104.09899,
+   "lat": 30.47004,
+   "names": {
+    "en": "Shenyang Road"
+   }
+  },
+  {
+   "id": "s214",
+   "name": "青岛路",
+   "lon": 104.09984,
+   "lat": 30.46156,
+   "names": {
+    "en": "Qingdao Road"
+   }
+  },
+  {
+   "id": "s215",
+   "name": "昌公堰",
+   "lon": 104.09212,
+   "lat": 30.45106,
+   "names": {
+    "en": "Changgongyan"
+   }
+  },
+  {
+   "id": "s216",
+   "name": "杭州路",
+   "lon": 104.08692,
+   "lat": 30.44151,
+   "names": {
+    "en": "Hangzhou Road"
+   }
+  },
+  {
+   "id": "s217",
+   "name": "天府商务区",
+   "lon": 104.08384,
+   "lat": 30.43261,
+   "names": {
+    "en": "Tianfu Commercial District"
+   }
+  },
+  {
+   "id": "s218",
+   "name": "秦皇寺",
+   "lon": 104.05933,
+   "lat": 30.42694,
+   "names": {
+    "en": "Qinhuangsi"
+   }
+  },
+  {
+   "id": "s219",
+   "name": "松林",
+   "lon": 104.04376,
+   "lat": 30.42857,
+   "names": {
+    "en": "Songlin"
+   }
+  },
+  {
+   "id": "s220",
+   "name": "芦角",
+   "lon": 104.03531,
+   "lat": 30.43411,
+   "names": {
+    "en": "Lujiao"
+   }
+  },
+  {
+   "id": "s221",
+   "name": "钓鱼嘴",
+   "lon": 104.03011,
+   "lat": 30.43897,
+   "names": {
+    "en": "Diaoyuzui"
+   }
+  },
+  {
+   "id": "s222",
+   "name": "回龙",
+   "lon": 104.01027,
+   "lat": 30.44693,
+   "names": {
+    "en": "Huilong"
+   }
+  },
+  {
+   "id": "s223",
+   "name": "兰家沟",
+   "lon": 103.99435,
+   "lat": 30.44587,
+   "names": {
+    "en": "Lanjiagou"
+   }
+  },
+  {
+   "id": "s224",
+   "name": "华桂路",
+   "lon": 104.09588,
+   "lat": 30.82751,
+   "names": {
+    "en": "Huagui Road"
+   }
+  },
+  {
+   "id": "s225",
+   "name": "柏水场",
+   "lon": 104.09177,
+   "lat": 30.81781,
+   "names": {
+    "en": "Baishuichang"
+   }
+  },
+  {
+   "id": "s226",
+   "name": "廖家湾",
+   "lon": 104.08853,
+   "lat": 30.81073,
+   "names": {
+    "en": "Liaojiawan"
+   }
+  },
+  {
+   "id": "s227",
+   "name": "北部商贸城",
+   "lon": 104.08645,
+   "lat": 30.79346,
+   "names": {
+    "en": "Beibu Shopping Mall"
+   }
+  },
+  {
+   "id": "s228",
+   "name": "幸福桥",
+   "lon": 104.08576,
+   "lat": 30.77929,
+   "names": {
+    "en": "Xingfuqiao"
+   }
+  },
+  {
+   "id": "s229",
+   "name": "九道堰",
+   "lon": 104.08017,
+   "lat": 30.77388,
+   "names": {
+    "en": "Jiudiaoyan"
+   }
+  },
+  {
+   "id": "s230",
+   "name": "杜家碾",
+   "lon": 104.07237,
+   "lat": 30.77394,
+   "names": {
+    "en": "Dujianian"
+   }
+  },
+  {
+   "id": "s231",
+   "name": "大丰",
+   "lon": 104.06322,
+   "lat": 30.77398,
+   "names": {
+    "en": "Dafeng"
+   }
+  },
+  {
+   "id": "s232",
+   "name": "石犀公园",
+   "lon": 104.05731,
+   "lat": 30.76223,
+   "names": {
+    "en": "Shixi Park"
+   }
+  },
+  {
+   "id": "s233",
+   "name": "皇花园",
+   "lon": 104.05727,
+   "lat": 30.75483,
+   "names": {
+    "en": "Huanghuayuan"
+   }
+  },
+  {
+   "id": "s234",
+   "name": "陆家桥",
+   "lon": 104.05664,
+   "lat": 30.74494,
+   "names": {
+    "en": "Lujiaqiao"
+   }
+  },
+  {
+   "id": "s235",
+   "name": "泉水路",
+   "lon": 104.05591,
+   "lat": 30.73253,
+   "names": {
+    "en": "Quanshui Road"
+   }
+  },
+  {
+   "id": "s236",
+   "name": "洞子口",
+   "lon": 104.05637,
+   "lat": 30.72415,
+   "names": {
+    "en": "Dongzikou"
+   }
+  },
+  {
+   "id": "s237",
+   "name": "福宁路",
+   "lon": 104.05731,
+   "lat": 30.71692,
+   "names": {
+    "en": "Funing Road"
+   }
+  },
+  {
+   "id": "s238",
+   "name": "五块石",
+   "lon": 104.06258,
+   "lat": 30.70925,
+   "names": {
+    "en": "Wukuaishi"
+   }
+  },
+  {
+   "id": "s239",
+   "name": "赛云台",
+   "lon": 104.06405,
+   "lat": 30.70333,
+   "names": {
+    "en": "Saiyuntai"
+   }
+  },
+  {
+   "id": "s240",
+   "name": "花牌坊",
+   "lon": 104.04628,
+   "lat": 30.68599,
+   "names": {
+    "en": "Huapaifang"
+   }
+  },
+  {
+   "id": "s241",
+   "name": "抚琴",
+   "lon": 104.03924,
+   "lat": 30.67906,
+   "names": {
+    "en": "Fuqin"
+   }
+  },
+  {
+   "id": "s242",
+   "name": "青羊宫",
+   "lon": 104.03792,
+   "lat": 30.66243,
+   "names": {
+    "en": "Qingyang Taoist Temple"
+   }
+  },
+  {
+   "id": "s243",
+   "name": "省骨科医院",
+   "lon": 104.03915,
+   "lat": 30.65398,
+   "names": {
+    "en": "Provincial Orthopaedics Hospital"
+   }
+  },
+  {
+   "id": "s244",
+   "name": "科园",
+   "lon": 104.03534,
+   "lat": 30.63016,
+   "names": {
+    "en": "Keyuan"
+   }
+  },
+  {
+   "id": "s245",
+   "name": "九兴大道",
+   "lon": 104.03702,
+   "lat": 30.62429,
+   "names": {
+    "en": "Jiuxing Avenue"
+   }
+  },
+  {
+   "id": "s246",
+   "name": "石羊立交",
+   "lon": 104.04836,
+   "lat": 30.59798,
+   "names": {
+    "en": "Shiyang Flyover"
+   }
+  },
+  {
+   "id": "s247",
+   "name": "市一医院",
+   "lon": 104.04874,
+   "lat": 30.59156,
+   "names": {
+    "en": "Chengdu First People's Hospital"
+   }
+  },
+  {
+   "id": "s248",
+   "name": "交子大道",
+   "lon": 104.04771,
+   "lat": 30.58419,
+   "names": {
+    "en": "Jiaozi Avenue"
+   }
+  },
+  {
+   "id": "s249",
+   "name": "锦城湖",
+   "lon": 104.04408,
+   "lat": 30.56691,
+   "names": {
+    "en": "Jincheng Lake"
+   }
+  },
+  {
+   "id": "s250",
+   "name": "大源",
+   "lon": 104.04429,
+   "lat": 30.55188,
+   "names": {
+    "en": "Dayuan"
+   }
+  },
+  {
+   "id": "s251",
+   "name": "民乐",
+   "lon": 104.04438,
+   "lat": 30.5429,
+   "names": {
+    "en": "Minle"
+   }
+  },
+  {
+   "id": "s252",
+   "name": "骑龙",
+   "lon": 104.04192,
+   "lat": 30.5269,
+   "names": {
+    "en": "Qilong"
+   }
+  },
+  {
+   "id": "s253",
+   "name": "警官学院",
+   "lon": 104.03799,
+   "lat": 30.51582,
+   "names": {
+    "en": "The Police College"
+   }
+  },
+  {
+   "id": "s254",
+   "name": "二江寺",
+   "lon": 104.0333,
+   "lat": 30.50226,
+   "names": {
+    "en": "Erjiang Temple"
+   }
+  },
+  {
+   "id": "s255",
+   "name": "南湖立交",
+   "lon": 104.0309,
+   "lat": 30.49117,
+   "names": {
+    "en": "Nanhu Flyover"
+   }
+  },
+  {
+   "id": "s256",
+   "name": "怡心湖",
+   "lon": 104.02372,
+   "lat": 30.47344,
+   "names": {
+    "en": "Yixin Lake"
+   }
+  },
+  {
+   "id": "s257",
+   "name": "龙马路",
+   "lon": 104.01724,
+   "lat": 30.46013,
+   "names": {
+    "en": "Longma Road"
+   }
+  },
+  {
+   "id": "s258",
+   "name": "桂龙路",
+   "lon": 104.18627,
+   "lat": 30.71931,
+   "names": {
+    "en": "Guilong Road"
+   }
+  },
+  {
+   "id": "s259",
+   "name": "桂林",
+   "lon": 104.17669,
+   "lat": 30.71926,
+   "names": {
+    "en": "Guilin"
+   }
+  },
+  {
+   "id": "s260",
+   "name": "同乐",
+   "lon": 104.1679,
+   "lat": 30.71432,
+   "names": {
+    "en": "Tongle"
+   }
+  },
+  {
+   "id": "s261",
+   "name": "龙潭寺",
+   "lon": 104.16251,
+   "lat": 30.70436,
+   "names": {
+    "en": "Longtan Temple"
+   }
+  },
+  {
+   "id": "s262",
+   "name": "龙潭立交",
+   "lon": 104.15521,
+   "lat": 30.69669,
+   "names": {
+    "en": "Longtan Flyover"
+   }
+  },
+  {
+   "id": "s263",
+   "name": "圣灯公园",
+   "lon": 104.14887,
+   "lat": 30.68997,
+   "names": {
+    "en": "Shengdeng Park"
+   }
+  },
+  {
+   "id": "s264",
+   "name": "十里店",
+   "lon": 104.14145,
+   "lat": 30.68162,
+   "names": {
+    "en": "Shilidian"
+   }
+  },
+  {
+   "id": "s265",
+   "name": "东郊记忆",
+   "lon": 104.12634,
+   "lat": 30.67084,
+   "names": {
+    "en": "Dongjiao Memory"
+   }
+  },
+  {
+   "id": "s266",
+   "name": "杉板桥",
+   "lon": 104.11688,
+   "lat": 30.66666,
+   "names": {
+    "en": "Shanbanqiao"
+   }
+  },
+  {
+   "id": "s267",
+   "name": "万年路",
+   "lon": 104.11247,
+   "lat": 30.65734,
+   "names": {
+    "en": "Wannian Road"
+   }
+  },
+  {
+   "id": "s268",
+   "name": "净居寺",
+   "lon": 104.10226,
+   "lat": 30.62504,
+   "names": {
+    "en": "Jingjusi"
+   }
+  },
+  {
+   "id": "s269",
+   "name": "东湖公园",
+   "lon": 104.08534,
+   "lat": 30.62201,
+   "names": {
+    "en": "Donghu Park"
+   }
+  },
+  {
+   "id": "s270",
+   "name": "川大望江校区",
+   "lon": 104.07305,
+   "lat": 30.62759,
+   "names": {
+    "en": "Sichuan University Wangjiang Campus"
+   }
+  },
+  {
+   "id": "s271",
+   "name": "芳草街",
+   "lon": 104.05003,
+   "lat": 30.62831,
+   "names": {
+    "en": "Fangcao Street"
+   }
+  },
+  {
+   "id": "s272",
+   "name": "永丰",
+   "lon": 104.04431,
+   "lat": 30.63069,
+   "names": {
+    "en": "Yongfeng"
+   }
+  },
+  {
+   "id": "s273",
+   "name": "殷家林",
+   "lon": 104.03184,
+   "lat": 30.60875,
+   "names": {
+    "en": "Yinjialin"
+   }
+  },
+  {
+   "id": "s274",
+   "name": "庆安",
+   "lon": 104.0316,
+   "lat": 30.60086,
+   "names": {
+    "en": "Qing'an"
+   }
+  },
+  {
+   "id": "s275",
+   "name": "石羊",
+   "lon": 104.02818,
+   "lat": 30.58716,
+   "names": {
+    "en": "Shiyang"
+   }
+  },
+  {
+   "id": "s276",
+   "name": "顺风",
+   "lon": 104.00881,
+   "lat": 30.57947,
+   "names": {
+    "en": "Shunfeng"
+   }
+  },
+  {
+   "id": "s277",
+   "name": "珠江路",
+   "lon": 104.00543,
+   "lat": 30.56897,
+   "names": {
+    "en": "Zhujiang Road"
+   }
+  },
+  {
+   "id": "s278",
+   "name": "川大江安校区",
+   "lon": 104.00472,
+   "lat": 30.5578,
+   "names": {
+    "en": "Sichuan University Jiang'an Campus"
+   }
+  },
+  {
+   "id": "s279",
+   "name": "文星",
+   "lon": 103.98835,
+   "lat": 30.55325,
+   "names": {
+    "en": "Wenxing"
+   }
+  },
+  {
+   "id": "s280",
+   "name": "莲花",
+   "lon": 103.97711,
+   "lat": 30.54858,
+   "names": {
+    "en": "Lianhua"
+   }
+  },
+  {
+   "id": "s281",
+   "name": "龙港",
+   "lon": 103.97152,
+   "lat": 30.53798,
+   "names": {
+    "en": "Longgang"
+   }
+  },
+  {
+   "id": "s282",
+   "name": "九江北",
+   "lon": 103.91951,
+   "lat": 30.63731,
+   "names": {
+    "en": "Jiujiang North"
+   }
+  },
+  {
+   "id": "s283",
+   "name": "白佛桥",
+   "lon": 103.96191,
+   "lat": 30.64399,
+   "names": {
+    "en": "Baifoqiao"
+   }
+  },
+  {
+   "id": "s284",
+   "name": "阳公桥",
+   "lon": 103.99381,
+   "lat": 30.65186,
+   "names": {
+    "en": "Yanggongqiao"
+   }
+  },
+  {
+   "id": "s285",
+   "name": "清水河大桥",
+   "lon": 104.01813,
+   "lat": 30.65429,
+   "names": {
+    "en": "Qingshuihe Bridge"
+   }
+  },
+  {
+   "id": "s286",
+   "name": "浣花里",
+   "lon": 104.02959,
+   "lat": 30.65333,
+   "names": {
+    "en": "Huanhua Lane"
+   }
+  },
+  {
+   "id": "s287",
+   "name": "小南街",
+   "lon": 104.04922,
+   "lat": 30.65562,
+   "names": {
+    "en": "Xiaonan Street"
+   }
+  },
+  {
+   "id": "s288",
+   "name": "西大街",
+   "lon": 104.05639,
+   "lat": 30.67664,
+   "names": {
+    "en": "Xidajie Street"
+   }
+  },
+  {
+   "id": "s289",
+   "name": "城隍庙",
+   "lon": 104.07737,
+   "lat": 30.68167,
+   "names": {
+    "en": "Chenghuangmiao"
+   }
+  },
+  {
+   "id": "s290",
+   "name": "踏水桥",
+   "lon": 104.10572,
+   "lat": 30.67758,
+   "names": {
+    "en": "Tashui Bridge"
+   }
+  },
+  {
+   "id": "s291",
+   "name": "机车厂",
+   "lon": 104.13098,
+   "lat": 30.69031,
+   "names": {
+    "en": "Jichechang"
+   }
+  },
+  {
+   "id": "s292",
+   "name": "人民塘",
+   "lon": 104.14842,
+   "lat": 30.69302,
+   "names": {
+    "en": "Renmintang"
+   }
+  },
+  {
+   "id": "s293",
+   "name": "航天路",
+   "lon": 104.16309,
+   "lat": 30.69109,
+   "names": {
+    "en": "Hangtian Road"
+   }
+  },
+  {
+   "id": "s294",
+   "name": "威灵",
+   "lon": 104.17718,
+   "lat": 30.69177,
+   "names": {
+    "en": "Weiling"
+   }
+  },
+  {
+   "id": "s295",
+   "name": "高洪",
+   "lon": 104.1924,
+   "lat": 30.69259,
+   "names": {
+    "en": "Gaohong"
+   }
+  },
+  {
+   "id": "s296",
+   "name": "锦城广场东",
+   "lon": 104.06672,
+   "lat": 30.57123,
+   "names": {
+    "en": "Jincheng Plaza East"
+   }
+  },
+  {
+   "id": "s297",
+   "name": "兴隆",
+   "lon": 104.10012,
+   "lat": 30.41211,
+   "names": {
+    "en": "Xinglong"
+   }
+  },
+  {
+   "id": "s298",
+   "name": "天府站",
+   "lon": 104.14861,
+   "lat": 30.3928,
+   "names": {
+    "en": "Tianfu Railway Station"
+   }
+  },
+  {
+   "id": "s299",
+   "name": "三岔",
+   "lon": 104.31481,
+   "lat": 30.31388,
+   "names": {
+    "en": "Sancha"
+   }
+  },
+  {
+   "id": "s300",
+   "name": "福田",
+   "lon": 104.38485,
+   "lat": 30.28076,
+   "names": {
+    "en": "Futian"
+   }
+  },
+  {
+   "id": "s301",
+   "name": "天府机场1号2号航站楼",
+   "lon": 104.44253,
+   "lat": 30.31538,
+   "names": {
+    "en": "Terminal 1 & 2 of Tianfu International Airport"
+   }
+  },
+  {
+   "id": "s302",
+   "name": "天府机场北",
+   "lon": 104.45271,
+   "lat": 30.33695,
+   "names": {
+    "en": "Tianfu International Airport North"
+   }
+  },
+  {
+   "id": "s303",
+   "name": "龙安",
+   "lon": 104.19329,
+   "lat": 30.56619,
+   "names": {
+    "en": "Long'an"
+   }
+  },
+  {
+   "id": "s304",
+   "name": "龙华寺",
+   "lon": 104.17755,
+   "lat": 30.57369,
+   "names": {
+    "en": "Longhuasi"
+   }
+  },
+  {
+   "id": "s305",
+   "name": "三圣花乡",
+   "lon": 104.15041,
+   "lat": 30.5868,
+   "names": {
+    "en": "Sansheng Flower Town"
+   }
+  },
+  {
+   "id": "s306",
+   "name": "幸福梅林",
+   "lon": 104.13726,
+   "lat": 30.59483,
+   "names": {
+    "en": "Xingfu Meilin"
+   }
+  },
+  {
+   "id": "s307",
+   "name": "娇子立交",
+   "lon": 104.12529,
+   "lat": 30.60259,
+   "names": {
+    "en": "Jiaozi Flyover"
+   }
+  },
+  {
+   "id": "s308",
+   "name": "九眼桥站",
+   "lon": 104.08566,
+   "lat": 30.64193,
+   "names": {
+    "en": "Jiuyan Bridge"
+   }
+  },
+  {
+   "id": "s309",
+   "name": "文翁石室",
+   "lon": 104.05391,
+   "lat": 30.65209,
+   "names": {
+    "en": "Wenweng Shishi"
+   }
+  },
+  {
+   "id": "s310",
+   "name": "杜甫草堂",
+   "lon": 104.02811,
+   "lat": 30.66499,
+   "names": {
+    "en": "Du Fu Thatched Cottage"
+   }
+  },
+  {
+   "id": "s311",
+   "name": "光华村",
+   "lon": 104.0193,
+   "lat": 30.66475,
+   "names": {
+    "en": "Guanghuacun"
+   }
+  },
+  {
+   "id": "s312",
+   "name": "万寿桥",
+   "lon": 103.99054,
+   "lat": 30.66394,
+   "names": {
+    "en": "Wanshou Bridge"
+   }
+  },
+  {
+   "id": "s313",
+   "name": "万家湾",
+   "lon": 103.96095,
+   "lat": 30.66549,
+   "names": {
+    "en": "Wanjiawan"
+   }
+  },
+  {
+   "id": "s314",
+   "name": "瓦窑滩",
+   "lon": 103.94612,
+   "lat": 30.66475,
+   "names": {
+    "en": "Wayaotan"
+   }
+  },
+  {
+   "id": "s315",
+   "name": "孵化园",
+   "lon": 104.06566,
+   "lat": 30.57906,
+   "names": {
+    "en": "Incubation Park"
+   }
+  },
+  {
+   "id": "s316",
+   "name": "石佛",
+   "lon": 104.10927,
+   "lat": 30.82755,
+   "names": {
+    "en": "Shifo"
+   }
+  },
+  {
+   "id": "s317",
+   "name": "慈义",
+   "lon": 104.1123,
+   "lat": 30.81988,
+   "names": {
+    "en": "Ciyi"
+   }
+  },
+  {
+   "id": "s318",
+   "name": "兴城大道",
+   "lon": 104.10766,
+   "lat": 30.81247,
+   "names": {
+    "en": "Xingcheng Avenue"
+   }
+  },
+  {
+   "id": "s319",
+   "name": "旃檀寺",
+   "lon": 104.10302,
+   "lat": 30.80187,
+   "names": {
+    "en": "Zhantan Temple"
+   }
+  },
+  {
+   "id": "s320",
+   "name": "石门坎",
+   "lon": 104.09914,
+   "lat": 30.77912,
+   "names": {
+    "en": "Shimenkan"
+   }
+  },
+  {
+   "id": "s321",
+   "name": "三圣寺",
+   "lon": 104.09928,
+   "lat": 30.77258,
+   "names": {
+    "en": "Sanshengsi"
+   }
+  },
+  {
+   "id": "s322",
+   "name": "范家巷",
+   "lon": 104.09986,
+   "lat": 30.76271,
+   "names": {
+    "en": "Fanjia Alley"
+   }
+  },
+  {
+   "id": "s323",
+   "name": "鲤鱼湾",
+   "lon": 104.09669,
+   "lat": 30.75492,
+   "names": {
+    "en": "Liyuwan"
+   }
+  },
+  {
+   "id": "s324",
+   "name": "赖家店",
+   "lon": 104.08657,
+   "lat": 30.73515,
+   "names": {
+    "en": "Laijiadian"
+   }
+  },
+  {
+   "id": "s325",
+   "name": "双水碾",
+   "lon": 104.07367,
+   "lat": 30.71538,
+   "names": {
+    "en": "Shuangshuinian"
+   }
+  },
+  {
+   "id": "s326",
+   "name": "王贾桥",
+   "lon": 104.06633,
+   "lat": 30.71949,
+   "names": {
+    "en": "Wangjiaqiao"
+   }
+  },
+  {
+   "id": "s327",
+   "name": "沙河源",
+   "lon": 104.04819,
+   "lat": 30.72516,
+   "names": {
+    "en": "Shaheyuan"
+   }
+  },
+  {
+   "id": "s328",
+   "name": "新桥",
+   "lon": 104.04153,
+   "lat": 30.71923,
+   "names": {
+    "en": "Xinqiao"
+   }
+  },
+  {
+   "id": "s329",
+   "name": "花照壁北",
+   "lon": 104.02772,
+   "lat": 30.71066,
+   "names": {
+    "en": "Huazhaobi North"
+   }
+  },
+  {
+   "id": "s330",
+   "name": "金牛公园",
+   "lon": 104.02059,
+   "lat": 30.70689,
+   "names": {
+    "en": "Jinniu Park"
+   }
+  },
+  {
+   "id": "s331",
+   "name": "黄忠",
+   "lon": 104.00541,
+   "lat": 30.68997
+  },
+  {
+   "id": "s332",
+   "name": "金沙滨河公园",
+   "lon": 103.99912,
+   "lat": 30.68879,
+   "names": {
+    "en": "Jinsha Binhe Park"
+   }
+  },
+  {
+   "id": "s333",
+   "name": "蜀鑫路",
+   "lon": 103.99136,
+   "lat": 30.69196,
+   "names": {
+    "en": "Shuxin Road"
+   }
+  },
+  {
+   "id": "s334",
+   "name": "金星",
+   "lon": 103.79186,
+   "lat": 30.75866,
+   "names": {
+    "en": "Jinxing"
+   }
+  },
+  {
+   "id": "s335",
+   "name": "黄石",
+   "lon": 103.81178,
+   "lat": 30.72427,
+   "names": {
+    "en": "Huangshi"
+   }
+  },
+  {
+   "id": "s336",
+   "name": "市五医院",
+   "lon": 103.82699,
+   "lat": 30.70195,
+   "names": {
+    "en": "Chengdu Fifth People's Hospital"
+   }
+  },
+  {
+   "id": "s337",
+   "name": "温泉大道",
+   "lon": 103.85341,
+   "lat": 30.6752,
+   "names": {
+    "en": "Wenquan Avenue"
+   }
+  },
+  {
+   "id": "s338",
+   "name": "明光",
+   "lon": 103.86627,
+   "lat": 30.66126,
+   "names": {
+    "en": "Mingguang"
+   }
+  },
+  {
+   "id": "s339",
+   "name": "双流机场2航站楼东",
+   "lon": 103.95578,
+   "lat": 30.57172,
+   "names": {
+    "en": "East of Terminal 2 of Shuangliu International Airport"
+   }
+  },
+  {
+   "id": "s340",
+   "name": "温家山",
+   "lon": 104.00681,
+   "lat": 30.50148,
+   "names": {
+    "en": "Wenjiashan"
+   }
+  },
+  {
+   "id": "s341",
+   "name": "牧华路",
+   "lon": 104.00903,
+   "lat": 30.48675
+  },
+  {
+   "id": "s342",
+   "name": "正兴湾",
+   "lon": 104.03918,
+   "lat": 30.45513,
+   "names": {
+    "en": "Zhengxingwan"
+   }
+  },
+  {
+   "id": "s343",
+   "name": "红莲",
+   "lon": 104.0598,
+   "lat": 30.43523
+  },
+  {
+   "id": "s344",
+   "name": "蓝家店",
+   "lon": 104.10661,
+   "lat": 30.4202
+  },
+  {
+   "id": "s345",
+   "name": "龙泉驿火车站南",
+   "lon": 104.19397,
+   "lat": 30.59536,
+   "names": {
+    "en": "Longquanyi Railway Station South"
+   }
+  },
+  {
+   "id": "s346",
+   "name": "玉石",
+   "lon": 104.16476,
+   "lat": 30.61499,
+   "names": {
+    "en": "Yushi"
+   }
+  },
+  {
+   "id": "s347",
+   "name": "航天立交",
+   "lon": 104.14056,
+   "lat": 30.61545,
+   "names": {
+    "en": "Hangtian Flyover"
+   }
+  },
+  {
+   "id": "s348",
+   "name": "海桐街",
+   "lon": 104.13518,
+   "lat": 30.60841,
+   "names": {
+    "en": "Haitong Street"
+   }
+  },
+  {
+   "id": "s349",
+   "name": "锦逸",
+   "lon": 104.11132,
+   "lat": 30.5982,
+   "names": {
+    "en": "Jinyi"
+   }
+  },
+  {
+   "id": "s350",
+   "name": "棬子树",
+   "lon": 104.10009,
+   "lat": 30.59691,
+   "names": {
+    "en": "Juanzishu"
+   }
+  },
+  {
+   "id": "s351",
+   "name": "谢家渡",
+   "lon": 103.99718,
+   "lat": 30.56664,
+   "names": {
+    "en": "Xiejiadu"
+   }
+  },
+  {
+   "id": "s352",
+   "name": "光明",
+   "lon": 103.98424,
+   "lat": 30.56425,
+   "names": {
+    "en": "Guangming"
+   }
+  },
+  {
+   "id": "s353",
+   "name": "星月",
+   "lon": 103.9757,
+   "lat": 30.56443,
+   "names": {
+    "en": "Xingyue"
+   }
+  },
+  {
+   "id": "s354",
+   "name": "寺圣",
+   "lon": 103.96729,
+   "lat": 30.56297,
+   "names": {
+    "en": "Sisheng"
+   }
+  }
+ ],
+ "lines": [
+  {
+   "id": "1",
+   "name": "1",
+   "short": "1",
+   "color": "#10069F",
+   "paths": [
+    [
+     "s24",
+     "s23",
+     "s22",
+     "s21",
+     "s20",
+     "s19",
+     "s18",
+     "s17",
+     "s16",
+     "s15",
+     "s14",
+     "s13",
+     "s12",
+     "s11",
+     "s10",
+     "s9",
+     "s8",
+     "s7",
+     "s6",
+     "s5",
+     "s4",
+     "s3",
+     "s157",
+     "s158",
+     "s159",
+     "s160",
+     "s161",
+     "s162",
+     "s163",
+     "s164",
+     "s165",
+     "s166",
+     "s167"
+    ],
+    [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "s10",
+     "s11",
+     "s12",
+     "s13",
+     "s14",
+     "s15",
+     "s16",
+     "s17",
+     "s18",
+     "s19",
+     "s20",
+     "s21",
+     "s22",
+     "s23",
+     "s24"
+    ]
+   ]
+  },
+  {
+   "id": "10",
+   "name": "10",
+   "short": "10",
+   "color": "#003DA5",
+   "paths": [
+    [
+     "s142",
+     "s106",
+     "s107",
+     "s143",
+     "s144",
+     "s145",
+     "s146",
+     "s147",
+     "s118",
+     "s148",
+     "s149",
+     "s150",
+     "s151",
+     "s152",
+     "s153",
+     "s154",
+     "s155",
+     "s156"
+    ],
+    [
+     "s152",
+     "s151",
+     "s150",
+     "s149",
+     "s148",
+     "s118",
+     "s147",
+     "s146",
+     "s145",
+     "s144",
+     "s143",
+     "s107",
+     "s106",
+     "s105",
+     "s142"
+    ]
+   ]
+  },
+  {
+   "id": "13",
+   "name": "13",
+   "short": "13",
+   "color": "#C5A900",
+   "paths": [
+    [
+     "s303",
+     "s304",
+     "s305",
+     "s306",
+     "s307",
+     "s124",
+     "s268",
+     "s199",
+     "s308",
+     "s102",
+     "s16",
+     "s309",
+     "s287",
+     "s242",
+     "s310",
+     "s311",
+     "s131",
+     "s312",
+     "s175",
+     "s313",
+     "s314"
+    ]
+   ]
+  },
+  {
+   "id": "17",
+   "name": "17",
+   "short": "17",
+   "color": "#80E0A7",
+   "paths": [
+    [
+     "s282",
+     "s283",
+     "s174",
+     "s284",
+     "s130",
+     "s285",
+     "s286",
+     "s243",
+     "s287",
+     "s38",
+     "s288",
+     "s289",
+     "s101",
+     "s196",
+     "s290",
+     "s140",
+     "s291",
+     "s292",
+     "s293",
+     "s294",
+     "s295"
+    ]
+   ]
+  },
+  {
+   "id": "18",
+   "name": "18",
+   "short": "18",
+   "color": "#006272",
+   "paths": [
+    [
+     "s12",
+     "s9",
+     "s296",
+     "s7",
+     "s158",
+     "s164",
+     "s297",
+     "s298",
+     "s299",
+     "s300",
+     "s301",
+     "s302"
+    ],
+    [
+     "s302",
+     "s301",
+     "s300",
+     "s299",
+     "s298",
+     "s297",
+     "s164",
+     "s158",
+     "s7",
+     "s296",
+     "s315",
+     "s12"
+    ],
+    [
+     "s302",
+     "s301",
+     "s12"
+    ]
+   ]
+  },
+  {
+   "id": "19",
+   "name": "19",
+   "short": "19",
+   "color": "#5c88db",
+   "paths": [
+    [
+     "s302",
+     "s301",
+     "s300",
+     "s299",
+     "s298",
+     "s344",
+     "s217",
+     "s343",
+     "s342",
+     "s256",
+     "s341",
+     "s340",
+     "s281",
+     "s339",
+     "s112",
+     "s282",
+     "s338",
+     "s337",
+     "s59",
+     "s336",
+     "s335",
+     "s334"
+    ],
+    [
+     "s301",
+     "s339"
+    ]
+   ]
+  },
+  {
+   "id": "2",
+   "name": "2",
+   "short": "2",
+   "color": "#FF5C39",
+   "paths": [
+    [
+     "s25",
+     "s26",
+     "s27",
+     "s28",
+     "s29",
+     "s30",
+     "s31",
+     "s32",
+     "s33",
+     "s34",
+     "s35",
+     "s36",
+     "s37",
+     "s38",
+     "s18",
+     "s39",
+     "s40",
+     "s41",
+     "s42",
+     "s43",
+     "s44",
+     "s45",
+     "s46",
+     "s47",
+     "s48",
+     "s49",
+     "s50",
+     "s51",
+     "s52",
+     "s53",
+     "s54",
+     "s55",
+     "s56"
+    ]
+   ]
+  },
+  {
+   "id": "27",
+   "name": "27",
+   "short": "27",
+   "color": "#00A3E0",
+   "paths": [
+    [
+     "s316",
+     "s317",
+     "s318",
+     "s319",
+     "s320",
+     "s321",
+     "s322",
+     "s323",
+     "s324",
+     "s24",
+     "s325",
+     "s326",
+     "s236",
+     "s327",
+     "s328",
+     "s191",
+     "s329",
+     "s330",
+     "s32",
+     "s331",
+     "s332",
+     "s333"
+    ]
+   ]
+  },
+  {
+   "id": "3",
+   "name": "3",
+   "short": "3",
+   "color": "#D40F7D",
+   "paths": [
+    [
+     "s85",
+     "s86",
+     "s87",
+     "s88",
+     "s89",
+     "s90",
+     "s91",
+     "s92",
+     "s93",
+     "s94",
+     "s95",
+     "s96",
+     "s97",
+     "s98",
+     "s99",
+     "s100",
+     "s101",
+     "s75",
+     "s39",
+     "s102",
+     "s103",
+     "s15",
+     "s104",
+     "s105",
+     "s106",
+     "s107",
+     "s108",
+     "s109",
+     "s110",
+     "s111",
+     "s112",
+     "s113",
+     "s114",
+     "s115",
+     "s116",
+     "s117",
+     "s118"
+    ]
+   ]
+  },
+  {
+   "id": "30",
+   "name": "30",
+   "short": "30",
+   "color": "#f63676",
+   "paths": [
+    [
+     "s345",
+     "s346",
+     "s47",
+     "s347",
+     "s348",
+     "s307",
+     "s349",
+     "s350",
+     "s202",
+     "s247",
+     "s277",
+     "s351",
+     "s352",
+     "s353",
+     "s354",
+     "s339"
+    ]
+   ]
+  },
+  {
+   "id": "4",
+   "name": "4",
+   "short": "4",
+   "color": "#44AF52",
+   "paths": [
+    [
+     "s57",
+     "s58",
+     "s59",
+     "s60",
+     "s61",
+     "s62",
+     "s63",
+     "s64",
+     "s65",
+     "s66",
+     "s67",
+     "s68",
+     "s69",
+     "s70",
+     "s71",
+     "s72",
+     "s36",
+     "s73",
+     "s19",
+     "s74",
+     "s75",
+     "s76",
+     "s77",
+     "s78",
+     "s79",
+     "s80",
+     "s81",
+     "s82",
+     "s83",
+     "s84"
+    ]
+   ]
+  },
+  {
+   "id": "5",
+   "name": "5",
+   "short": "5",
+   "color": "#BB29BB",
+   "paths": [
+    [
+     "s224",
+     "s225",
+     "s226",
+     "s227",
+     "s228",
+     "s229",
+     "s230",
+     "s231",
+     "s232",
+     "s233",
+     "s234",
+     "s235",
+     "s236",
+     "s237",
+     "s238",
+     "s239",
+     "s137",
+     "s194",
+     "s240",
+     "s241",
+     "s36",
+     "s242",
+     "s243",
+     "s105",
+     "s244",
+     "s245",
+     "s127",
+     "s246",
+     "s247",
+     "s248",
+     "s170",
+     "s249",
+     "s250",
+     "s251",
+     "s252",
+     "s253",
+     "s254",
+     "s255",
+     "s256",
+     "s257",
+     "s222"
+    ]
+   ]
+  },
+  {
+   "id": "6",
+   "name": "6",
+   "short": "6",
+   "color": "#B36924",
+   "paths": [
+    [
+     "s177",
+     "s178",
+     "s179",
+     "s180",
+     "s181",
+     "s182",
+     "s183",
+     "s184",
+     "s25",
+     "s185",
+     "s186",
+     "s187",
+     "s188",
+     "s189",
+     "s190",
+     "s191",
+     "s192",
+     "s135",
+     "s193",
+     "s194",
+     "s21",
+     "s195",
+     "s100",
+     "s196",
+     "s197",
+     "s76",
+     "s41",
+     "s198",
+     "s199",
+     "s200",
+     "s125",
+     "s201",
+     "s202",
+     "s168",
+     "s203",
+     "s204",
+     "s205",
+     "s206",
+     "s207",
+     "s208",
+     "s209",
+     "s210",
+     "s211",
+     "s212",
+     "s213",
+     "s214",
+     "s215",
+     "s216",
+     "s217",
+     "s164",
+     "s218",
+     "s219",
+     "s220",
+     "s221",
+     "s222",
+     "s223"
+    ]
+   ]
+  },
+  {
+   "id": "7",
+   "name": "7",
+   "short": "7",
+   "color": "#6AD1E3",
+   "paths": [
+    [
+     "s119",
+     "s120",
+     "s79",
+     "s121",
+     "s45",
+     "s122",
+     "s123",
+     "s124",
+     "s125",
+     "s126",
+     "s12",
+     "s127",
+     "s128",
+     "s107",
+     "s129",
+     "s130",
+     "s131",
+     "s70",
+     "s132",
+     "s33",
+     "s133",
+     "s134",
+     "s135",
+     "s136",
+     "s137",
+     "s22",
+     "s98",
+     "s138",
+     "s139",
+     "s140",
+     "s141",
+     "s119"
+    ]
+   ]
+  },
+  {
+   "id": "8",
+   "name": "8",
+   "short": "8",
+   "color": "#88DD00",
+   "paths": [
+    [
+     "s258",
+     "s259",
+     "s260",
+     "s261",
+     "s262",
+     "s263",
+     "s264",
+     "s141",
+     "s265",
+     "s266",
+     "s267",
+     "s77",
+     "s43",
+     "s268",
+     "s200",
+     "s269",
+     "s270",
+     "s14",
+     "s271",
+     "s272",
+     "s245",
+     "s128",
+     "s273",
+     "s274",
+     "s275",
+     "s171",
+     "s276",
+     "s277",
+     "s278",
+     "s279",
+     "s280",
+     "s281"
+    ]
+   ]
+  },
+  {
+   "id": "9",
+   "name": "9",
+   "short": "9",
+   "color": "#FFB81C",
+   "paths": [
+    [
+     "s168",
+     "s169",
+     "s9",
+     "s170",
+     "s171",
+     "s172",
+     "s144",
+     "s173",
+     "s110",
+     "s174",
+     "s175",
+     "s68",
+     "s176"
+    ]
+   ]
+  }
+ ]
+}

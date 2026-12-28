@@ -1,0 +1,765 @@
+{
+ "name": "Vienna",
+ "attribution": "© OpenStreetMap contributors, ODbL",
+ "stations": [
+  {
+   "id": "s1",
+   "name": "Ottakring",
+   "lon": 16.31134,
+   "lat": 48.21099
+  },
+  {
+   "id": "s2",
+   "name": "Kendlerstraße",
+   "lon": 16.30914,
+   "lat": 48.20457
+  },
+  {
+   "id": "s3",
+   "name": "Hütteldorfer Straße",
+   "lon": 16.31104,
+   "lat": 48.20009
+  },
+  {
+   "id": "s4",
+   "name": "Johnstraße",
+   "lon": 16.32025,
+   "lat": 48.19763
+  },
+  {
+   "id": "s5",
+   "name": "Schweglerstraße",
+   "lon": 16.32863,
+   "lat": 48.19769
+  },
+  {
+   "id": "s6",
+   "name": "Westbahnhof",
+   "lon": 16.3388,
+   "lat": 48.19631
+  },
+  {
+   "id": "s7",
+   "name": "Zieglergasse",
+   "lon": 16.3463,
+   "lat": 48.19712
+  },
+  {
+   "id": "s8",
+   "name": "Neubaugasse",
+   "lon": 16.35258,
+   "lat": 48.19923
+  },
+  {
+   "id": "s9",
+   "name": "Volkstheater",
+   "lon": 16.35823,
+   "lat": 48.20536
+  },
+  {
+   "id": "s10",
+   "name": "Herrengasse",
+   "lon": 16.3651,
+   "lat": 48.20932
+  },
+  {
+   "id": "s11",
+   "name": "Stephansplatz",
+   "lon": 16.3719,
+   "lat": 48.20831
+  },
+  {
+   "id": "s12",
+   "name": "Stubentor",
+   "lon": 16.3792,
+   "lat": 48.20694
+  },
+  {
+   "id": "s13",
+   "name": "Landstraße",
+   "lon": 16.38526,
+   "lat": 48.20634,
+   "names": {
+    "ja": "ランド通り"
+   }
+  },
+  {
+   "id": "s14",
+   "name": "Rochusgasse",
+   "lon": 16.39226,
+   "lat": 48.20209
+  },
+  {
+   "id": "s15",
+   "name": "Kardinal-Nagl-Platz",
+   "lon": 16.39986,
+   "lat": 48.1976
+  },
+  {
+   "id": "s16",
+   "name": "Schlachthausgasse",
+   "lon": 16.4066,
+   "lat": 48.19448
+  },
+  {
+   "id": "s17",
+   "name": "Erdberg",
+   "lon": 16.41413,
+   "lat": 48.19144
+  },
+  {
+   "id": "s18",
+   "name": "Gasometer",
+   "lon": 16.41726,
+   "lat": 48.18489
+  },
+  {
+   "id": "s19",
+   "name": "Zippererstraße",
+   "lon": 16.41196,
+   "lat": 48.18025
+  },
+  {
+   "id": "s20",
+   "name": "Enkplatz",
+   "lon": 16.41475,
+   "lat": 48.17473
+  },
+  {
+   "id": "s21",
+   "name": "Simmering",
+   "lon": 16.42053,
+   "lat": 48.16978
+  },
+  {
+   "id": "s22",
+   "name": "Oberlaa",
+   "lon": 16.39988,
+   "lat": 48.14232
+  },
+  {
+   "id": "s23",
+   "name": "Neulaa",
+   "lon": 16.38561,
+   "lat": 48.14577
+  },
+  {
+   "id": "s24",
+   "name": "Alaudagasse",
+   "lon": 16.38235,
+   "lat": 48.15377
+  },
+  {
+   "id": "s25",
+   "name": "Altes Landgut",
+   "lon": 16.38324,
+   "lat": 48.1623
+  },
+  {
+   "id": "s26",
+   "name": "Troststraße",
+   "lon": 16.38028,
+   "lat": 48.16902
+  },
+  {
+   "id": "s27",
+   "name": "Reumannplatz",
+   "lon": 16.3779,
+   "lat": 48.17496
+  },
+  {
+   "id": "s28",
+   "name": "Keplerplatz",
+   "lon": 16.37612,
+   "lat": 48.17935
+  },
+  {
+   "id": "s29",
+   "name": "Südtiroler Platz-Hauptbahnhof",
+   "lon": 16.37345,
+   "lat": 48.1871
+  },
+  {
+   "id": "s30",
+   "name": "Taubstummengasse",
+   "lon": 16.37044,
+   "lat": 48.19365
+  },
+  {
+   "id": "s31",
+   "name": "Karlsplatz",
+   "lon": 16.36922,
+   "lat": 48.2011
+  },
+  {
+   "id": "s32",
+   "name": "Schwedenplatz",
+   "lon": 16.37796,
+   "lat": 48.21177
+  },
+  {
+   "id": "s33",
+   "name": "Nestroyplatz",
+   "lon": 16.38546,
+   "lat": 48.21525
+  },
+  {
+   "id": "s34",
+   "name": "Praterstern",
+   "lon": 16.39344,
+   "lat": 48.21913
+  },
+  {
+   "id": "s35",
+   "name": "Vorgartenstraße",
+   "lon": 16.40105,
+   "lat": 48.22362
+  },
+  {
+   "id": "s36",
+   "name": "Donauinsel",
+   "lon": 16.41139,
+   "lat": 48.22921
+  },
+  {
+   "id": "s37",
+   "name": "Kaisermühlen-VIC",
+   "lon": 16.41647,
+   "lat": 48.23285
+  },
+  {
+   "id": "s38",
+   "name": "Alte Donau",
+   "lon": 16.42477,
+   "lat": 48.23827
+  },
+  {
+   "id": "s39",
+   "name": "Kagran",
+   "lon": 16.43291,
+   "lat": 48.24299
+  },
+  {
+   "id": "s40",
+   "name": "Kagraner Platz",
+   "lon": 16.44327,
+   "lat": 48.25025
+  },
+  {
+   "id": "s41",
+   "name": "Rennbahnweg",
+   "lon": 16.44965,
+   "lat": 48.2576
+  },
+  {
+   "id": "s42",
+   "name": "Aderklaaer Straße",
+   "lon": 16.45163,
+   "lat": 48.26343
+  },
+  {
+   "id": "s43",
+   "name": "Großfeldsiedlung",
+   "lon": 16.44786,
+   "lat": 48.2711
+  },
+  {
+   "id": "s44",
+   "name": "Leopoldau",
+   "lon": 16.45212,
+   "lat": 48.27759
+  },
+  {
+   "id": "s45",
+   "name": "Museumsquartier",
+   "lon": 16.36122,
+   "lat": 48.20271
+  },
+  {
+   "id": "s46",
+   "name": "Rathaus",
+   "lon": 16.35545,
+   "lat": 48.21032
+  },
+  {
+   "id": "s47",
+   "name": "Schottentor",
+   "lon": 16.36303,
+   "lat": 48.21511
+  },
+  {
+   "id": "s48",
+   "name": "Schottenring",
+   "lon": 16.37229,
+   "lat": 48.21713
+  },
+  {
+   "id": "s49",
+   "name": "Taborstraße",
+   "lon": 16.38132,
+   "lat": 48.21922
+  },
+  {
+   "id": "s50",
+   "name": "Messe-Prater",
+   "lon": 16.40494,
+   "lat": 48.21778
+  },
+  {
+   "id": "s51",
+   "name": "Krieau",
+   "lon": 16.41374,
+   "lat": 48.21469
+  },
+  {
+   "id": "s52",
+   "name": "Stadion",
+   "lon": 16.42051,
+   "lat": 48.21049
+  },
+  {
+   "id": "s53",
+   "name": "Donaumarina",
+   "lon": 16.43146,
+   "lat": 48.20638
+  },
+  {
+   "id": "s54",
+   "name": "Donaustadtbrücke",
+   "lon": 16.44016,
+   "lat": 48.2118
+  },
+  {
+   "id": "s55",
+   "name": "Stadlau",
+   "lon": 16.44956,
+   "lat": 48.21977
+  },
+  {
+   "id": "s56",
+   "name": "Hardeggasse",
+   "lon": 16.45775,
+   "lat": 48.2209
+  },
+  {
+   "id": "s57",
+   "name": "Donauspital",
+   "lon": 16.46665,
+   "lat": 48.21942
+  },
+  {
+   "id": "s58",
+   "name": "Aspernstraße",
+   "lon": 16.47491,
+   "lat": 48.22257
+  },
+  {
+   "id": "s59",
+   "name": "Lina-Loos-Platz",
+   "lon": 16.47857,
+   "lat": 48.22844
+  },
+  {
+   "id": "s60",
+   "name": "Hausfeldstraße",
+   "lon": 16.48563,
+   "lat": 48.23341
+  },
+  {
+   "id": "s61",
+   "name": "Aspern Nord",
+   "lon": 16.50449,
+   "lat": 48.2345
+  },
+  {
+   "id": "s62",
+   "name": "Seestadt",
+   "lon": 16.50841,
+   "lat": 48.22627
+  },
+  {
+   "id": "s63",
+   "name": "Hütteldorf",
+   "lon": 16.26084,
+   "lat": 48.19697
+  },
+  {
+   "id": "s64",
+   "name": "Ober St. Veit",
+   "lon": 16.27616,
+   "lat": 48.19224
+  },
+  {
+   "id": "s65",
+   "name": "Unter St. Veit",
+   "lon": 16.28599,
+   "lat": 48.19112
+  },
+  {
+   "id": "s66",
+   "name": "Braunschweiggasse",
+   "lon": 16.29582,
+   "lat": 48.18941
+  },
+  {
+   "id": "s67",
+   "name": "Hietzing",
+   "lon": 16.30458,
+   "lat": 48.18758
+  },
+  {
+   "id": "s68",
+   "name": "Schönbrunn",
+   "lon": 16.31894,
+   "lat": 48.18605
+  },
+  {
+   "id": "s69",
+   "name": "Meidling Hauptstraße",
+   "lon": 16.32792,
+   "lat": 48.18364
+  },
+  {
+   "id": "s70",
+   "name": "Längenfeldgasse",
+   "lon": 16.33501,
+   "lat": 48.18487
+  },
+  {
+   "id": "s71",
+   "name": "Margaretengürtel",
+   "lon": 16.34303,
+   "lat": 48.18849
+  },
+  {
+   "id": "s72",
+   "name": "Pilgramgasse",
+   "lon": 16.35428,
+   "lat": 48.19213
+  },
+  {
+   "id": "s73",
+   "name": "Kettenbrückengasse",
+   "lon": 16.35806,
+   "lat": 48.19663
+  },
+  {
+   "id": "s74",
+   "name": "Stadtpark",
+   "lon": 16.37972,
+   "lat": 48.20289
+  },
+  {
+   "id": "s75",
+   "name": "Roßauer Lände",
+   "lon": 16.36757,
+   "lat": 48.22234
+  },
+  {
+   "id": "s76",
+   "name": "Friedensbrücke",
+   "lon": 16.36398,
+   "lat": 48.22784
+  },
+  {
+   "id": "s77",
+   "name": "Spittelau",
+   "lon": 16.35834,
+   "lat": 48.23519
+  },
+  {
+   "id": "s78",
+   "name": "Heiligenstadt",
+   "lon": 16.3656,
+   "lat": 48.24815
+  },
+  {
+   "id": "s79",
+   "name": "Siebenhirten",
+   "lon": 16.30984,
+   "lat": 48.1305
+  },
+  {
+   "id": "s80",
+   "name": "Perfektastraße",
+   "lon": 16.31325,
+   "lat": 48.13662
+  },
+  {
+   "id": "s81",
+   "name": "Erlaaer Straße",
+   "lon": 16.31653,
+   "lat": 48.14199
+  },
+  {
+   "id": "s82",
+   "name": "Alterlaa",
+   "lon": 16.31684,
+   "lat": 48.1505
+  },
+  {
+   "id": "s83",
+   "name": "Am Schöpfwerk",
+   "lon": 16.32421,
+   "lat": 48.16068
+  },
+  {
+   "id": "s84",
+   "name": "Tscherttegasse",
+   "lon": 16.32779,
+   "lat": 48.16498
+  },
+  {
+   "id": "s85",
+   "name": "Bahnhof Meidling",
+   "lon": 16.33142,
+   "lat": 48.17353
+  },
+  {
+   "id": "s86",
+   "name": "Niederhofstraße",
+   "lon": 16.33115,
+   "lat": 48.18077
+  },
+  {
+   "id": "s87",
+   "name": "Gumpendorfer Straße",
+   "lon": 16.33755,
+   "lat": 48.19074
+  },
+  {
+   "id": "s88",
+   "name": "Burggasse-Stadthalle",
+   "lon": 16.33721,
+   "lat": 48.20329
+  },
+  {
+   "id": "s89",
+   "name": "Thaliastraße",
+   "lon": 16.33801,
+   "lat": 48.2078
+  },
+  {
+   "id": "s90",
+   "name": "Josefstädter Straße",
+   "lon": 16.33916,
+   "lat": 48.21147
+  },
+  {
+   "id": "s91",
+   "name": "Alser Straße",
+   "lon": 16.34183,
+   "lat": 48.2168
+  },
+  {
+   "id": "s92",
+   "name": "Michelbeuern-AKH",
+   "lon": 16.34424,
+   "lat": 48.22124
+  },
+  {
+   "id": "s93",
+   "name": "Währinger Straße-Volksoper",
+   "lon": 16.34951,
+   "lat": 48.22559
+  },
+  {
+   "id": "s94",
+   "name": "Nußdorfer Straße",
+   "lon": 16.35245,
+   "lat": 48.23133
+  },
+  {
+   "id": "s95",
+   "name": "Jägerstraße",
+   "lon": 16.36868,
+   "lat": 48.23522
+  },
+  {
+   "id": "s96",
+   "name": "Dresdner Straße",
+   "lon": 16.38011,
+   "lat": 48.23724
+  },
+  {
+   "id": "s97",
+   "name": "Handelskai",
+   "lon": 16.38566,
+   "lat": 48.24185
+  },
+  {
+   "id": "s98",
+   "name": "Neue Donau",
+   "lon": 16.39471,
+   "lat": 48.2463
+  },
+  {
+   "id": "s99",
+   "name": "Floridsdorf",
+   "lon": 16.40045,
+   "lat": 48.25622
+  }
+ ],
+ "lines": [
+  {
+   "id": "U1",
+   "name": "U1",
+   "short": "U1",
+   "color": "#E3000F",
+   "paths": [
+    [
+     "s22",
+     "s23",
+     "s24",
+     "s25",
+     "s26",
+     "s27",
+     "s28",
+     "s29",
+     "s30",
+     "s31",
+     "s11",
+     "s32",
+     "s33",
+     "s34",
+     "s35",
+     "s36",
+     "s37",
+     "s38",
+     "s39",
+     "s40",
+     "s41",
+     "s42",
+     "s43",
+     "s44"
+    ]
+   ]
+  },
+  {
+   "id": "U2",
+   "name": "U2",
+   "short": "U2",
+   "color": "#A862A4",
+   "paths": [
+    [
+     "s31",
+     "s45",
+     "s9",
+     "s46",
+     "s47",
+     "s48",
+     "s49",
+     "s34",
+     "s50",
+     "s51",
+     "s52",
+     "s53",
+     "s54",
+     "s55",
+     "s56",
+     "s57",
+     "s58",
+     "s59",
+     "s60",
+     "s61",
+     "s62"
+    ]
+   ]
+  },
+  {
+   "id": "U3",
+   "name": "U3",
+   "short": "U3",
+   "color": "#EF7C00",
+   "paths": [
+    [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "s10",
+     "s11",
+     "s12",
+     "s13",
+     "s14",
+     "s15",
+     "s16",
+     "s17",
+     "s18",
+     "s19",
+     "s20",
+     "s21"
+    ]
+   ]
+  },
+  {
+   "id": "U4",
+   "name": "U4",
+   "short": "U4",
+   "color": "#319F49",
+   "paths": [
+    [
+     "s63",
+     "s64",
+     "s65",
+     "s66",
+     "s67",
+     "s68",
+     "s69",
+     "s70",
+     "s71",
+     "s72",
+     "s73",
+     "s31",
+     "s74",
+     "s13",
+     "s32",
+     "s48",
+     "s75",
+     "s76",
+     "s77",
+     "s78"
+    ]
+   ]
+  },
+  {
+   "id": "U6",
+   "name": "U6",
+   "short": "U6",
+   "color": "#9D6830",
+   "paths": [
+    [
+     "s79",
+     "s80",
+     "s81",
+     "s82",
+     "s83",
+     "s84",
+     "s85",
+     "s86",
+     "s70",
+     "s87",
+     "s6",
+     "s88",
+     "s89",
+     "s90",
+     "s91",
+     "s92",
+     "s93",
+     "s94",
+     "s77",
+     "s95",
+     "s96",
+     "s97",
+     "s98",
+     "s99"
+    ]
+   ]
+  }
+ ]
+}
