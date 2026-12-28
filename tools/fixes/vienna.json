@@ -1,0 +1,821 @@
+{
+ "attribution": "Data source: City of Vienna, data.wien.gv.at, CC BY 4.0",
+ "expected": {
+  "lines": 5,
+  "stations": 99,
+  "date": "2026-01-19",
+  "counting": "Wiener Linien counts each station once per line. Karlsplatz is counted three times and nine other interchanges twice.",
+  "source": "https://www.ots.at/presseaussendung/OTS_20260116_OTS0123/simareinagl-mehr-oeffis-fuer-wien-u2-lina-loos-platz-ist-die-110-u-bahn-station",
+  "lines_source": "https://www.wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-linien.csv",
+  "checked_on": "2026-12-28",
+  "stations_by_line": {
+   "U1": 24,
+   "U2": 21,
+   "U3": 21,
+   "U4": 20,
+   "U6": 24
+  },
+  "paths_source": "https://www.wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-fahrwegverlaeufe.csv",
+  "stops_source": "https://www.wienerlinien.at/ogd_realtime/doku/ogd/wienerlinien-ogd-haltepunkte.csv",
+  "unique_stations": 99,
+  "unique_stations_source": "https://data.wien.gv.at/daten/geo?service=WFS&request=GetFeature&version=1.1.0&typeName=ogdwien:UBAHNHALTOGD&srsName=EPSG:4326&outputFormat=csv",
+  "published": 110,
+  "why": "The operator counts a station once per line."
+ },
+ "stations": [
+  {
+   "match": "Ottakring",
+   "names": {
+    "en": "Ottakring",
+    "zh-Hans": "奥塔克灵站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15264665?uselang=zh-hans"
+  },
+  {
+   "match": "Kendlerstraße",
+   "names": {
+    "en": "Kendlerstraße",
+    "zh-Hans": "肯德勒大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465721?uselang=zh-hans"
+  },
+  {
+   "match": "Hütteldorfer Straße",
+   "names": {
+    "en": "Hütteldorfer Straße",
+    "zh-Hans": "许特尔多夫人大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q259315?uselang=zh-hans"
+  },
+  {
+   "match": "Johnstraße",
+   "names": {
+    "en": "Johnstraße",
+    "zh-Hans": "约翰大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1664168?uselang=zh-hans"
+  },
+  {
+   "match": "Schweglerstraße",
+   "names": {
+    "en": "Schweglerstraße",
+    "zh-Hans": "施韦格勒大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465760?uselang=zh-hans"
+  },
+  {
+   "match": "Westbahnhof",
+   "names": {
+    "en": "Westbahnhof",
+    "zh-Hans": "维也纳西站地铁站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q17100214?uselang=zh-hans"
+  },
+  {
+   "match": "Zieglergasse",
+   "names": {
+    "en": "Zieglergasse",
+    "zh-Hans": "砖厂巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465796?uselang=zh-hans"
+  },
+  {
+   "match": "Neubaugasse",
+   "names": {
+    "en": "Neubaugasse",
+    "zh-Hans": "新堡巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465746?uselang=zh-hans"
+  },
+  {
+   "match": "Volkstheater",
+   "names": {
+    "en": "Volkstheater",
+    "zh-Hans": "大众剧院站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465791?uselang=zh-hans"
+  },
+  {
+   "match": "Herrengasse",
+   "names": {
+    "en": "Herrengasse",
+    "zh-Hans": "绅士巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1784764?uselang=zh-hans"
+  },
+  {
+   "match": "Stephansplatz",
+   "names": {
+    "en": "Stephansplatz",
+    "zh-Hans": "史蒂芬广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q335891?uselang=zh-hans"
+  },
+  {
+   "match": "Stubentor",
+   "names": {
+    "en": "Stubentor",
+    "zh-Hans": "施度本门站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1287077?uselang=zh-hans"
+  },
+  {
+   "match": "Landstraße",
+   "names": {
+    "en": "Landstraße",
+    "zh-Hans": "兰德斯特拉塞站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15241526?uselang=zh-hans"
+  },
+  {
+   "match": "Rochusgasse",
+   "names": {
+    "en": "Rochusgasse",
+    "zh-Hans": "罗克斯巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1262201?uselang=zh-hans"
+  },
+  {
+   "match": "Kardinal-Nagl-Platz",
+   "names": {
+    "en": "Kardinal-Nagl-Platz",
+    "zh-Hans": "卡尔迪纳尔·纳格尔广场车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1317156?uselang=zh-hans"
+  },
+  {
+   "match": "Schlachthausgasse",
+   "names": {
+    "en": "Schlachthausgasse",
+    "zh-Hans": "屠宰场巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465757?uselang=zh-hans"
+  },
+  {
+   "match": "Erdberg",
+   "names": {
+    "en": "Erdberg",
+    "zh-Hans": "埃德贝格站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1764534?uselang=zh-hans"
+  },
+  {
+   "match": "Gasometer",
+   "names": {
+    "en": "Gasometer",
+    "zh-Hans": "煤气槽站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1752839?uselang=zh-hans"
+  },
+  {
+   "match": "Zippererstraße",
+   "names": {
+    "en": "Zippererstraße",
+    "zh-Hans": "齐珀勒大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465800?uselang=zh-hans"
+  },
+  {
+   "match": "Enkplatz",
+   "names": {
+    "en": "Enkplatz",
+    "zh-Hans": "恩克广场车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465685?uselang=zh-hans"
+  },
+  {
+   "match": "Simmering",
+   "names": {
+    "en": "Simmering",
+    "zh-Hans": "锡默灵站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15277832?uselang=zh-hans"
+  },
+  {
+   "match": "Oberlaa",
+   "names": {
+    "en": "Oberlaa",
+    "zh-Hans": "上拉镇站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1713246?uselang=zh-hans"
+  },
+  {
+   "match": "Neulaa",
+   "names": {
+    "en": "Neulaa",
+    "zh-Hans": "新拉镇站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q17644553?uselang=zh-hans"
+  },
+  {
+   "match": "Alaudagasse",
+   "names": {
+    "en": "Alaudagasse",
+    "zh-Hans": "阿拉乌达巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465670?uselang=zh-hans"
+  },
+  {
+   "match": "Altes Landgut",
+   "names": {
+    "en": "Altes Landgut",
+    "zh-Hans": "旧庄园站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465671?uselang=zh-hans"
+  },
+  {
+   "match": "Troststraße",
+   "names": {
+    "en": "Troststraße",
+    "zh-Hans": "特罗斯特街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15830964?uselang=zh-hans"
+  },
+  {
+   "match": "Reumannplatz",
+   "names": {
+    "en": "Reumannplatz",
+    "zh-Hans": "鲁曼广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1490933?uselang=zh-hans"
+  },
+  {
+   "match": "Keplerplatz",
+   "names": {
+    "en": "Keplerplatz",
+    "zh-Hans": "开普勒广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1573137?uselang=zh-hans"
+  },
+  {
+   "match": "Südtiroler Platz-Hauptbahnhof",
+   "name": "Südtiroler Platz-Hauptbahnhof",
+   "names": {
+    "en": "Südtiroler Platz-Hauptbahnhof",
+    "zh-Hans": "南蒂罗尔广场-火车总站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q97970193?uselang=zh-hans"
+  },
+  {
+   "match": "Taubstummengasse",
+   "names": {
+    "en": "Taubstummengasse",
+    "zh-Hans": "聋哑巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465786?uselang=zh-hans"
+  },
+  {
+   "match": "Karlsplatz",
+   "names": {
+    "en": "Karlsplatz",
+    "zh-Hans": "卡尔广场城铁站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q335894?uselang=zh-hans"
+  },
+  {
+   "match": "Schwedenplatz",
+   "names": {
+    "en": "Schwedenplatz",
+    "zh-Hans": "瑞典广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1311686?uselang=zh-hans"
+  },
+  {
+   "match": "Nestroyplatz",
+   "names": {
+    "en": "Nestroyplatz",
+    "zh-Hans": "奈斯特罗伊广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465749?uselang=zh-hans"
+  },
+  {
+   "match": "Praterstern",
+   "names": {
+    "en": "Praterstern",
+    "zh-Hans": "普拉特史腾站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15268470?uselang=zh-hans"
+  },
+  {
+   "match": "Vorgartenstraße",
+   "names": {
+    "en": "Vorgartenstraße",
+    "zh-Hans": "前院街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1278671?uselang=zh-hans"
+  },
+  {
+   "match": "Donauinsel",
+   "names": {
+    "en": "Donauinsel",
+    "zh-Hans": "多瑙岛站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q518606?uselang=zh-hans"
+  },
+  {
+   "match": "Kaisermühlen-VIC",
+   "names": {
+    "en": "Kaisermühlen-VIC",
+    "zh-Hans": "皇帝磨坊-维也纳国际中心站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465709?uselang=zh-hans"
+  },
+  {
+   "match": "Alte Donau",
+   "names": {
+    "en": "Alte Donau",
+    "zh-Hans": "旧多瑙站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465673?uselang=zh-hans"
+  },
+  {
+   "match": "Kagran",
+   "names": {
+    "en": "Kagran",
+    "zh-Hans": "卡格兰站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465712?uselang=zh-hans"
+  },
+  {
+   "match": "Kagraner Platz",
+   "names": {
+    "en": "Kagraner Platz",
+    "zh-Hans": "卡格兰广场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465718?uselang=zh-hans"
+  },
+  {
+   "match": "Rennbahnweg",
+   "names": {
+    "en": "Rennbahnweg",
+    "zh-Hans": "雷恩邦街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1436932?uselang=zh-hans"
+  },
+  {
+   "match": "Aderklaaer Straße",
+   "names": {
+    "en": "Aderklaaer Straße",
+    "zh-Hans": "阿德克拉街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1599589?uselang=zh-hans"
+  },
+  {
+   "match": "Großfeldsiedlung",
+   "names": {
+    "en": "Großfeldsiedlung",
+    "zh-Hans": "格洛斯菲德社区站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q663988?uselang=zh-hans"
+  },
+  {
+   "match": "Leopoldau",
+   "names": {
+    "en": "Leopoldau",
+    "zh-Hans": "利奥波道站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q12327724?uselang=zh-hans"
+  },
+  {
+   "match": "Museumsquartier",
+   "names": {
+    "en": "Museumsquartier",
+    "zh-Hans": "博物馆区站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1429067?uselang=zh-hans"
+  },
+  {
+   "match": "Rathaus",
+   "names": {
+    "en": "Rathaus",
+    "zh-Hans": "市政厅站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1376459?uselang=zh-hans"
+  },
+  {
+   "match": "Schottentor",
+   "names": {
+    "en": "Schottentor",
+    "zh-Hans": "夏登托尔站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1263745?uselang=zh-hans"
+  },
+  {
+   "match": "Schottenring",
+   "names": {
+    "en": "Schottenring",
+    "zh-Hans": "苏格兰环路站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1669820?uselang=zh-hans"
+  },
+  {
+   "match": "Taborstraße",
+   "names": {
+    "en": "Taborstraße",
+    "zh-Hans": "塔博尔街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465780?uselang=zh-hans"
+  },
+  {
+   "match": "Messe-Prater",
+   "names": {
+    "en": "Messe-Prater",
+    "zh-Hans": "普拉特展览馆站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1768148?uselang=zh-hans"
+  },
+  {
+   "match": "Krieau",
+   "names": {
+    "en": "Krieau",
+    "zh-Hans": "克里奥站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465724?uselang=zh-hans"
+  },
+  {
+   "match": "Stadion",
+   "names": {
+    "en": "Stadion",
+    "zh-Hans": "体育场站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465778?uselang=zh-hans"
+  },
+  {
+   "match": "Donaumarina",
+   "names": {
+    "en": "Donaumarina",
+    "zh-Hans": "多瑙码头站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1534781?uselang=zh-hans"
+  },
+  {
+   "match": "Donaustadtbrücke",
+   "names": {
+    "en": "Donaustadtbrücke",
+    "zh-Hans": "多瑙城桥站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1597347?uselang=zh-hans"
+  },
+  {
+   "match": "Stadlau",
+   "names": {
+    "en": "Stadlau",
+    "zh-Hans": "斯塔德劳站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q801608?uselang=zh-hans"
+  },
+  {
+   "match": "Hardeggasse",
+   "names": {
+    "en": "Hardeggasse",
+    "zh-Hans": "哈德巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465694?uselang=zh-hans"
+  },
+  {
+   "match": "Donauspital",
+   "names": {
+    "en": "Donauspital",
+    "zh-Hans": "多瑙医院站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465681?uselang=zh-hans"
+  },
+  {
+   "match": "Aspernstraße",
+   "names": {
+    "en": "Aspernstraße",
+    "zh-Hans": "阿斯珀恩大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1537876?uselang=zh-hans"
+  },
+  {
+   "match": "Lina-Loos-Platz",
+   "names": {
+    "en": "Lina-Loos-Platz"
+   },
+   "source": "https://www.wikidata.org/wiki/Q17644548?uselang=zh-hans"
+  },
+  {
+   "match": "Hausfeldstraße",
+   "names": {
+    "en": "Hausfeldstraße",
+    "zh-Hans": "豪斯菲尔德大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1775918?uselang=zh-hans"
+  },
+  {
+   "match": "Aspern Nord",
+   "names": {
+    "en": "Aspern Nord",
+    "zh-Hans": "阿斯珀恩北站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q996654?uselang=zh-hans"
+  },
+  {
+   "match": "Seestadt",
+   "names": {
+    "en": "Seestadt",
+    "zh-Hans": "湖滨城站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465764?uselang=zh-hans"
+  },
+  {
+   "match": "Hütteldorf",
+   "names": {
+    "en": "Hütteldorf",
+    "zh-Hans": "许特尔多夫站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15227547?uselang=zh-hans"
+  },
+  {
+   "match": "Ober St. Veit",
+   "name": "Ober St. Veit",
+   "names": {
+    "en": "Ober St. Veit",
+    "zh-Hans": "上圣法伊特站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1734022?uselang=zh-hans"
+  },
+  {
+   "match": "Unter St. Veit",
+   "names": {
+    "en": "Unter St. Veit",
+    "zh-Hans": "下圣法伊特站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465787?uselang=zh-hans"
+  },
+  {
+   "match": "Braunschweiggasse",
+   "names": {
+    "en": "Braunschweiggasse",
+    "zh-Hans": "布蓝兹维巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465675?uselang=zh-hans"
+  },
+  {
+   "match": "Hietzing",
+   "names": {
+    "en": "Hietzing",
+    "zh-Hans": "希青站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465705?uselang=zh-hans"
+  },
+  {
+   "match": "Schönbrunn",
+   "names": {
+    "en": "Schönbrunn",
+    "zh-Hans": "美泉宫站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465770?uselang=zh-hans"
+  },
+  {
+   "match": "Meidling Hauptstraße",
+   "names": {
+    "en": "Meidling Hauptstraße",
+    "zh-Hans": "迈德灵大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q873256?uselang=zh-hans"
+  },
+  {
+   "match": "Längenfeldgasse",
+   "names": {
+    "en": "Längenfeldgasse",
+    "zh-Hans": "伦根弗尔德巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1623753?uselang=zh-hans"
+  },
+  {
+   "match": "Margaretengürtel",
+   "names": {
+    "en": "Margaretengürtel",
+    "zh-Hans": "玛格丽滕古尔特尔站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465739?uselang=zh-hans"
+  },
+  {
+   "match": "Pilgramgasse",
+   "names": {
+    "en": "Pilgramgasse",
+    "zh-Hans": "皮尔格拉姆巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q873079?uselang=zh-hans"
+  },
+  {
+   "match": "Kettenbrückengasse",
+   "names": {
+    "en": "Kettenbrückengasse",
+    "zh-Hans": "链桥巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465730?uselang=zh-hans"
+  },
+  {
+   "match": "Stadtpark",
+   "names": {
+    "en": "Stadtpark",
+    "zh-Hans": "城市公园站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1535681?uselang=zh-hans"
+  },
+  {
+   "match": "Roßauer Lände",
+   "names": {
+    "en": "Roßauer Lände",
+    "zh-Hans": "罗斯奥尔兰德站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465756?uselang=zh-hans"
+  },
+  {
+   "match": "Friedensbrücke",
+   "names": {
+    "en": "Friedensbrücke",
+    "zh-Hans": "和平桥站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465701?uselang=zh-hans"
+  },
+  {
+   "match": "Spittelau",
+   "names": {
+    "en": "Spittelau",
+    "zh-Hans": "斯皮特劳站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q22340932?uselang=zh-hans"
+  },
+  {
+   "match": "Heiligenstadt",
+   "names": {
+    "en": "Heiligenstadt",
+    "zh-Hans": "海利根施塔特站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15223496?uselang=zh-hans"
+  },
+  {
+   "match": "Siebenhirten",
+   "names": {
+    "en": "Siebenhirten",
+    "zh-Hans": "七牧人站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465773?uselang=zh-hans"
+  },
+  {
+   "match": "Perfektastraße",
+   "names": {
+    "en": "Perfektastraße",
+    "zh-Hans": "佩尔费克塔大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1433612?uselang=zh-hans"
+  },
+  {
+   "match": "Erlaaer Straße",
+   "names": {
+    "en": "Erlaaer Straße",
+    "zh-Hans": "埃尔拉大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465691?uselang=zh-hans"
+  },
+  {
+   "match": "Alterlaa",
+   "names": {
+    "en": "Alterlaa",
+    "zh-Hans": "阿尔特拉站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1404089?uselang=zh-hans"
+  },
+  {
+   "match": "Am Schöpfwerk",
+   "names": {
+    "en": "Am Schöpfwerk",
+    "zh-Hans": "阿姆肖普夫韦尔克站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1606619?uselang=zh-hans"
+  },
+  {
+   "match": "Tscherttegasse",
+   "names": {
+    "en": "Tscherttegasse",
+    "zh-Hans": "切尔特巷站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1242856?uselang=zh-hans"
+  },
+  {
+   "match": "Bahnhof Meidling",
+   "names": {
+    "en": "Bahnhof Meidling",
+    "zh-Hans": "迈德灵站地铁站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15266133?uselang=zh-hans"
+  },
+  {
+   "match": "Niederhofstraße",
+   "names": {
+    "en": "Niederhofstraße",
+    "zh-Hans": "尼德霍夫大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q973992?uselang=zh-hans"
+  },
+  {
+   "match": "Gumpendorfer Straße",
+   "names": {
+    "en": "Gumpendorfer Straße",
+    "zh-Hans": "贡彭多夫大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465698?uselang=zh-hans"
+  },
+  {
+   "match": "Burggasse-Stadthalle",
+   "names": {
+    "en": "Burggasse-Stadthalle",
+    "zh-Hans": "城堡巷-城市大厅站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465678?uselang=zh-hans"
+  },
+  {
+   "match": "Thaliastraße",
+   "names": {
+    "en": "Thaliastraße",
+    "zh-Hans": "塔利亚大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1709379?uselang=zh-hans"
+  },
+  {
+   "match": "Josefstädter Straße",
+   "names": {
+    "en": "Josefstädter Straße",
+    "zh-Hans": "约瑟夫城大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465704?uselang=zh-hans"
+  },
+  {
+   "match": "Alser Straße",
+   "names": {
+    "en": "Alser Straße",
+    "zh-Hans": "阿尔瑟大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1739409?uselang=zh-hans"
+  },
+  {
+   "match": "Michelbeuern-AKH",
+   "names": {
+    "en": "Michelbeuern-AKH",
+    "zh-Hans": "米歇尔博伊恩-维也纳总医院站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465734?uselang=zh-hans"
+  },
+  {
+   "match": "Währinger Straße-Volksoper",
+   "names": {
+    "en": "Währinger Straße-Volksoper",
+    "zh-Hans": "瓦林格大街-大众剧院站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465793?uselang=zh-hans"
+  },
+  {
+   "match": "Nußdorfer Straße",
+   "names": {
+    "en": "Nußdorfer Straße",
+    "zh-Hans": "努斯多夫大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465750?uselang=zh-hans"
+  },
+  {
+   "match": "Jägerstraße",
+   "names": {
+    "en": "Jägerstraße",
+    "zh-Hans": "耶格尔大街车站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1602480?uselang=zh-hans"
+  },
+  {
+   "match": "Dresdner Straße",
+   "names": {
+    "en": "Dresdner Straße",
+    "zh-Hans": "德勒斯登大街站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q2465683?uselang=zh-hans"
+  },
+  {
+   "match": "Handelskai",
+   "names": {
+    "en": "Handelskai",
+    "zh-Hans": "汉德尔斯凯站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1990058?uselang=zh-hans"
+  },
+  {
+   "match": "Neue Donau",
+   "names": {
+    "en": "Neue Donau",
+    "zh-Hans": "新多瑙河站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q1534005?uselang=zh-hans"
+  },
+  {
+   "match": "Floridsdorf",
+   "names": {
+    "en": "Floridsdorf",
+    "zh-Hans": "弗洛里茨多夫站"
+   },
+   "source": "https://www.wikidata.org/wiki/Q15217909?uselang=zh-hans"
+  }
+ ],
+ "links": []
+}

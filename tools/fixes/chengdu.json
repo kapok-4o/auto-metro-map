@@ -1,0 +1,2936 @@
+{
+ "expected": {
+  "lines": 17,
+  "stations": 364,
+  "date": "2026-12-28",
+  "source": "https://www.chengdurail.com/op/station-time",
+  "counting": "Computed on this date from the operator's live timetable. Count metro and S3 lines, excluding Rong 2 trams. Count a station served by multiple lines or branches only once. Walking transfers connect distinct stations.",
+  "cross_check": "https://www.chengdurail.com/kf_xccx.jsp?urltype=tree.TreeTempUrl&wbtreeid=1761",
+  "published": [
+   {
+    "lines": 18,
+    "date": "2026-10-30",
+    "scope": "All urban rail lines, including Rong 2.",
+    "source": "https://www.chengdurail.com/ywbj/gdyy/ztgk.htm",
+    "line_list_source": "https://www.chengdurail.com/"
+   },
+   {
+    "stations": 489,
+    "date": "2025-12-16",
+    "scope": "Network-wide figure announced for the opening of lines 13 and 30. The announcement does not specify how transfers are counted.",
+    "source": "https://www.chengdurail.com/info/1141/114994.htm",
+    "published_on": "2025-12-15"
+   }
+  ],
+  "line_station_count": 453
+ },
+ "stations": [
+  {
+   "match": "孵化园",
+   "near": [
+    104.06566,
+    30.57906
+   ],
+   "merge_into": "孵化园",
+   "into_near": [
+    104.06283,
+    30.57791
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "五根松",
+   "names": {
+    "zh-Hans": "五根松"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "广都",
+   "names": {
+    "zh-Hans": "广都"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "四河",
+   "names": {
+    "zh-Hans": "四河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "华府大道",
+   "names": {
+    "zh-Hans": "华府大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府五街",
+   "names": {
+    "zh-Hans": "天府五街",
+    "en": "5ᵗʰ Tianfu Street"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府三街",
+   "names": {
+    "zh-Hans": "天府三街",
+    "en": "3ʳᵈ Tianfu Street"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "世纪城",
+   "names": {
+    "zh-Hans": "世纪城"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦城广场",
+   "names": {
+    "zh-Hans": "锦城广场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "孵化园",
+   "near": [
+    104.06283,
+    30.57791
+   ],
+   "names": {
+    "zh-Hans": "孵化园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金融城",
+   "names": {
+    "zh-Hans": "金融城"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "高新",
+   "names": {
+    "zh-Hans": "高新"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "火车南站",
+   "names": {
+    "zh-Hans": "火车南站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "桐梓林",
+   "names": {
+    "zh-Hans": "桐梓林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "倪家桥",
+   "names": {
+    "zh-Hans": "倪家桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "省体育馆",
+   "names": {
+    "zh-Hans": "省体育馆"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "华西坝",
+   "names": {
+    "zh-Hans": "华西坝"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦江宾馆",
+   "names": {
+    "zh-Hans": "锦江宾馆"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府广场",
+   "names": {
+    "zh-Hans": "天府广场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "骡马市",
+   "names": {
+    "zh-Hans": "骡马市"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "文殊院",
+   "names": {
+    "zh-Hans": "文殊院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "人民北路",
+   "names": {
+    "zh-Hans": "人民北路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "火车北站",
+   "names": {
+    "zh-Hans": "火车北站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "升仙湖",
+   "names": {
+    "zh-Hans": "升仙湖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "韦家碾",
+   "names": {
+    "zh-Hans": "韦家碾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "犀浦",
+   "names": {
+    "zh-Hans": "犀浦"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天河路",
+   "names": {
+    "zh-Hans": "天河路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "百草路",
+   "names": {
+    "zh-Hans": "百草路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金周路",
+   "names": {
+    "zh-Hans": "金周路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金科北路",
+   "names": {
+    "zh-Hans": "金科北路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "迎宾大道",
+   "names": {
+    "zh-Hans": "迎宾大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "茶店子客运站",
+   "names": {
+    "zh-Hans": "茶店子客运站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "羊犀立交",
+   "names": {
+    "zh-Hans": "羊犀立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "一品天下",
+   "names": {
+    "zh-Hans": "一品天下"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蜀汉路东",
+   "names": {
+    "zh-Hans": "蜀汉路东"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "白果林",
+   "names": {
+    "zh-Hans": "白果林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "中医大·省医院",
+   "names": {
+    "zh-Hans": "中医大·省医院"
+   },
+   "source": "https://www.chengdurail.com/info/1141/114994.htm"
+  },
+  {
+   "match": "通惠门",
+   "names": {
+    "zh-Hans": "通惠门"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "人民公园",
+   "names": {
+    "zh-Hans": "人民公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "春熙路",
+   "names": {
+    "zh-Hans": "春熙路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东门大桥",
+   "names": {
+    "zh-Hans": "东门大桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "牛王庙",
+   "names": {
+    "zh-Hans": "牛王庙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "牛市口",
+   "names": {
+    "zh-Hans": "牛市口"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东大路",
+   "names": {
+    "zh-Hans": "东大路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "塔子山公园",
+   "names": {
+    "zh-Hans": "塔子山公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成都东客站",
+   "names": {
+    "zh-Hans": "成都东客站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成渝立交",
+   "names": {
+    "zh-Hans": "成渝立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "惠王陵",
+   "names": {
+    "zh-Hans": "惠王陵"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "洪河",
+   "names": {
+    "zh-Hans": "洪河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成都行政学院",
+   "names": {
+    "zh-Hans": "成都行政学院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙泉驿火车站",
+   "names": {
+    "zh-Hans": "龙泉驿火车站",
+    "en": "Longquanyi Railway Station"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "大面铺",
+   "names": {
+    "zh-Hans": "大面铺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "连山坡",
+   "names": {
+    "zh-Hans": "连山坡"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "界牌",
+   "names": {
+    "zh-Hans": "界牌"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "书房",
+   "names": {
+    "zh-Hans": "书房"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙平路",
+   "names": {
+    "zh-Hans": "龙平路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙泉驿",
+   "names": {
+    "zh-Hans": "龙泉驿"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万盛",
+   "names": {
+    "zh-Hans": "万盛"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "杨柳河",
+   "names": {
+    "zh-Hans": "杨柳河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "凤溪河",
+   "names": {
+    "zh-Hans": "凤溪河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "南熏大道",
+   "names": {
+    "zh-Hans": "南熏大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "光华公园",
+   "names": {
+    "zh-Hans": "光华公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "涌泉",
+   "names": {
+    "zh-Hans": "涌泉"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "凤凰大街",
+   "names": {
+    "zh-Hans": "凤凰大街",
+    "en": "Fenghuang Street"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "马厂坝",
+   "names": {
+    "zh-Hans": "马厂坝"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "非遗博览园",
+   "names": {
+    "zh-Hans": "非遗博览园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蔡桥",
+   "names": {
+    "zh-Hans": "蔡桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "中坝",
+   "names": {
+    "zh-Hans": "中坝"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成都西站",
+   "names": {
+    "zh-Hans": "成都西站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "清江西路",
+   "names": {
+    "zh-Hans": "清江西路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "文化宫",
+   "names": {
+    "zh-Hans": "文化宫",
+    "en": "Culture Palace"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西南财大",
+   "names": {
+    "zh-Hans": "西南财大"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "草堂北路",
+   "names": {
+    "zh-Hans": "草堂北路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "宽窄巷子",
+   "names": {
+    "zh-Hans": "宽窄巷子"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "太升南路",
+   "names": {
+    "zh-Hans": "太升南路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "市二医院",
+   "names": {
+    "zh-Hans": "市二医院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "玉双路",
+   "names": {
+    "zh-Hans": "玉双路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双桥路",
+   "names": {
+    "zh-Hans": "双桥路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万年场",
+   "names": {
+    "zh-Hans": "万年场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "槐树店",
+   "names": {
+    "zh-Hans": "槐树店"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "来龙",
+   "names": {
+    "zh-Hans": "来龙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "十陵",
+   "names": {
+    "zh-Hans": "十陵"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成都大学",
+   "names": {
+    "zh-Hans": "成都大学"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "明蜀王陵",
+   "names": {
+    "zh-Hans": "明蜀王陵"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西河",
+   "names": {
+    "zh-Hans": "西河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "成都医学院",
+   "names": {
+    "zh-Hans": "成都医学院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石油大学",
+   "names": {
+    "zh-Hans": "石油大学"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "钟楼",
+   "names": {
+    "zh-Hans": "钟楼"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "马超西路",
+   "names": {
+    "zh-Hans": "马超西路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "团结新区",
+   "names": {
+    "zh-Hans": "团结新区"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦水河",
+   "names": {
+    "zh-Hans": "锦水河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三河场",
+   "names": {
+    "zh-Hans": "三河场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金华寺东路",
+   "names": {
+    "zh-Hans": "金华寺东路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "植物园",
+   "names": {
+    "zh-Hans": "植物园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "军区总医院",
+   "names": {
+    "zh-Hans": "军区总医院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "熊猫大道",
+   "names": {
+    "zh-Hans": "熊猫大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "动物园",
+   "names": {
+    "zh-Hans": "动物园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "昭觉寺南路",
+   "names": {
+    "zh-Hans": "昭觉寺南路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "驷马桥",
+   "names": {
+    "zh-Hans": "驷马桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "李家沱",
+   "names": {
+    "zh-Hans": "李家沱"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "前锋路",
+   "names": {
+    "zh-Hans": "前锋路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "红星桥",
+   "names": {
+    "zh-Hans": "红星桥",
+    "en": "Hongxing Bridge"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新南门",
+   "names": {
+    "zh-Hans": "新南门"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "磨子桥",
+   "names": {
+    "zh-Hans": "磨子桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "衣冠庙",
+   "names": {
+    "zh-Hans": "衣冠庙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "高升桥",
+   "names": {
+    "zh-Hans": "高升桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "红牌楼",
+   "names": {
+    "zh-Hans": "红牌楼"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "太平园",
+   "names": {
+    "zh-Hans": "太平园",
+    "en": "Taipingyuan"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "川藏立交",
+   "names": {
+    "zh-Hans": "川藏立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "武侯立交",
+   "names": {
+    "zh-Hans": "武侯立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "武青南路",
+   "names": {
+    "zh-Hans": "武青南路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双凤桥",
+   "names": {
+    "zh-Hans": "双凤桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙桥路",
+   "names": {
+    "zh-Hans": "龙桥路",
+    "en": "Longqiao Road"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "航都大街",
+   "names": {
+    "zh-Hans": "航都大街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "迎春桥",
+   "names": {
+    "zh-Hans": "迎春桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东升",
+   "names": {
+    "zh-Hans": "东升"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双流广场",
+   "names": {
+    "zh-Hans": "双流广场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三里坝",
+   "names": {
+    "zh-Hans": "三里坝"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双流西站",
+   "names": {
+    "zh-Hans": "双流西站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "崔家店",
+   "names": {
+    "zh-Hans": "崔家店"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双店路",
+   "names": {
+    "zh-Hans": "双店路",
+    "en": "Shuangdian Road"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "迎晖路",
+   "names": {
+    "zh-Hans": "迎晖路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "大观",
+   "names": {
+    "zh-Hans": "大观"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "狮子山",
+   "names": {
+    "zh-Hans": "狮子山"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "四川师大",
+   "names": {
+    "zh-Hans": "四川师大"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "琉璃场",
+   "names": {
+    "zh-Hans": "琉璃场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三瓦窑",
+   "names": {
+    "zh-Hans": "三瓦窑"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "神仙树",
+   "names": {
+    "zh-Hans": "神仙树"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "高朋大道",
+   "names": {
+    "zh-Hans": "高朋大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "武侯大道",
+   "names": {
+    "zh-Hans": "武侯大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙爪堰",
+   "names": {
+    "zh-Hans": "龙爪堰"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东坡路",
+   "names": {
+    "zh-Hans": "东坡路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金沙博物馆",
+   "names": {
+    "zh-Hans": "金沙博物馆"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "茶店子",
+   "names": {
+    "zh-Hans": "茶店子"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "花照壁",
+   "names": {
+    "zh-Hans": "花照壁"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西南交大",
+   "names": {
+    "zh-Hans": "西南交大"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "九里堤",
+   "names": {
+    "zh-Hans": "九里堤"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "北站西二路",
+   "names": {
+    "zh-Hans": "北站西二路",
+    "en": "2ⁿᵈ Beizhan West Road"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "府青路",
+   "names": {
+    "zh-Hans": "府青路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "八里庄",
+   "names": {
+    "zh-Hans": "八里庄"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "二仙桥",
+   "names": {
+    "zh-Hans": "二仙桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "理工大学",
+   "names": {
+    "zh-Hans": "理工大学"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "武侯祠",
+   "names": {
+    "zh-Hans": "武侯祠",
+    "en": "Wuhou Shrine"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "簇锦",
+   "names": {
+    "zh-Hans": "簇锦"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "华兴",
+   "names": {
+    "zh-Hans": "华兴"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金花",
+   "names": {
+    "zh-Hans": "金花"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双流机场1航站楼",
+   "names": {
+    "zh-Hans": "双流机场1航站楼"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双流机场2航站楼",
+   "names": {
+    "zh-Hans": "双流机场2航站楼"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "应天寺",
+   "names": {
+    "zh-Hans": "应天寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "黄水",
+   "names": {
+    "zh-Hans": "黄水"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "花源",
+   "names": {
+    "zh-Hans": "花源"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新津站",
+   "names": {
+    "zh-Hans": "新津站"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "花桥",
+   "names": {
+    "zh-Hans": "花桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "五津",
+   "names": {
+    "zh-Hans": "五津"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "儒林路",
+   "names": {
+    "zh-Hans": "儒林路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "刘家碾",
+   "names": {
+    "zh-Hans": "刘家碾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新平",
+   "names": {
+    "zh-Hans": "新平"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "华阳",
+   "names": {
+    "zh-Hans": "华阳"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "海昌路",
+   "names": {
+    "zh-Hans": "海昌路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "广福",
+   "names": {
+    "zh-Hans": "广福"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "红石公园",
+   "names": {
+    "zh-Hans": "红石公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "麓湖",
+   "names": {
+    "zh-Hans": "麓湖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "武汉路",
+   "names": {
+    "zh-Hans": "武汉路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府公园",
+   "names": {
+    "zh-Hans": "天府公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西博城",
+   "names": {
+    "zh-Hans": "西博城"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "广州路",
+   "names": {
+    "zh-Hans": "广州路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兴隆湖",
+   "names": {
+    "zh-Hans": "兴隆湖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "科学城",
+   "names": {
+    "zh-Hans": "科学城"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金融城东",
+   "names": {
+    "zh-Hans": "金融城东"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "心岛",
+   "names": {
+    "zh-Hans": "心岛"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦城大道",
+   "names": {
+    "zh-Hans": "锦城大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三元",
+   "names": {
+    "zh-Hans": "三元"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "太平寺",
+   "names": {
+    "zh-Hans": "太平寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "簇桥",
+   "names": {
+    "zh-Hans": "簇桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "机投桥",
+   "names": {
+    "zh-Hans": "机投桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "培风",
+   "names": {
+    "zh-Hans": "培风"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "黄田坝",
+   "names": {
+    "zh-Hans": "黄田坝"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "望丛祠",
+   "names": {
+    "zh-Hans": "望丛祠"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "和平街",
+   "names": {
+    "zh-Hans": "和平街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "郫筒",
+   "names": {
+    "zh-Hans": "郫筒",
+    "en": "Pitong Street"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蜀新大道",
+   "names": {
+    "zh-Hans": "蜀新大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "檬梓",
+   "names": {
+    "zh-Hans": "檬梓"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "尚锦路",
+   "names": {
+    "zh-Hans": "尚锦路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "红高路",
+   "names": {
+    "zh-Hans": "红高路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天宇路",
+   "names": {
+    "zh-Hans": "天宇路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兴业北街",
+   "names": {
+    "zh-Hans": "兴业北街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "梓潼宫",
+   "names": {
+    "zh-Hans": "梓潼宫"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "侯家桥",
+   "names": {
+    "zh-Hans": "侯家桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兴盛",
+   "names": {
+    "zh-Hans": "兴盛"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "青杠",
+   "names": {
+    "zh-Hans": "青杠"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西华大道",
+   "names": {
+    "zh-Hans": "西华大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金府",
+   "names": {
+    "zh-Hans": "金府"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "星河",
+   "names": {
+    "zh-Hans": "星河"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "沙湾",
+   "names": {
+    "zh-Hans": "沙湾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西北桥",
+   "names": {
+    "zh-Hans": "西北桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "梁家巷",
+   "names": {
+    "zh-Hans": "梁家巷"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "建设北路",
+   "names": {
+    "zh-Hans": "建设北路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新鸿路",
+   "names": {
+    "zh-Hans": "新鸿路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "顺江路",
+   "names": {
+    "zh-Hans": "顺江路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三官堂",
+   "names": {
+    "zh-Hans": "三官堂"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东光",
+   "names": {
+    "zh-Hans": "东光"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "琉三路",
+   "names": {
+    "zh-Hans": "琉三路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金石路",
+   "names": {
+    "zh-Hans": "金石路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "中和",
+   "names": {
+    "zh-Hans": "中和"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "张家寺",
+   "names": {
+    "zh-Hans": "张家寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "陆肖",
+   "names": {
+    "zh-Hans": "陆肖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "观东",
+   "names": {
+    "zh-Hans": "观东"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新通大道",
+   "names": {
+    "zh-Hans": "新通大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新川路",
+   "names": {
+    "zh-Hans": "新川路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙灯山",
+   "names": {
+    "zh-Hans": "龙灯山"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蒲草塘",
+   "names": {
+    "zh-Hans": "蒲草塘"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万安",
+   "names": {
+    "zh-Hans": "万安"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "麓山大道",
+   "names": {
+    "zh-Hans": "麓山大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "沈阳路",
+   "names": {
+    "zh-Hans": "沈阳路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "青岛路",
+   "names": {
+    "zh-Hans": "青岛路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "昌公堰",
+   "names": {
+    "zh-Hans": "昌公堰"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "杭州路",
+   "names": {
+    "zh-Hans": "杭州路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府商务区",
+   "names": {
+    "zh-Hans": "天府商务区"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "秦皇寺",
+   "names": {
+    "zh-Hans": "秦皇寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "松林",
+   "names": {
+    "zh-Hans": "松林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "芦角",
+   "names": {
+    "zh-Hans": "芦角"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "钓鱼嘴",
+   "names": {
+    "zh-Hans": "钓鱼嘴"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "回龙",
+   "names": {
+    "zh-Hans": "回龙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兰家沟",
+   "names": {
+    "zh-Hans": "兰家沟"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "华桂路",
+   "names": {
+    "zh-Hans": "华桂路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "柏水场",
+   "names": {
+    "zh-Hans": "柏水场"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "廖家湾",
+   "names": {
+    "zh-Hans": "廖家湾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "北部商贸城",
+   "names": {
+    "zh-Hans": "北部商贸城"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "幸福桥",
+   "names": {
+    "zh-Hans": "幸福桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "九道堰",
+   "names": {
+    "zh-Hans": "九道堰",
+    "en": "Jiudaoyan"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "杜家碾",
+   "names": {
+    "zh-Hans": "杜家碾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "大丰",
+   "names": {
+    "zh-Hans": "大丰"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石犀公园",
+   "names": {
+    "zh-Hans": "石犀公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "皇花园",
+   "names": {
+    "zh-Hans": "皇花园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "陆家桥",
+   "names": {
+    "zh-Hans": "陆家桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "泉水路",
+   "names": {
+    "zh-Hans": "泉水路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "洞子口",
+   "names": {
+    "zh-Hans": "洞子口"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "福宁路",
+   "names": {
+    "zh-Hans": "福宁路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "五块石",
+   "names": {
+    "zh-Hans": "五块石"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "赛云台",
+   "names": {
+    "zh-Hans": "赛云台"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "花牌坊",
+   "names": {
+    "zh-Hans": "花牌坊"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "抚琴",
+   "names": {
+    "zh-Hans": "抚琴"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "青羊宫",
+   "names": {
+    "zh-Hans": "青羊宫"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "省骨科医院",
+   "names": {
+    "zh-Hans": "省骨科医院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "科园",
+   "names": {
+    "zh-Hans": "科园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "九兴大道",
+   "names": {
+    "zh-Hans": "九兴大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石羊立交",
+   "names": {
+    "zh-Hans": "石羊立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "市一医院",
+   "names": {
+    "zh-Hans": "市一医院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "交子大道",
+   "names": {
+    "zh-Hans": "交子大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦城湖",
+   "names": {
+    "zh-Hans": "锦城湖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "大源",
+   "names": {
+    "zh-Hans": "大源"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "民乐",
+   "names": {
+    "zh-Hans": "民乐"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "骑龙",
+   "names": {
+    "zh-Hans": "骑龙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "警官学院",
+   "names": {
+    "zh-Hans": "警官学院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "二江寺",
+   "names": {
+    "zh-Hans": "二江寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "南湖立交",
+   "names": {
+    "zh-Hans": "南湖立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "怡心湖",
+   "names": {
+    "zh-Hans": "怡心湖"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙马路",
+   "names": {
+    "zh-Hans": "龙马路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "桂龙路",
+   "names": {
+    "zh-Hans": "桂龙路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "桂林",
+   "names": {
+    "zh-Hans": "桂林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "同乐",
+   "names": {
+    "zh-Hans": "同乐"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙潭寺",
+   "names": {
+    "zh-Hans": "龙潭寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙潭立交",
+   "names": {
+    "zh-Hans": "龙潭立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "圣灯公园",
+   "names": {
+    "zh-Hans": "圣灯公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "十里店",
+   "names": {
+    "zh-Hans": "十里店"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东郊记忆",
+   "names": {
+    "zh-Hans": "东郊记忆"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "杉板桥",
+   "names": {
+    "zh-Hans": "杉板桥",
+    "en": "Shabanqiao"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万年路",
+   "names": {
+    "zh-Hans": "万年路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "净居寺",
+   "names": {
+    "zh-Hans": "净居寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "东湖公园",
+   "names": {
+    "zh-Hans": "东湖公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "川大望江校区",
+   "names": {
+    "zh-Hans": "川大望江校区"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "芳草街",
+   "names": {
+    "zh-Hans": "芳草街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "永丰",
+   "names": {
+    "zh-Hans": "永丰"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "殷家林",
+   "names": {
+    "zh-Hans": "殷家林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "庆安",
+   "names": {
+    "zh-Hans": "庆安"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石羊",
+   "names": {
+    "zh-Hans": "石羊"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "顺风",
+   "names": {
+    "zh-Hans": "顺风"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "珠江路",
+   "names": {
+    "zh-Hans": "珠江路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "川大江安校区",
+   "names": {
+    "zh-Hans": "川大江安校区"
+   },
+   "source": "https://www.chengdurail.com/images/longquanyihuochezhankaitong2222.png"
+  },
+  {
+   "match": "文星",
+   "names": {
+    "zh-Hans": "文星"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "莲花",
+   "names": {
+    "zh-Hans": "莲花"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙港",
+   "names": {
+    "zh-Hans": "龙港"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "九江北",
+   "names": {
+    "zh-Hans": "九江北"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "白佛桥",
+   "names": {
+    "zh-Hans": "白佛桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "阳公桥",
+   "names": {
+    "zh-Hans": "阳公桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "清水河大桥",
+   "names": {
+    "zh-Hans": "清水河大桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "浣花里",
+   "names": {
+    "zh-Hans": "浣花里"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "小南街",
+   "names": {
+    "zh-Hans": "小南街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "西大街",
+   "names": {
+    "zh-Hans": "西大街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "城隍庙",
+   "names": {
+    "zh-Hans": "城隍庙"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "踏水桥",
+   "names": {
+    "zh-Hans": "踏水桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "机车厂",
+   "names": {
+    "zh-Hans": "机车厂"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "人民塘",
+   "names": {
+    "zh-Hans": "人民塘"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "航天路",
+   "names": {
+    "zh-Hans": "航天路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "威灵",
+   "names": {
+    "zh-Hans": "威灵"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "高洪",
+   "names": {
+    "zh-Hans": "高洪"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦城广场东",
+   "names": {
+    "zh-Hans": "锦城广场东"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兴隆",
+   "names": {
+    "zh-Hans": "兴隆"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府站",
+   "names": {
+    "zh-Hans": "天府站",
+    "en": "Tianfu Station"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三岔",
+   "names": {
+    "zh-Hans": "三岔"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "福田",
+   "names": {
+    "zh-Hans": "福田"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府机场1号2号航站楼",
+   "names": {
+    "zh-Hans": "天府机场1号2号航站楼",
+    "en": "Terminal 1&2 of Tianfu International Airport"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "天府机场北",
+   "names": {
+    "zh-Hans": "天府机场北"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙安",
+   "names": {
+    "zh-Hans": "龙安"
+   },
+   "source": "https://www.chengdurail.com/images/longquanyihuochezhankaitong2222.png"
+  },
+  {
+   "match": "龙华寺",
+   "names": {
+    "zh-Hans": "龙华寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三圣花乡",
+   "names": {
+    "zh-Hans": "三圣花乡"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "幸福梅林",
+   "names": {
+    "zh-Hans": "幸福梅林"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "娇子立交",
+   "names": {
+    "zh-Hans": "娇子立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "九眼桥站",
+   "name": "九眼桥",
+   "names": {
+    "zh-Hans": "九眼桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "文翁石室",
+   "names": {
+    "zh-Hans": "文翁石室"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "杜甫草堂",
+   "names": {
+    "zh-Hans": "杜甫草堂"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "光华村",
+   "names": {
+    "zh-Hans": "光华村"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万寿桥",
+   "names": {
+    "zh-Hans": "万寿桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "万家湾",
+   "names": {
+    "zh-Hans": "万家湾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "瓦窑滩",
+   "names": {
+    "zh-Hans": "瓦窑滩"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石佛",
+   "names": {
+    "zh-Hans": "石佛"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "慈义",
+   "names": {
+    "zh-Hans": "慈义"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "兴城大道",
+   "names": {
+    "zh-Hans": "兴城大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "旃檀寺",
+   "names": {
+    "zh-Hans": "旃檀寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "石门坎",
+   "names": {
+    "zh-Hans": "石门坎"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "三圣寺",
+   "names": {
+    "zh-Hans": "三圣寺"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "范家巷",
+   "names": {
+    "zh-Hans": "范家巷"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "鲤鱼湾",
+   "names": {
+    "zh-Hans": "鲤鱼湾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "赖家店",
+   "names": {
+    "zh-Hans": "赖家店"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双水碾",
+   "names": {
+    "zh-Hans": "双水碾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "王贾桥",
+   "names": {
+    "zh-Hans": "王贾桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "沙河源",
+   "names": {
+    "zh-Hans": "沙河源"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "新桥",
+   "names": {
+    "zh-Hans": "新桥"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "花照壁北",
+   "names": {
+    "zh-Hans": "花照壁北"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金牛公园",
+   "names": {
+    "zh-Hans": "金牛公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "黄忠",
+   "names": {
+    "zh-Hans": "黄忠",
+    "en": "Huangzhong"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金沙滨河公园",
+   "names": {
+    "zh-Hans": "金沙滨河公园"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蜀鑫路",
+   "names": {
+    "zh-Hans": "蜀鑫路"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "金星",
+   "names": {
+    "zh-Hans": "金星"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "黄石",
+   "names": {
+    "zh-Hans": "黄石"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "市五医院",
+   "names": {
+    "zh-Hans": "市五医院"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "温泉大道",
+   "names": {
+    "zh-Hans": "温泉大道"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "明光",
+   "names": {
+    "zh-Hans": "明光"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "双流机场2航站楼东",
+   "names": {
+    "zh-Hans": "双流机场2航站楼东"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "温家山",
+   "names": {
+    "zh-Hans": "温家山"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "牧华路",
+   "names": {
+    "zh-Hans": "牧华路",
+    "en": "Muhua Road"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "正兴湾",
+   "names": {
+    "zh-Hans": "正兴湾"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "红莲",
+   "names": {
+    "zh-Hans": "红莲",
+    "en": "Honglian"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "蓝家店",
+   "names": {
+    "zh-Hans": "蓝家店",
+    "en": "Lanjiadian"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "龙泉驿火车站南",
+   "names": {
+    "zh-Hans": "龙泉驿火车站南"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "玉石",
+   "names": {
+    "zh-Hans": "玉石"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "航天立交",
+   "names": {
+    "zh-Hans": "航天立交"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "海桐街",
+   "names": {
+    "zh-Hans": "海桐街"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "锦逸",
+   "names": {
+    "zh-Hans": "锦逸"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "棬子树",
+   "names": {
+    "zh-Hans": "棬子树"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "谢家渡",
+   "names": {
+    "zh-Hans": "谢家渡"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "光明",
+   "names": {
+    "zh-Hans": "光明"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "星月",
+   "names": {
+    "zh-Hans": "星月"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "寺圣",
+   "names": {
+    "zh-Hans": "寺圣"
+   },
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "add": true,
+   "name": "府城桥",
+   "names": {
+    "zh-Hans": "府城桥",
+    "en": "Fucheng Bridge"
+   },
+   "lon": 104.0731875,
+   "lat": 30.5912769,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485910"
+  },
+  {
+   "add": true,
+   "name": "金融城北",
+   "names": {
+    "zh-Hans": "金融城北",
+    "en": "Financial City North"
+   },
+   "lon": 104.0672093,
+   "lat": 30.5910068,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485918"
+  },
+  {
+   "add": true,
+   "name": "益州大道",
+   "names": {
+    "zh-Hans": "益州大道",
+    "en": "Yizhou Avenue"
+   },
+   "lon": 104.0579647,
+   "lat": 30.5910484,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485921"
+  },
+  {
+   "add": true,
+   "name": "新园大道",
+   "names": {
+    "zh-Hans": "新园大道",
+    "en": "Xinyuan Avenue"
+   },
+   "lon": 104.0372783,
+   "lat": 30.5904794,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485923"
+  },
+  {
+   "add": true,
+   "name": "石羊东",
+   "names": {
+    "zh-Hans": "石羊东",
+    "en": "Shiyangdong"
+   },
+   "lon": 104.0306541,
+   "lat": 30.586455,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485924"
+  },
+  {
+   "add": true,
+   "name": "大同",
+   "names": {
+    "zh-Hans": "大同",
+    "en": "Datong"
+   },
+   "lon": 104.0146206,
+   "lat": 30.5752522,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://www.openstreetmap.org/node/13380485925"
+  },
+  {
+   "add": true,
+   "name": "资阳临空",
+   "names": {
+    "zh-Hans": "资阳临空",
+    "en": "Ziyang Airport Economic Zone"
+   },
+   "lon": 104.58284,
+   "lat": 30.17549,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://zh.wikipedia.org/wiki/资阳临空站"
+  },
+  {
+   "add": true,
+   "name": "幸福大道",
+   "names": {
+    "zh-Hans": "幸福大道",
+    "en": "Xingfu Avenue"
+   },
+   "lon": 104.61932,
+   "lat": 30.12966,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://zh.wikipedia.org/wiki/幸福大道站"
+  },
+  {
+   "add": true,
+   "name": "苌弘广场",
+   "names": {
+    "zh-Hans": "苌弘广场",
+    "en": "Changhong Square"
+   },
+   "lon": 104.64822,
+   "lat": 30.11188,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://zh.wikipedia.org/wiki/苌弘广场站"
+  },
+  {
+   "add": true,
+   "name": "宝台",
+   "names": {
+    "zh-Hans": "宝台",
+    "en": "Baotai"
+   },
+   "lon": 104.67135,
+   "lat": 30.11669,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://zh.wikipedia.org/wiki/宝台站"
+  },
+  {
+   "add": true,
+   "name": "资阳北站",
+   "names": {
+    "zh-Hans": "资阳北站",
+    "en": "Ziyang Bei Station"
+   },
+   "lon": 104.67857,
+   "lat": 30.12947,
+   "source": "https://www.chengdurail.com/op/station-time",
+   "coordinate_source": "https://zh.wikipedia.org/wiki/资阳北站_(地铁)"
+  }
+ ],
+ "lines": [
+  {
+   "match": "1",
+   "name": "1号线",
+   "short": "1",
+   "color": "#222A8C",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "2",
+   "name": "2号线",
+   "short": "2",
+   "color": "#EB5A35",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "3",
+   "name": "3号线",
+   "short": "3",
+   "color": "#D5006A",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "4",
+   "name": "4号线",
+   "short": "4",
+   "color": "#00AA58",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "5",
+   "name": "5号线",
+   "short": "5",
+   "color": "#a23e92",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "6",
+   "name": "6号线",
+   "short": "6",
+   "color": "#BE7331",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "7",
+   "name": "7号线",
+   "short": "7",
+   "color": "#6DC6D6",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "8",
+   "name": "8号线",
+   "short": "8",
+   "color": "#A6C214",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "9",
+   "name": "9号线",
+   "short": "9",
+   "color": "#F1AD17",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "10",
+   "name": "10号线",
+   "short": "10",
+   "color": "#0050A3",
+   "paths": [
+    [
+     "武侯祠",
+     "高升桥",
+     "红牌楼",
+     "太平园",
+     "簇锦",
+     "华兴",
+     "金花",
+     "双流机场1航站楼",
+     "双流机场2航站楼",
+     "双流西站",
+     "应天寺",
+     "黄水",
+     "花源",
+     "新津站",
+     "花桥",
+     "五津",
+     "儒林路",
+     "刘家碾",
+     "新平"
+    ]
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "13",
+   "name": "13号线",
+   "short": "13",
+   "color": "#CAAC1C",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "17",
+   "name": "17号线",
+   "short": "17",
+   "color": "#87E0AA",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "18",
+   "name": "18号线",
+   "short": "18",
+   "color": "#006268",
+   "paths": [
+    [
+     "火车南站",
+     [
+      "孵化园",
+      [
+       104.06283,
+       30.57791
+      ]
+     ],
+     "锦城广场东",
+     "世纪城",
+     "海昌路",
+     "西博城",
+     "兴隆",
+     "天府站",
+     "三岔",
+     "福田",
+     "天府机场1号2号航站楼",
+     "天府机场北"
+    ]
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "19",
+   "name": "19号线",
+   "short": "19",
+   "color": "#93A0FE",
+   "paths": [
+    [
+     "天府机场北",
+     "天府机场1号2号航站楼",
+     "福田",
+     "三岔",
+     "天府站",
+     "蓝家店",
+     "天府商务区",
+     "红莲",
+     "正兴湾",
+     "怡心湖",
+     "牧华路",
+     "温家山",
+     "龙港",
+     "双流机场2航站楼东",
+     "龙桥路",
+     "九江北",
+     "明光",
+     "温泉大道",
+     "凤溪河",
+     "市五医院",
+     "黄石",
+     "金星"
+    ]
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "27",
+   "name": "27号线",
+   "short": "27",
+   "color": "#0097CE",
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "match": "30",
+   "name": "30号线",
+   "short": "30",
+   "color": "#F97695",
+   "source": "https://www.chengdurail.com/op/station-time",
+   "paths": [
+    [
+     "龙泉驿火车站南",
+     "玉石",
+     "惠王陵",
+     "航天立交",
+     "海桐街",
+     "娇子立交",
+     "锦逸",
+     "棬子树",
+     "金石路",
+     "府城桥",
+     "金融城北",
+     "益州大道",
+     "市一医院",
+     "新园大道",
+     "石羊东",
+     "大同",
+     "珠江路",
+     "谢家渡",
+     "光明",
+     "星月",
+     "寺圣",
+     "双流机场2航站楼东"
+    ]
+   ]
+  },
+  {
+   "match": "S3",
+   "name": "S3（资阳）线",
+   "short": "S3",
+   "color": "#9d9d9e",
+   "mode": "rail",
+   "paths": [
+    [
+     "福田",
+     "资阳临空",
+     "幸福大道",
+     "苌弘广场",
+     "宝台",
+     "资阳北站"
+    ]
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  }
+ ],
+ "links": [
+  [
+   "龙泉驿火车站",
+   "龙泉驿火车站南"
+  ],
+  [
+   "双流机场2航站楼",
+   "双流机场2航站楼东"
+  ],
+  [
+   "锦城广场",
+   "锦城广场东"
+  ]
+ ],
+ "link_sources": [
+  {
+   "stations": [
+    "龙泉驿火车站",
+    "龙泉驿火车站南"
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "stations": [
+    "双流机场2航站楼",
+    "双流机场2航站楼东"
+   ],
+   "source": "https://www.chengdurail.com/op/station-time"
+  },
+  {
+   "stations": [
+    "锦城广场",
+    "锦城广场东"
+   ],
+   "source": "https://zh.wikipedia.org/wiki/成都地铁车站列表"
+  }
+ ]
+}

@@ -8,7 +8,8 @@
    "lon": 104.07909,
    "lat": 30.50432,
    "names": {
-    "en": "Wugensong"
+    "en": "Wugensong",
+    "zh-Hans": "五根松"
    }
   },
   {
@@ -17,7 +18,8 @@
    "lon": 104.0734,
    "lat": 30.51304,
    "names": {
-    "en": "Guangdu"
+    "en": "Guangdu",
+    "zh-Hans": "广都"
    }
   },
   {
@@ -26,7 +28,8 @@
    "lon": 104.06724,
    "lat": 30.51944,
    "names": {
-    "en": "Sihe"
+    "en": "Sihe",
+    "zh-Hans": "四河"
    }
   },
   {
@@ -35,7 +38,8 @@
    "lon": 104.06697,
    "lat": 30.52828,
    "names": {
-    "en": "Huafu Avenue"
+    "en": "Huafu Avenue",
+    "zh-Hans": "华府大道"
    }
   },
   {
@@ -44,7 +48,8 @@
    "lon": 104.06662,
    "lat": 30.53963,
    "names": {
-    "en": "5th Tianfu Street"
+    "en": "5ᵗʰ Tianfu Street",
+    "zh-Hans": "天府五街"
    }
   },
   {
@@ -53,7 +58,8 @@
    "lon": 104.06629,
    "lat": 30.54921,
    "names": {
-    "en": "3rd Tianfu Street"
+    "en": "3ʳᵈ Tianfu Street",
+    "zh-Hans": "天府三街"
    }
   },
   {
@@ -62,7 +68,8 @@
    "lon": 104.06631,
    "lat": 30.55732,
    "names": {
-    "en": "Century City"
+    "en": "Century City",
+    "zh-Hans": "世纪城"
    }
   },
   {
@@ -71,7 +78,8 @@
    "lon": 104.06341,
    "lat": 30.57141,
    "names": {
-    "en": "Jincheng Plaza"
+    "en": "Jincheng Plaza",
+    "zh-Hans": "锦城广场"
    }
   },
   {
@@ -80,7 +88,8 @@
    "lon": 104.06283,
    "lat": 30.57791,
    "names": {
-    "en": "Incubation Park"
+    "en": "Incubation Park",
+    "zh-Hans": "孵化园"
    }
   },
   {
@@ -89,7 +98,8 @@
    "lon": 104.06148,
    "lat": 30.5849,
    "names": {
-    "en": "Financial City"
+    "en": "Financial City",
+    "zh-Hans": "金融城"
    }
   },
   {
@@ -98,7 +108,8 @@
    "lon": 104.06145,
    "lat": 30.59663,
    "names": {
-    "en": "Hi-Tech Zone"
+    "en": "Hi-Tech Zone",
+    "zh-Hans": "高新"
    }
   },
   {
@@ -107,7 +118,8 @@
    "lon": 104.06455,
    "lat": 30.60679,
    "names": {
-    "en": "South Railway Station"
+    "en": "South Railway Station",
+    "zh-Hans": "火车南站"
    }
   },
   {
@@ -116,7 +128,8 @@
    "lon": 104.06466,
    "lat": 30.61774,
    "names": {
-    "en": "Tongzilin"
+    "en": "Tongzilin",
+    "zh-Hans": "桐梓林"
    }
   },
   {
@@ -125,7 +138,8 @@
    "lon": 104.06371,
    "lat": 30.62725,
    "names": {
-    "en": "Nijiaqiao"
+    "en": "Nijiaqiao",
+    "zh-Hans": "倪家桥"
    }
   },
   {
@@ -134,7 +148,8 @@
    "lon": 104.06388,
    "lat": 30.63566,
    "names": {
-    "en": "Sichuan Gymnasium"
+    "en": "Sichuan Gymnasium",
+    "zh-Hans": "省体育馆"
    }
   },
   {
@@ -143,7 +158,8 @@
    "lon": 104.06314,
    "lat": 30.64584,
    "names": {
-    "en": "Huaxiba"
+    "en": "Huaxiba",
+    "zh-Hans": "华西坝"
    }
   },
   {
@@ -152,7 +168,8 @@
    "lon": 104.06362,
    "lat": 30.65196,
    "names": {
-    "en": "Jinjiang Hotel"
+    "en": "Jinjiang Hotel",
+    "zh-Hans": "锦江宾馆"
    }
   },
   {
@@ -161,7 +178,8 @@
    "lon": 104.06378,
    "lat": 30.65987,
    "names": {
-    "en": "Tianfu Square"
+    "en": "Tianfu Square",
+    "zh-Hans": "天府广场"
    }
   },
   {
@@ -170,7 +188,8 @@
    "lon": 104.06329,
    "lat": 30.66892,
    "names": {
-    "en": "Luomashi"
+    "en": "Luomashi",
+    "zh-Hans": "骡马市"
    }
   },
   {
@@ -179,7 +198,8 @@
    "lon": 104.06514,
    "lat": 30.6745,
    "names": {
-    "en": "Wenshu Monastery"
+    "en": "Wenshu Monastery",
+    "zh-Hans": "文殊院"
    }
   },
   {
@@ -188,7 +208,8 @@
    "lon": 104.07006,
    "lat": 30.68771,
    "names": {
-    "en": "Renmin North Road"
+    "en": "Renmin North Road",
+    "zh-Hans": "人民北路"
    }
   },
   {
@@ -197,7 +218,8 @@
    "lon": 104.07153,
    "lat": 30.69794,
    "names": {
-    "en": "North Railway Station"
+    "en": "North Railway Station",
+    "zh-Hans": "火车北站"
    }
   },
   {
@@ -206,7 +228,8 @@
    "lon": 104.08094,
    "lat": 30.707,
    "names": {
-    "en": "Shengxian Lake"
+    "en": "Shengxian Lake",
+    "zh-Hans": "升仙湖"
    }
   },
   {
@@ -215,7 +238,8 @@
    "lon": 104.08424,
    "lat": 30.72019,
    "names": {
-    "en": "Weijianian"
+    "en": "Weijianian",
+    "zh-Hans": "韦家碾"
    }
   },
   {
@@ -224,7 +248,8 @@
    "lon": 103.96832,
    "lat": 30.76046,
    "names": {
-    "en": "Xipu Railway Station"
+    "en": "Xipu Railway Station",
+    "zh-Hans": "犀浦"
    }
   },
   {
@@ -233,7 +258,8 @@
    "lon": 103.97399,
    "lat": 30.74844,
    "names": {
-    "en": "Tianhe Road"
+    "en": "Tianhe Road",
+    "zh-Hans": "天河路"
    }
   },
   {
@@ -242,7 +268,8 @@
    "lon": 103.97717,
    "lat": 30.73559,
    "names": {
-    "en": "Baicao Road"
+    "en": "Baicao Road",
+    "zh-Hans": "百草路"
    }
   },
   {
@@ -251,7 +278,8 @@
    "lon": 103.99379,
    "lat": 30.72414,
    "names": {
-    "en": "Jinzhou Road"
+    "en": "Jinzhou Road",
+    "zh-Hans": "金周路"
    }
   },
   {
@@ -260,7 +288,8 @@
    "lon": 104.00426,
    "lat": 30.72328,
    "names": {
-    "en": "Jinke North Road"
+    "en": "Jinke North Road",
+    "zh-Hans": "金科北路"
    }
   },
   {
@@ -269,7 +298,8 @@
    "lon": 104.01107,
    "lat": 30.71597,
    "names": {
-    "en": "Yingbin Avenue"
+    "en": "Yingbin Avenue",
+    "zh-Hans": "迎宾大道"
    }
   },
   {
@@ -278,7 +308,8 @@
    "lon": 104.00977,
    "lat": 30.70771,
    "names": {
-    "en": "Chadianzi Bus Terminal Station"
+    "en": "Chadianzi Bus Terminal Station",
+    "zh-Hans": "茶店子客运站"
    }
   },
   {
@@ -287,7 +318,8 @@
    "lon": 104.00984,
    "lat": 30.69636,
    "names": {
-    "en": "Yangxi Flyover"
+    "en": "Yangxi Flyover",
+    "zh-Hans": "羊犀立交"
    }
   },
   {
@@ -296,7 +328,8 @@
    "lon": 104.01819,
    "lat": 30.69144,
    "names": {
-    "en": "Yipintianxia"
+    "en": "Yipintianxia",
+    "zh-Hans": "一品天下"
    }
   },
   {
@@ -305,7 +338,8 @@
    "lon": 104.02714,
    "lat": 30.68511,
    "names": {
-    "en": "Shuhan Road East"
+    "en": "Shuhan Road East",
+    "zh-Hans": "蜀汉路东"
    }
   },
   {
@@ -314,7 +348,8 @@
    "lon": 104.03096,
    "lat": 30.67664,
    "names": {
-    "en": "Baiguolin"
+    "en": "Baiguolin",
+    "zh-Hans": "白果林"
    }
   },
   {
@@ -323,7 +358,8 @@
    "lon": 104.03823,
    "lat": 30.66855,
    "names": {
-    "en": "Chengdu University of TCM & Sichuan Provincial People's Hospital"
+    "en": "Chengdu University of TCM & Sichuan Provincial People's Hospital",
+    "zh-Hans": "中医大·省医院"
    }
   },
   {
@@ -332,7 +368,8 @@
    "lon": 104.04587,
    "lat": 30.66477,
    "names": {
-    "en": "Tonghuimen"
+    "en": "Tonghuimen",
+    "zh-Hans": "通惠门"
    }
   },
   {
@@ -341,7 +378,8 @@
    "lon": 104.05364,
    "lat": 30.66148,
    "names": {
-    "en": "People's Park"
+    "en": "People's Park",
+    "zh-Hans": "人民公园"
    }
   },
   {
@@ -350,7 +388,8 @@
    "lon": 104.07698,
    "lat": 30.656,
    "names": {
-    "en": "Chunxi Road"
+    "en": "Chunxi Road",
+    "zh-Hans": "春熙路"
    }
   },
   {
@@ -359,7 +398,8 @@
    "lon": 104.08494,
    "lat": 30.65055,
    "names": {
-    "en": "Dongmen Bridge"
+    "en": "Dongmen Bridge",
+    "zh-Hans": "东门大桥"
    }
   },
   {
@@ -368,7 +408,8 @@
    "lon": 104.09099,
    "lat": 30.64718,
    "names": {
-    "en": "Niuwangmiao"
+    "en": "Niuwangmiao",
+    "zh-Hans": "牛王庙"
    }
   },
   {
@@ -377,7 +418,8 @@
    "lon": 104.1052,
    "lat": 30.64009,
    "names": {
-    "en": "Niushikou"
+    "en": "Niushikou",
+    "zh-Hans": "牛市口"
    }
   },
   {
@@ -386,7 +428,8 @@
    "lon": 104.1098,
    "lat": 30.63577,
    "names": {
-    "en": "Dongdalu Road"
+    "en": "Dongdalu Road",
+    "zh-Hans": "东大路"
    }
   },
   {
@@ -395,7 +438,8 @@
    "lon": 104.12025,
    "lat": 30.63187,
    "names": {
-    "en": "Tazishan Park"
+    "en": "Tazishan Park",
+    "zh-Hans": "塔子山公园"
    }
   },
   {
@@ -404,7 +448,8 @@
    "lon": 104.1374,
    "lat": 30.63176,
    "names": {
-    "en": "Chengdu East Railway Station"
+    "en": "Chengdu East Railway Station",
+    "zh-Hans": "成都东客站"
    }
   },
   {
@@ -413,7 +458,8 @@
    "lon": 104.14465,
    "lat": 30.62736,
    "names": {
-    "en": "Chengyu Flyover"
+    "en": "Chengyu Flyover",
+    "zh-Hans": "成渝立交"
    }
   },
   {
@@ -422,7 +468,8 @@
    "lon": 104.15001,
    "lat": 30.61511,
    "names": {
-    "en": "Huiwangling"
+    "en": "Huiwangling",
+    "zh-Hans": "惠王陵"
    }
   },
   {
@@ -431,7 +478,8 @@
    "lon": 104.15501,
    "lat": 30.60737,
    "names": {
-    "en": "Honghe"
+    "en": "Honghe",
+    "zh-Hans": "洪河"
    }
   },
   {
@@ -440,14 +488,19 @@
    "lon": 104.16824,
    "lat": 30.59964,
    "names": {
-    "en": "Chengdu Academy of Governance"
+    "en": "Chengdu Academy of Governance",
+    "zh-Hans": "成都行政学院"
    }
   },
   {
    "id": "s50",
    "name": "龙泉驿火车站",
    "lon": 104.19415,
-   "lat": 30.59763
+   "lat": 30.59763,
+   "names": {
+    "zh-Hans": "龙泉驿火车站",
+    "en": "Longquanyi Railway Station"
+   }
   },
   {
    "id": "s51",
@@ -455,7 +508,8 @@
    "lon": 104.19894,
    "lat": 30.595,
    "names": {
-    "en": "Damianpu"
+    "en": "Damianpu",
+    "zh-Hans": "大面铺"
    }
   },
   {
@@ -464,7 +518,8 @@
    "lon": 104.21048,
    "lat": 30.59014,
    "names": {
-    "en": "Lianshanpo"
+    "en": "Lianshanpo",
+    "zh-Hans": "连山坡"
    }
   },
   {
@@ -473,7 +528,8 @@
    "lon": 104.22285,
    "lat": 30.58536,
    "names": {
-    "en": "Jiepai"
+    "en": "Jiepai",
+    "zh-Hans": "界牌"
    }
   },
   {
@@ -482,7 +538,8 @@
    "lon": 104.23974,
    "lat": 30.57818,
    "names": {
-    "en": "Shufang"
+    "en": "Shufang",
+    "zh-Hans": "书房"
    }
   },
   {
@@ -491,7 +548,8 @@
    "lon": 104.25654,
    "lat": 30.57554,
    "names": {
-    "en": "Longping Road"
+    "en": "Longping Road",
+    "zh-Hans": "龙平路"
    }
   },
   {
@@ -500,7 +558,8 @@
    "lon": 104.26594,
    "lat": 30.5629,
    "names": {
-    "en": "Longquanyi"
+    "en": "Longquanyi",
+    "zh-Hans": "龙泉驿"
    }
   },
   {
@@ -509,7 +568,8 @@
    "lon": 103.81681,
    "lat": 30.67795,
    "names": {
-    "en": "Wansheng"
+    "en": "Wansheng",
+    "zh-Hans": "万盛"
    }
   },
   {
@@ -518,7 +578,8 @@
    "lon": 103.82906,
    "lat": 30.68353,
    "names": {
-    "en": "Yangliuhe"
+    "en": "Yangliuhe",
+    "zh-Hans": "杨柳河"
    }
   },
   {
@@ -527,7 +588,8 @@
    "lon": 103.84102,
    "lat": 30.68999,
    "names": {
-    "en": "Fengxihe"
+    "en": "Fengxihe",
+    "zh-Hans": "凤溪河"
    }
   },
   {
@@ -536,7 +598,8 @@
    "lon": 103.84969,
    "lat": 30.69223,
    "names": {
-    "en": "Nanxun Avenue"
+    "en": "Nanxun Avenue",
+    "zh-Hans": "南熏大道"
    }
   },
   {
@@ -545,7 +608,8 @@
    "lon": 103.85863,
    "lat": 30.68703,
    "names": {
-    "en": "Guanghua Park"
+    "en": "Guanghua Park",
+    "zh-Hans": "光华公园"
    }
   },
   {
@@ -554,7 +618,8 @@
    "lon": 103.87138,
    "lat": 30.68114,
    "names": {
-    "en": "Yongquan"
+    "en": "Yongquan",
+    "zh-Hans": "涌泉"
    }
   },
   {
@@ -563,7 +628,8 @@
    "lon": 103.88709,
    "lat": 30.67986,
    "names": {
-    "en": "Fenghuang Avenue"
+    "en": "Fenghuang Street",
+    "zh-Hans": "凤凰大街"
    }
   },
   {
@@ -572,7 +638,8 @@
    "lon": 103.91174,
    "lat": 30.68017,
    "names": {
-    "en": "Machangba"
+    "en": "Machangba",
+    "zh-Hans": "马厂坝"
    }
   },
   {
@@ -581,7 +648,8 @@
    "lon": 103.92044,
    "lat": 30.67676,
    "names": {
-    "en": "Intangible Cultural Heritage Park"
+    "en": "Intangible Cultural Heritage Park",
+    "zh-Hans": "非遗博览园"
    }
   },
   {
@@ -590,7 +658,8 @@
    "lon": 103.94295,
    "lat": 30.67216,
    "names": {
-    "en": "Caiqiao"
+    "en": "Caiqiao",
+    "zh-Hans": "蔡桥"
    }
   },
   {
@@ -599,7 +668,8 @@
    "lon": 103.96184,
    "lat": 30.67601,
    "names": {
-    "en": "Zhongba"
+    "en": "Zhongba",
+    "zh-Hans": "中坝"
    }
   },
   {
@@ -608,7 +678,8 @@
    "lon": 103.97415,
    "lat": 30.68699,
    "names": {
-    "en": "Chengdu West Railway Station"
+    "en": "Chengdu West Railway Station",
+    "zh-Hans": "成都西站"
    }
   },
   {
@@ -617,7 +688,8 @@
    "lon": 103.99635,
    "lat": 30.67913,
    "names": {
-    "en": "Qingjiang West Road"
+    "en": "Qingjiang West Road",
+    "zh-Hans": "清江西路"
    }
   },
   {
@@ -626,7 +698,8 @@
    "lon": 104.00727,
    "lat": 30.67426,
    "names": {
-    "en": "Cultural Palace"
+    "en": "Culture Palace",
+    "zh-Hans": "文化宫"
    }
   },
   {
@@ -635,7 +708,8 @@
    "lon": 104.01802,
    "lat": 30.67288,
    "names": {
-    "en": "Southwestern University of Finance and Economics"
+    "en": "Southwestern University of Finance and Economics",
+    "zh-Hans": "西南财大"
    }
   },
   {
@@ -644,7 +718,8 @@
    "lon": 104.02597,
    "lat": 30.67155,
    "names": {
-    "en": "Caotang North Road"
+    "en": "Caotang North Road",
+    "zh-Hans": "草堂北路"
    }
   },
   {
@@ -653,7 +728,8 @@
    "lon": 104.0479,
    "lat": 30.66777,
    "names": {
-    "en": "Kuanzhaixiangzi Alleys"
+    "en": "Kuanzhaixiangzi Alleys",
+    "zh-Hans": "宽窄巷子"
    }
   },
   {
@@ -662,7 +738,8 @@
    "lon": 104.07397,
    "lat": 30.66725,
    "names": {
-    "en": "Taisheng South Road"
+    "en": "Taisheng South Road",
+    "zh-Hans": "太升南路"
    }
   },
   {
@@ -671,7 +748,8 @@
    "lon": 104.08178,
    "lat": 30.66297,
    "names": {
-    "en": "Chengdu Second People's Hospital"
+    "en": "Chengdu Second People's Hospital",
+    "zh-Hans": "市二医院"
    }
   },
   {
@@ -680,7 +758,8 @@
    "lon": 104.09654,
    "lat": 30.65615,
    "names": {
-    "en": "Yushuang Road"
+    "en": "Yushuang Road",
+    "zh-Hans": "玉双路"
    }
   },
   {
@@ -689,7 +768,8 @@
    "lon": 104.11111,
    "lat": 30.64877,
    "names": {
-    "en": "Shuangqiao Road"
+    "en": "Shuangqiao Road",
+    "zh-Hans": "双桥路"
    }
   },
   {
@@ -698,7 +778,8 @@
    "lon": 104.11654,
    "lat": 30.64665,
    "names": {
-    "en": "Wannianchang"
+    "en": "Wannianchang",
+    "zh-Hans": "万年场"
    }
   },
   {
@@ -707,7 +788,8 @@
    "lon": 104.13686,
    "lat": 30.6521,
    "names": {
-    "en": "Huaishudian"
+    "en": "Huaishudian",
+    "zh-Hans": "槐树店"
    }
   },
   {
@@ -716,7 +798,8 @@
    "lon": 104.162,
    "lat": 30.64926,
    "names": {
-    "en": "Lailong"
+    "en": "Lailong",
+    "zh-Hans": "来龙"
    }
   },
   {
@@ -725,7 +808,8 @@
    "lon": 104.17026,
    "lat": 30.64832,
    "names": {
-    "en": "Shiling"
+    "en": "Shiling",
+    "zh-Hans": "十陵"
    }
   },
   {
@@ -734,7 +818,8 @@
    "lon": 104.17851,
    "lat": 30.64905,
    "names": {
-    "en": "Chengdu University"
+    "en": "Chengdu University",
+    "zh-Hans": "成都大学"
    }
   },
   {
@@ -743,7 +828,8 @@
    "lon": 104.19412,
    "lat": 30.65073,
    "names": {
-    "en": "Mingshuwangling"
+    "en": "Mingshuwangling",
+    "zh-Hans": "明蜀王陵"
    }
   },
   {
@@ -752,7 +838,8 @@
    "lon": 104.21789,
    "lat": 30.64977,
    "names": {
-    "en": "Xihe"
+    "en": "Xihe",
+    "zh-Hans": "西河"
    }
   },
   {
@@ -761,7 +848,8 @@
    "lon": 104.19213,
    "lat": 30.81927,
    "names": {
-    "en": "Chengdu Medical College"
+    "en": "Chengdu Medical College",
+    "zh-Hans": "成都医学院"
    }
   },
   {
@@ -770,7 +858,8 @@
    "lon": 104.18392,
    "lat": 30.82107,
    "names": {
-    "en": "Southwest Petroleum University"
+    "en": "Southwest Petroleum University",
+    "zh-Hans": "石油大学"
    }
   },
   {
@@ -779,7 +868,8 @@
    "lon": 104.1724,
    "lat": 30.82308,
    "names": {
-    "en": "Clock Tower"
+    "en": "Clock Tower",
+    "zh-Hans": "钟楼"
    }
   },
   {
@@ -788,7 +878,8 @@
    "lon": 104.16232,
    "lat": 30.81523,
    "names": {
-    "en": "Machao West Road"
+    "en": "Machao West Road",
+    "zh-Hans": "马超西路"
    }
   },
   {
@@ -797,7 +888,8 @@
    "lon": 104.15613,
    "lat": 30.8062,
    "names": {
-    "en": "Tuanjiexinqu"
+    "en": "Tuanjiexinqu",
+    "zh-Hans": "团结新区"
    }
   },
   {
@@ -806,7 +898,8 @@
    "lon": 104.15114,
    "lat": 30.79959,
    "names": {
-    "en": "Jinshuihe"
+    "en": "Jinshuihe",
+    "zh-Hans": "锦水河"
    }
   },
   {
@@ -815,7 +908,8 @@
    "lon": 104.13661,
    "lat": 30.78705,
    "names": {
-    "en": "Sanhechang"
+    "en": "Sanhechang",
+    "zh-Hans": "三河场"
    }
   },
   {
@@ -824,7 +918,8 @@
    "lon": 104.123,
    "lat": 30.7728,
    "names": {
-    "en": "Jinhuasi East Road"
+    "en": "Jinhuasi East Road",
+    "zh-Hans": "金华寺东路"
    }
   },
   {
@@ -833,7 +928,8 @@
    "lon": 104.11889,
    "lat": 30.76574,
    "names": {
-    "en": "Botanical Garden"
+    "en": "Botanical Garden",
+    "zh-Hans": "植物园"
    }
   },
   {
@@ -842,7 +938,8 @@
    "lon": 104.11166,
    "lat": 30.74701,
    "names": {
-    "en": "Chengdu Junqu General Hospital"
+    "en": "Chengdu Junqu General Hospital",
+    "zh-Hans": "军区总医院"
    }
   },
   {
@@ -851,7 +948,8 @@
    "lon": 104.10562,
    "lat": 30.72804,
    "names": {
-    "en": "Panda Avenue"
+    "en": "Panda Avenue",
+    "zh-Hans": "熊猫大道"
    }
   },
   {
@@ -860,7 +958,8 @@
    "lon": 104.10077,
    "lat": 30.716,
    "names": {
-    "en": "Chengdu Zoo"
+    "en": "Chengdu Zoo",
+    "zh-Hans": "动物园"
    }
   },
   {
@@ -869,7 +968,8 @@
    "lon": 104.09451,
    "lat": 30.70551,
    "names": {
-    "en": "Zhaojuesi South Road"
+    "en": "Zhaojuesi South Road",
+    "zh-Hans": "昭觉寺南路"
    }
   },
   {
@@ -878,7 +978,8 @@
    "lon": 104.09136,
    "lat": 30.69795,
    "names": {
-    "en": "Sima Bridge"
+    "en": "Sima Bridge",
+    "zh-Hans": "驷马桥"
    }
   },
   {
@@ -887,7 +988,8 @@
    "lon": 104.09227,
    "lat": 30.69177,
    "names": {
-    "en": "Lijiatuo"
+    "en": "Lijiatuo",
+    "zh-Hans": "李家沱"
    }
   },
   {
@@ -896,7 +998,8 @@
    "lon": 104.09009,
    "lat": 30.68073,
    "names": {
-    "en": "Qianfeng Road"
+    "en": "Qianfeng Road",
+    "zh-Hans": "前锋路"
    }
   },
   {
@@ -905,7 +1008,8 @@
    "lon": 104.08808,
    "lat": 30.67495,
    "names": {
-    "en": "Hongxingqiao"
+    "en": "Hongxing Bridge",
+    "zh-Hans": "红星桥"
    }
   },
   {
@@ -914,7 +1018,8 @@
    "lon": 104.07311,
    "lat": 30.6465,
    "names": {
-    "en": "Xinnanmen"
+    "en": "Xinnanmen",
+    "zh-Hans": "新南门"
    }
   },
   {
@@ -923,7 +1028,8 @@
    "lon": 104.07344,
    "lat": 30.63997,
    "names": {
-    "en": "Moziqiao"
+    "en": "Moziqiao",
+    "zh-Hans": "磨子桥"
    }
   },
   {
@@ -932,7 +1038,8 @@
    "lon": 104.04959,
    "lat": 30.63692,
    "names": {
-    "en": "Yiguanmiao"
+    "en": "Yiguanmiao",
+    "zh-Hans": "衣冠庙"
    }
   },
   {
@@ -941,7 +1048,8 @@
    "lon": 104.03967,
    "lat": 30.64285,
    "names": {
-    "en": "Gaoshengqiao"
+    "en": "Gaoshengqiao",
+    "zh-Hans": "高升桥"
    }
   },
   {
@@ -950,7 +1058,8 @@
    "lon": 104.02782,
    "lat": 30.63743,
    "names": {
-    "en": "Hongpailou"
+    "en": "Hongpailou",
+    "zh-Hans": "红牌楼"
    }
   },
   {
@@ -959,7 +1068,8 @@
    "lon": 104.01923,
    "lat": 30.62802,
    "names": {
-    "en": "Tapingyuan"
+    "en": "Taipingyuan",
+    "zh-Hans": "太平园"
    }
   },
   {
@@ -968,7 +1078,8 @@
    "lon": 104.00421,
    "lat": 30.62581,
    "names": {
-    "en": "Chuanzang Flyover"
+    "en": "Chuanzang Flyover",
+    "zh-Hans": "川藏立交"
    }
   },
   {
@@ -977,7 +1088,8 @@
    "lon": 103.99134,
    "lat": 30.62943,
    "names": {
-    "en": "Wuhou Flyover"
+    "en": "Wuhou Flyover",
+    "zh-Hans": "武侯立交"
    }
   },
   {
@@ -986,7 +1098,8 @@
    "lon": 103.98266,
    "lat": 30.62485,
    "names": {
-    "en": "Wuqing South Road"
+    "en": "Wuqing South Road",
+    "zh-Hans": "武青南路"
    }
   },
   {
@@ -995,14 +1108,19 @@
    "lon": 103.9676,
    "lat": 30.61864,
    "names": {
-    "en": "Shuangfengqiao"
+    "en": "Shuangfengqiao",
+    "zh-Hans": "双凤桥"
    }
   },
   {
    "id": "s112",
    "name": "龙桥路",
    "lon": 103.94256,
-   "lat": 30.60804
+   "lat": 30.60804,
+   "names": {
+    "zh-Hans": "龙桥路",
+    "en": "Longqiao Road"
+   }
   },
   {
    "id": "s113",
@@ -1010,7 +1128,8 @@
    "lon": 103.9349,
    "lat": 30.59386,
    "names": {
-    "en": "Hangdu Street"
+    "en": "Hangdu Street",
+    "zh-Hans": "航都大街"
    }
   },
   {
@@ -1019,7 +1138,8 @@
    "lon": 103.93189,
    "lat": 30.58237,
    "names": {
-    "en": "Yingchunqiao"
+    "en": "Yingchunqiao",
+    "zh-Hans": "迎春桥"
    }
   },
   {
@@ -1028,7 +1148,8 @@
    "lon": 103.92334,
    "lat": 30.57402,
    "names": {
-    "en": "Dongsheng"
+    "en": "Dongsheng",
+    "zh-Hans": "东升"
    }
   },
   {
@@ -1037,7 +1158,8 @@
    "lon": 103.91859,
    "lat": 30.5677,
    "names": {
-    "en": "Shuangliu Square"
+    "en": "Shuangliu Square",
+    "zh-Hans": "双流广场"
    }
   },
   {
@@ -1046,7 +1168,8 @@
    "lon": 103.91265,
    "lat": 30.55652,
    "names": {
-    "en": "Sanliba"
+    "en": "Sanliba",
+    "zh-Hans": "三里坝"
    }
   },
   {
@@ -1055,7 +1178,8 @@
    "lon": 103.91493,
    "lat": 30.54584,
    "names": {
-    "en": "Shuangliu West Railway Station"
+    "en": "Shuangliu West Railway Station",
+    "zh-Hans": "双流西站"
    }
   },
   {
@@ -1064,7 +1188,8 @@
    "lon": 104.13386,
    "lat": 30.66778,
    "names": {
-    "en": "Cuijiadian"
+    "en": "Cuijiadian",
+    "zh-Hans": "崔家店"
    }
   },
   {
@@ -1073,7 +1198,8 @@
    "lon": 104.13404,
    "lat": 30.65998,
    "names": {
-    "en": "Shaungdian Road"
+    "en": "Shuangdian Road",
+    "zh-Hans": "双店路"
    }
   },
   {
@@ -1082,7 +1208,8 @@
    "lon": 104.13672,
    "lat": 30.64045,
    "names": {
-    "en": "Yinghui Road"
+    "en": "Yinghui Road",
+    "zh-Hans": "迎晖路"
    }
   },
   {
@@ -1091,7 +1218,8 @@
    "lon": 104.13014,
    "lat": 30.62394,
    "names": {
-    "en": "Daguan"
+    "en": "Daguan",
+    "zh-Hans": "大观"
    }
   },
   {
@@ -1100,7 +1228,8 @@
    "lon": 104.12197,
    "lat": 30.61872,
    "names": {
-    "en": "Shizishan"
+    "en": "Shizishan",
+    "zh-Hans": "狮子山"
    }
   },
   {
@@ -1109,7 +1238,8 @@
    "lon": 104.11412,
    "lat": 30.61097,
    "names": {
-    "en": "Sichuan Normal University"
+    "en": "Sichuan Normal University",
+    "zh-Hans": "四川师大"
    }
   },
   {
@@ -1118,7 +1248,8 @@
    "lon": 104.09715,
    "lat": 30.60969,
    "names": {
-    "en": "Liulichang"
+    "en": "Liulichang",
+    "zh-Hans": "琉璃场"
    }
   },
   {
@@ -1127,7 +1258,8 @@
    "lon": 104.07506,
    "lat": 30.60661,
    "names": {
-    "en": "Sanwayao"
+    "en": "Sanwayao",
+    "zh-Hans": "三瓦窑"
    }
   },
   {
@@ -1136,7 +1268,8 @@
    "lon": 104.0455,
    "lat": 30.61249,
    "names": {
-    "en": "Shenxianshu"
+    "en": "Shenxianshu",
+    "zh-Hans": "神仙树"
    }
   },
   {
@@ -1145,7 +1278,8 @@
    "lon": 104.03158,
    "lat": 30.61934,
    "names": {
-    "en": "Gaopeng Avenue"
+    "en": "Gaopeng Avenue",
+    "zh-Hans": "高朋大道"
    }
   },
   {
@@ -1154,7 +1288,8 @@
    "lon": 104.01036,
    "lat": 30.6399,
    "names": {
-    "en": "Wuhou Avenue"
+    "en": "Wuhou Avenue",
+    "zh-Hans": "武侯大道"
    }
   },
   {
@@ -1163,7 +1298,8 @@
    "lon": 104.00654,
    "lat": 30.65396,
    "names": {
-    "en": "Longzhuayan"
+    "en": "Longzhuayan",
+    "zh-Hans": "龙爪堰"
    }
   },
   {
@@ -1172,7 +1308,8 @@
    "lon": 104.00602,
    "lat": 30.66345,
    "names": {
-    "en": "Dongpo Road"
+    "en": "Dongpo Road",
+    "zh-Hans": "东坡路"
    }
   },
   {
@@ -1181,7 +1318,8 @@
    "lon": 104.01018,
    "lat": 30.68004,
    "names": {
-    "en": "Jinsha Site Museum"
+    "en": "Jinsha Site Museum",
+    "zh-Hans": "金沙博物馆"
    }
   },
   {
@@ -1190,7 +1328,8 @@
    "lon": 104.02889,
    "lat": 30.69894,
    "names": {
-    "en": "Chadianzi"
+    "en": "Chadianzi",
+    "zh-Hans": "茶店子"
    }
   },
   {
@@ -1199,7 +1338,8 @@
    "lon": 104.03839,
    "lat": 30.69906,
    "names": {
-    "en": "Huazhaobi"
+    "en": "Huazhaobi",
+    "zh-Hans": "花照壁"
    }
   },
   {
@@ -1208,7 +1348,8 @@
    "lon": 104.04646,
    "lat": 30.69741,
    "names": {
-    "en": "Southwest Jiaotong University"
+    "en": "Southwest Jiaotong University",
+    "zh-Hans": "西南交大"
    }
   },
   {
@@ -1217,7 +1358,8 @@
    "lon": 104.05483,
    "lat": 30.69713,
    "names": {
-    "en": "Jiulidi"
+    "en": "Jiulidi",
+    "zh-Hans": "九里堤"
    }
   },
   {
@@ -1226,7 +1368,8 @@
    "lon": 104.06361,
    "lat": 30.6966,
    "names": {
-    "en": "2nd Beizhan West Road"
+    "en": "2ⁿᵈ Beizhan West Road",
+    "zh-Hans": "北站西二路"
    }
   },
   {
@@ -1235,7 +1378,8 @@
    "lon": 104.10426,
    "lat": 30.6966,
    "names": {
-    "en": "Fuqing Road"
+    "en": "Fuqing Road",
+    "zh-Hans": "府青路"
    }
   },
   {
@@ -1244,7 +1388,8 @@
    "lon": 104.11549,
    "lat": 30.68926,
    "names": {
-    "en": "Balizhuang"
+    "en": "Balizhuang",
+    "zh-Hans": "八里庄"
    }
   },
   {
@@ -1253,7 +1398,8 @@
    "lon": 104.12412,
    "lat": 30.68359,
    "names": {
-    "en": "Erxianqiao"
+    "en": "Erxianqiao",
+    "zh-Hans": "二仙桥"
    }
   },
   {
@@ -1262,7 +1408,8 @@
    "lon": 104.13411,
    "lat": 30.67628,
    "names": {
-    "en": "Chengdu University of Technology"
+    "en": "Chengdu University of Technology",
+    "zh-Hans": "理工大学"
    }
   },
   {
@@ -1271,7 +1418,8 @@
    "lon": 104.04893,
    "lat": 30.64758,
    "names": {
-    "en": "Wohou Shrine"
+    "en": "Wuhou Shrine",
+    "zh-Hans": "武侯祠"
    }
   },
   {
@@ -1280,7 +1428,8 @@
    "lon": 104.0059,
    "lat": 30.61385,
    "names": {
-    "en": "Cujin"
+    "en": "Cujin",
+    "zh-Hans": "簇锦"
    }
   },
   {
@@ -1289,7 +1438,8 @@
    "lon": 103.99926,
    "lat": 30.60121,
    "names": {
-    "en": "Huaxing"
+    "en": "Huaxing",
+    "zh-Hans": "华兴"
    }
   },
   {
@@ -1298,7 +1448,8 @@
    "lon": 103.9679,
    "lat": 30.59422,
    "names": {
-    "en": "Jinhua"
+    "en": "Jinhua",
+    "zh-Hans": "金花"
    }
   },
   {
@@ -1307,7 +1458,8 @@
    "lon": 103.95733,
    "lat": 30.58132,
    "names": {
-    "en": "Terminal 1 of Shuangliu International Airport"
+    "en": "Terminal 1 of Shuangliu International Airport",
+    "zh-Hans": "双流机场1航站楼"
    }
   },
   {
@@ -1316,7 +1468,8 @@
    "lon": 103.95409,
    "lat": 30.57227,
    "names": {
-    "en": "Terminal 2 of Shuangliu International Airport"
+    "en": "Terminal 2 of Shuangliu International Airport",
+    "zh-Hans": "双流机场2航站楼"
    }
   },
   {
@@ -1325,7 +1478,8 @@
    "lon": 103.90268,
    "lat": 30.53852,
    "names": {
-    "en": "Yingtian Temple"
+    "en": "Yingtian Temple",
+    "zh-Hans": "应天寺"
    }
   },
   {
@@ -1334,7 +1488,8 @@
    "lon": 103.88924,
    "lat": 30.5219,
    "names": {
-    "en": "Huangshui"
+    "en": "Huangshui",
+    "zh-Hans": "黄水"
    }
   },
   {
@@ -1343,7 +1498,8 @@
    "lon": 103.87879,
    "lat": 30.48814,
    "names": {
-    "en": "Huayuan"
+    "en": "Huayuan",
+    "zh-Hans": "花源"
    }
   },
   {
@@ -1352,7 +1508,8 @@
    "lon": 103.87121,
    "lat": 30.46583,
    "names": {
-    "en": "Xinjin Railway Station"
+    "en": "Xinjin Railway Station",
+    "zh-Hans": "新津站"
    }
   },
   {
@@ -1361,7 +1518,8 @@
    "lon": 103.85521,
    "lat": 30.44443,
    "names": {
-    "en": "Huaqiao"
+    "en": "Huaqiao",
+    "zh-Hans": "花桥"
    }
   },
   {
@@ -1370,7 +1528,8 @@
    "lon": 103.81084,
    "lat": 30.42609,
    "names": {
-    "en": "Wujin"
+    "en": "Wujin",
+    "zh-Hans": "五津"
    }
   },
   {
@@ -1379,7 +1538,8 @@
    "lon": 103.80118,
    "lat": 30.41915,
    "names": {
-    "en": "Rulin Road"
+    "en": "Rulin Road",
+    "zh-Hans": "儒林路"
    }
   },
   {
@@ -1388,7 +1548,8 @@
    "lon": 103.78919,
    "lat": 30.418,
    "names": {
-    "en": "Liujianian"
+    "en": "Liujianian",
+    "zh-Hans": "刘家碾"
    }
   },
   {
@@ -1397,7 +1558,8 @@
    "lon": 103.77939,
    "lat": 30.41117,
    "names": {
-    "en": "Xinping"
+    "en": "Xinping",
+    "zh-Hans": "新平"
    }
   },
   {
@@ -1406,7 +1568,8 @@
    "lon": 104.06765,
    "lat": 30.50578,
    "names": {
-    "en": "Huayang"
+    "en": "Huayang",
+    "zh-Hans": "华阳"
    }
   },
   {
@@ -1415,7 +1578,8 @@
    "lon": 104.06841,
    "lat": 30.49507,
    "names": {
-    "en": "Haichang Road"
+    "en": "Haichang Road",
+    "zh-Hans": "海昌路"
    }
   },
   {
@@ -1424,7 +1588,8 @@
    "lon": 104.06733,
    "lat": 30.4808,
    "names": {
-    "en": "Guangfu"
+    "en": "Guangfu",
+    "zh-Hans": "广福"
    }
   },
   {
@@ -1433,7 +1598,8 @@
    "lon": 104.07041,
    "lat": 30.46674,
    "names": {
-    "en": "Hongshi Park"
+    "en": "Hongshi Park",
+    "zh-Hans": "红石公园"
    }
   },
   {
@@ -1442,7 +1608,8 @@
    "lon": 104.07071,
    "lat": 30.45684,
    "names": {
-    "en": "Luhu Lake"
+    "en": "Luhu Lake",
+    "zh-Hans": "麓湖"
    }
   },
   {
@@ -1451,7 +1618,8 @@
    "lon": 104.07102,
    "lat": 30.44482,
    "names": {
-    "en": "Wuhan Road"
+    "en": "Wuhan Road",
+    "zh-Hans": "武汉路"
    }
   },
   {
@@ -1460,7 +1628,8 @@
    "lon": 104.07517,
    "lat": 30.43558,
    "names": {
-    "en": "Tianfu Park"
+    "en": "Tianfu Park",
+    "zh-Hans": "天府公园"
    }
   },
   {
@@ -1469,7 +1638,8 @@
    "lon": 104.07319,
    "lat": 30.42682,
    "names": {
-    "en": "Western China Int'l Expo City"
+    "en": "Western China Int'l Expo City",
+    "zh-Hans": "西博城"
    }
   },
   {
@@ -1478,7 +1648,8 @@
    "lon": 104.0745,
    "lat": 30.42101,
    "names": {
-    "en": "Guangzhou Road"
+    "en": "Guangzhou Road",
+    "zh-Hans": "广州路"
    }
   },
   {
@@ -1487,7 +1658,8 @@
    "lon": 104.07373,
    "lat": 30.40761,
    "names": {
-    "en": "Xinglong Lake"
+    "en": "Xinglong Lake",
+    "zh-Hans": "兴隆湖"
    }
   },
   {
@@ -1496,7 +1668,8 @@
    "lon": 104.07027,
    "lat": 30.39392,
    "names": {
-    "en": "Science City"
+    "en": "Science City",
+    "zh-Hans": "科学城"
    }
   },
   {
@@ -1505,7 +1678,8 @@
    "lon": 104.08222,
    "lat": 30.58187,
    "names": {
-    "en": "Financial City East"
+    "en": "Financial City East",
+    "zh-Hans": "金融城东"
    }
   },
   {
@@ -1514,7 +1688,8 @@
    "lon": 104.07032,
    "lat": 30.57824,
    "names": {
-    "en": "Xindao"
+    "en": "Xindao",
+    "zh-Hans": "心岛"
    }
   },
   {
@@ -1523,7 +1698,8 @@
    "lon": 104.04796,
    "lat": 30.57716,
    "names": {
-    "en": "Jincheng Avenue"
+    "en": "Jincheng Avenue",
+    "zh-Hans": "锦城大道"
    }
   },
   {
@@ -1532,7 +1708,8 @@
    "lon": 104.02346,
    "lat": 30.58378,
    "names": {
-    "en": "Sanyuan"
+    "en": "Sanyuan",
+    "zh-Hans": "三元"
    }
   },
   {
@@ -1541,7 +1718,8 @@
    "lon": 104.00987,
    "lat": 30.59371,
    "names": {
-    "en": "Taiping Temple"
+    "en": "Taiping Temple",
+    "zh-Hans": "太平寺"
    }
   },
   {
@@ -1550,7 +1728,8 @@
    "lon": 103.98814,
    "lat": 30.60969,
    "names": {
-    "en": "Cuqiao"
+    "en": "Cuqiao",
+    "zh-Hans": "簇桥"
    }
   },
   {
@@ -1559,7 +1738,8 @@
    "lon": 103.97581,
    "lat": 30.64823,
    "names": {
-    "en": "Jitouqiao"
+    "en": "Jitouqiao",
+    "zh-Hans": "机投桥"
    }
   },
   {
@@ -1568,7 +1748,8 @@
    "lon": 103.97464,
    "lat": 30.66392,
    "names": {
-    "en": "Peifeng"
+    "en": "Peifeng",
+    "zh-Hans": "培风"
    }
   },
   {
@@ -1577,7 +1758,8 @@
    "lon": 103.96905,
    "lat": 30.70068,
    "names": {
-    "en": "Huangtianba"
+    "en": "Huangtianba",
+    "zh-Hans": "黄田坝"
    }
   },
   {
@@ -1586,7 +1768,8 @@
    "lon": 103.87565,
    "lat": 30.81034,
    "names": {
-    "en": "Wangcong Temple"
+    "en": "Wangcong Temple",
+    "zh-Hans": "望丛祠"
    }
   },
   {
@@ -1595,7 +1778,8 @@
    "lon": 103.88511,
    "lat": 30.8032,
    "names": {
-    "en": "Heping Street"
+    "en": "Heping Street",
+    "zh-Hans": "和平街"
    }
   },
   {
@@ -1604,7 +1788,8 @@
    "lon": 103.89245,
    "lat": 30.79878,
    "names": {
-    "en": "Pitong"
+    "en": "Pitong Street",
+    "zh-Hans": "郫筒"
    }
   },
   {
@@ -1613,7 +1798,8 @@
    "lon": 103.90138,
    "lat": 30.79376,
    "names": {
-    "en": "Shuxin Avenue"
+    "en": "Shuxin Avenue",
+    "zh-Hans": "蜀新大道"
    }
   },
   {
@@ -1622,7 +1808,8 @@
    "lon": 103.91226,
    "lat": 30.78742,
    "names": {
-    "en": "Mengzi"
+    "en": "Mengzi",
+    "zh-Hans": "檬梓"
    }
   },
   {
@@ -1631,7 +1818,8 @@
    "lon": 103.92179,
    "lat": 30.77977,
    "names": {
-    "en": "Shangjin Road"
+    "en": "Shangjin Road",
+    "zh-Hans": "尚锦路"
    }
   },
   {
@@ -1640,7 +1828,8 @@
    "lon": 103.93467,
    "lat": 30.77243,
    "names": {
-    "en": "Honggao Road"
+    "en": "Honggao Road",
+    "zh-Hans": "红高路"
    }
   },
   {
@@ -1649,7 +1838,8 @@
    "lon": 103.95126,
    "lat": 30.75738,
    "names": {
-    "en": "Tianyu Road"
+    "en": "Tianyu Road",
+    "zh-Hans": "天宇路"
    }
   },
   {
@@ -1658,7 +1848,8 @@
    "lon": 103.98111,
    "lat": 30.76122,
    "names": {
-    "en": "Xingye North Street"
+    "en": "Xingye North Street",
+    "zh-Hans": "兴业北街"
    }
   },
   {
@@ -1667,7 +1858,8 @@
    "lon": 103.99105,
    "lat": 30.75049,
    "names": {
-    "en": "Zitonggong"
+    "en": "Zitonggong",
+    "zh-Hans": "梓潼宫"
    }
   },
   {
@@ -1676,7 +1868,8 @@
    "lon": 104.00246,
    "lat": 30.73926,
    "names": {
-    "en": "Houjiaqiao"
+    "en": "Houjiaqiao",
+    "zh-Hans": "侯家桥"
    }
   },
   {
@@ -1685,7 +1878,8 @@
    "lon": 104.01925,
    "lat": 30.73333,
    "names": {
-    "en": "Xingsheng"
+    "en": "Xingsheng",
+    "zh-Hans": "兴盛"
    }
   },
   {
@@ -1694,7 +1888,8 @@
    "lon": 104.02359,
    "lat": 30.72799,
    "names": {
-    "en": "Qinggang"
+    "en": "Qinggang",
+    "zh-Hans": "青杠"
    }
   },
   {
@@ -1703,7 +1898,8 @@
    "lon": 104.02944,
    "lat": 30.72121,
    "names": {
-    "en": "Xihua Avenue"
+    "en": "Xihua Avenue",
+    "zh-Hans": "西华大道"
    }
   },
   {
@@ -1712,7 +1908,8 @@
    "lon": 104.03492,
    "lat": 30.71423,
    "names": {
-    "en": "Jinfu"
+    "en": "Jinfu",
+    "zh-Hans": "金府"
    }
   },
   {
@@ -1721,7 +1918,8 @@
    "lon": 104.0417,
    "lat": 30.70472,
    "names": {
-    "en": "Xinghe"
+    "en": "Xinghe",
+    "zh-Hans": "星河"
    }
   },
   {
@@ -1730,7 +1928,8 @@
    "lon": 104.04865,
    "lat": 30.69202,
    "names": {
-    "en": "Shawan"
+    "en": "Shawan",
+    "zh-Hans": "沙湾"
    }
   },
   {
@@ -1739,7 +1938,8 @@
    "lon": 104.05563,
    "lat": 30.68814,
    "names": {
-    "en": "Xibei Bridge"
+    "en": "Xibei Bridge",
+    "zh-Hans": "西北桥"
    }
   },
   {
@@ -1748,7 +1948,8 @@
    "lon": 104.08049,
    "lat": 30.68486,
    "names": {
-    "en": "Liangjiaxiang"
+    "en": "Liangjiaxiang",
+    "zh-Hans": "梁家巷"
    }
   },
   {
@@ -1757,7 +1958,8 @@
    "lon": 104.09695,
    "lat": 30.67437,
    "names": {
-    "en": "Jianshe North Road"
+    "en": "Jianshe North Road",
+    "zh-Hans": "建设北路"
    }
   },
   {
@@ -1766,7 +1968,8 @@
    "lon": 104.09953,
    "lat": 30.66543,
    "names": {
-    "en": "Xinhong Road"
+    "en": "Xinhong Road",
+    "zh-Hans": "新鸿路"
    }
   },
   {
@@ -1775,7 +1978,8 @@
    "lon": 104.0906,
    "lat": 30.63749,
    "names": {
-    "en": "Shunjiang Road"
+    "en": "Shunjiang Road",
+    "zh-Hans": "顺江路"
    }
   },
   {
@@ -1784,7 +1988,8 @@
    "lon": 104.09287,
    "lat": 30.63092,
    "names": {
-    "en": "Sanguantang"
+    "en": "Sanguantang",
+    "zh-Hans": "三官堂"
    }
   },
   {
@@ -1793,7 +1998,8 @@
    "lon": 104.09565,
    "lat": 30.62203,
    "names": {
-    "en": "Dongguang"
+    "en": "Dongguang",
+    "zh-Hans": "东光"
    }
   },
   {
@@ -1802,7 +2008,8 @@
    "lon": 104.09561,
    "lat": 30.60302,
    "names": {
-    "en": "Liusan Road"
+    "en": "Liusan Road",
+    "zh-Hans": "琉三路"
    }
   },
   {
@@ -1811,7 +2018,8 @@
    "lon": 104.08634,
    "lat": 30.59272,
    "names": {
-    "en": "Jinshi Road"
+    "en": "Jinshi Road",
+    "zh-Hans": "金石路"
    }
   },
   {
@@ -1820,7 +2028,8 @@
    "lon": 104.094,
    "lat": 30.5605,
    "names": {
-    "en": "Zhonghe"
+    "en": "Zhonghe",
+    "zh-Hans": "中和"
    }
   },
   {
@@ -1829,7 +2038,8 @@
    "lon": 104.0959,
    "lat": 30.55203,
    "names": {
-    "en": "Zhangjiasi"
+    "en": "Zhangjiasi",
+    "zh-Hans": "张家寺"
    }
   },
   {
@@ -1838,7 +2048,8 @@
    "lon": 104.09584,
    "lat": 30.54155,
    "names": {
-    "en": "Luxiao"
+    "en": "Luxiao",
+    "zh-Hans": "陆肖"
    }
   },
   {
@@ -1847,7 +2058,8 @@
    "lon": 104.09592,
    "lat": 30.53337,
    "names": {
-    "en": "Guandong"
+    "en": "Guandong",
+    "zh-Hans": "观东"
    }
   },
   {
@@ -1856,7 +2068,8 @@
    "lon": 104.09596,
    "lat": 30.52399,
    "names": {
-    "en": "Xintong Avenue"
+    "en": "Xintong Avenue",
+    "zh-Hans": "新通大道"
    }
   },
   {
@@ -1865,7 +2078,8 @@
    "lon": 104.09816,
    "lat": 30.51792,
    "names": {
-    "en": "Xinchuan Road"
+    "en": "Xinchuan Road",
+    "zh-Hans": "新川路"
    }
   },
   {
@@ -1874,7 +2088,8 @@
    "lon": 104.09872,
    "lat": 30.51144,
    "names": {
-    "en": "Longdengshan"
+    "en": "Longdengshan",
+    "zh-Hans": "龙灯山"
    }
   },
   {
@@ -1883,7 +2098,8 @@
    "lon": 104.09595,
    "lat": 30.50421,
    "names": {
-    "en": "Pucaotang"
+    "en": "Pucaotang",
+    "zh-Hans": "蒲草塘"
    }
   },
   {
@@ -1892,7 +2108,8 @@
    "lon": 104.09687,
    "lat": 30.49752,
    "names": {
-    "en": "Wan'an"
+    "en": "Wan'an",
+    "zh-Hans": "万安"
    }
   },
   {
@@ -1901,7 +2118,8 @@
    "lon": 104.1008,
    "lat": 30.4855,
    "names": {
-    "en": "Lushan Avenue"
+    "en": "Lushan Avenue",
+    "zh-Hans": "麓山大道"
    }
   },
   {
@@ -1910,7 +2128,8 @@
    "lon": 104.09899,
    "lat": 30.47004,
    "names": {
-    "en": "Shenyang Road"
+    "en": "Shenyang Road",
+    "zh-Hans": "沈阳路"
    }
   },
   {
@@ -1919,7 +2138,8 @@
    "lon": 104.09984,
    "lat": 30.46156,
    "names": {
-    "en": "Qingdao Road"
+    "en": "Qingdao Road",
+    "zh-Hans": "青岛路"
    }
   },
   {
@@ -1928,7 +2148,8 @@
    "lon": 104.09212,
    "lat": 30.45106,
    "names": {
-    "en": "Changgongyan"
+    "en": "Changgongyan",
+    "zh-Hans": "昌公堰"
    }
   },
   {
@@ -1937,7 +2158,8 @@
    "lon": 104.08692,
    "lat": 30.44151,
    "names": {
-    "en": "Hangzhou Road"
+    "en": "Hangzhou Road",
+    "zh-Hans": "杭州路"
    }
   },
   {
@@ -1946,7 +2168,8 @@
    "lon": 104.08384,
    "lat": 30.43261,
    "names": {
-    "en": "Tianfu Commercial District"
+    "en": "Tianfu Commercial District",
+    "zh-Hans": "天府商务区"
    }
   },
   {
@@ -1955,7 +2178,8 @@
    "lon": 104.05933,
    "lat": 30.42694,
    "names": {
-    "en": "Qinhuangsi"
+    "en": "Qinhuangsi",
+    "zh-Hans": "秦皇寺"
    }
   },
   {
@@ -1964,7 +2188,8 @@
    "lon": 104.04376,
    "lat": 30.42857,
    "names": {
-    "en": "Songlin"
+    "en": "Songlin",
+    "zh-Hans": "松林"
    }
   },
   {
@@ -1973,7 +2198,8 @@
    "lon": 104.03531,
    "lat": 30.43411,
    "names": {
-    "en": "Lujiao"
+    "en": "Lujiao",
+    "zh-Hans": "芦角"
    }
   },
   {
@@ -1982,7 +2208,8 @@
    "lon": 104.03011,
    "lat": 30.43897,
    "names": {
-    "en": "Diaoyuzui"
+    "en": "Diaoyuzui",
+    "zh-Hans": "钓鱼嘴"
    }
   },
   {
@@ -1991,7 +2218,8 @@
    "lon": 104.01027,
    "lat": 30.44693,
    "names": {
-    "en": "Huilong"
+    "en": "Huilong",
+    "zh-Hans": "回龙"
    }
   },
   {
@@ -2000,7 +2228,8 @@
    "lon": 103.99435,
    "lat": 30.44587,
    "names": {
-    "en": "Lanjiagou"
+    "en": "Lanjiagou",
+    "zh-Hans": "兰家沟"
    }
   },
   {
@@ -2009,7 +2238,8 @@
    "lon": 104.09588,
    "lat": 30.82751,
    "names": {
-    "en": "Huagui Road"
+    "en": "Huagui Road",
+    "zh-Hans": "华桂路"
    }
   },
   {
@@ -2018,7 +2248,8 @@
    "lon": 104.09177,
    "lat": 30.81781,
    "names": {
-    "en": "Baishuichang"
+    "en": "Baishuichang",
+    "zh-Hans": "柏水场"
    }
   },
   {
@@ -2027,7 +2258,8 @@
    "lon": 104.08853,
    "lat": 30.81073,
    "names": {
-    "en": "Liaojiawan"
+    "en": "Liaojiawan",
+    "zh-Hans": "廖家湾"
    }
   },
   {
@@ -2036,7 +2268,8 @@
    "lon": 104.08645,
    "lat": 30.79346,
    "names": {
-    "en": "Beibu Shopping Mall"
+    "en": "Beibu Shopping Mall",
+    "zh-Hans": "北部商贸城"
    }
   },
   {
@@ -2045,7 +2278,8 @@
    "lon": 104.08576,
    "lat": 30.77929,
    "names": {
-    "en": "Xingfuqiao"
+    "en": "Xingfuqiao",
+    "zh-Hans": "幸福桥"
    }
   },
   {
@@ -2054,7 +2288,8 @@
    "lon": 104.08017,
    "lat": 30.77388,
    "names": {
-    "en": "Jiudiaoyan"
+    "en": "Jiudaoyan",
+    "zh-Hans": "九道堰"
    }
   },
   {
@@ -2063,7 +2298,8 @@
    "lon": 104.07237,
    "lat": 30.77394,
    "names": {
-    "en": "Dujianian"
+    "en": "Dujianian",
+    "zh-Hans": "杜家碾"
    }
   },
   {
@@ -2072,7 +2308,8 @@
    "lon": 104.06322,
    "lat": 30.77398,
    "names": {
-    "en": "Dafeng"
+    "en": "Dafeng",
+    "zh-Hans": "大丰"
    }
   },
   {
@@ -2081,7 +2318,8 @@
    "lon": 104.05731,
    "lat": 30.76223,
    "names": {
-    "en": "Shixi Park"
+    "en": "Shixi Park",
+    "zh-Hans": "石犀公园"
    }
   },
   {
@@ -2090,7 +2328,8 @@
    "lon": 104.05727,
    "lat": 30.75483,
    "names": {
-    "en": "Huanghuayuan"
+    "en": "Huanghuayuan",
+    "zh-Hans": "皇花园"
    }
   },
   {
@@ -2099,7 +2338,8 @@
    "lon": 104.05664,
    "lat": 30.74494,
    "names": {
-    "en": "Lujiaqiao"
+    "en": "Lujiaqiao",
+    "zh-Hans": "陆家桥"
    }
   },
   {
@@ -2108,7 +2348,8 @@
    "lon": 104.05591,
    "lat": 30.73253,
    "names": {
-    "en": "Quanshui Road"
+    "en": "Quanshui Road",
+    "zh-Hans": "泉水路"
    }
   },
   {
@@ -2117,7 +2358,8 @@
    "lon": 104.05637,
    "lat": 30.72415,
    "names": {
-    "en": "Dongzikou"
+    "en": "Dongzikou",
+    "zh-Hans": "洞子口"
    }
   },
   {
@@ -2126,7 +2368,8 @@
    "lon": 104.05731,
    "lat": 30.71692,
    "names": {
-    "en": "Funing Road"
+    "en": "Funing Road",
+    "zh-Hans": "福宁路"
    }
   },
   {
@@ -2135,7 +2378,8 @@
    "lon": 104.06258,
    "lat": 30.70925,
    "names": {
-    "en": "Wukuaishi"
+    "en": "Wukuaishi",
+    "zh-Hans": "五块石"
    }
   },
   {
@@ -2144,7 +2388,8 @@
    "lon": 104.06405,
    "lat": 30.70333,
    "names": {
-    "en": "Saiyuntai"
+    "en": "Saiyuntai",
+    "zh-Hans": "赛云台"
    }
   },
   {
@@ -2153,7 +2398,8 @@
    "lon": 104.04628,
    "lat": 30.68599,
    "names": {
-    "en": "Huapaifang"
+    "en": "Huapaifang",
+    "zh-Hans": "花牌坊"
    }
   },
   {
@@ -2162,7 +2408,8 @@
    "lon": 104.03924,
    "lat": 30.67906,
    "names": {
-    "en": "Fuqin"
+    "en": "Fuqin",
+    "zh-Hans": "抚琴"
    }
   },
   {
@@ -2171,7 +2418,8 @@
    "lon": 104.03792,
    "lat": 30.66243,
    "names": {
-    "en": "Qingyang Taoist Temple"
+    "en": "Qingyang Taoist Temple",
+    "zh-Hans": "青羊宫"
    }
   },
   {
@@ -2180,7 +2428,8 @@
    "lon": 104.03915,
    "lat": 30.65398,
    "names": {
-    "en": "Provincial Orthopaedics Hospital"
+    "en": "Provincial Orthopaedics Hospital",
+    "zh-Hans": "省骨科医院"
    }
   },
   {
@@ -2189,7 +2438,8 @@
    "lon": 104.03534,
    "lat": 30.63016,
    "names": {
-    "en": "Keyuan"
+    "en": "Keyuan",
+    "zh-Hans": "科园"
    }
   },
   {
@@ -2198,7 +2448,8 @@
    "lon": 104.03702,
    "lat": 30.62429,
    "names": {
-    "en": "Jiuxing Avenue"
+    "en": "Jiuxing Avenue",
+    "zh-Hans": "九兴大道"
    }
   },
   {
@@ -2207,7 +2458,8 @@
    "lon": 104.04836,
    "lat": 30.59798,
    "names": {
-    "en": "Shiyang Flyover"
+    "en": "Shiyang Flyover",
+    "zh-Hans": "石羊立交"
    }
   },
   {
@@ -2216,7 +2468,8 @@
    "lon": 104.04874,
    "lat": 30.59156,
    "names": {
-    "en": "Chengdu First People's Hospital"
+    "en": "Chengdu First People's Hospital",
+    "zh-Hans": "市一医院"
    }
   },
   {
@@ -2225,7 +2478,8 @@
    "lon": 104.04771,
    "lat": 30.58419,
    "names": {
-    "en": "Jiaozi Avenue"
+    "en": "Jiaozi Avenue",
+    "zh-Hans": "交子大道"
    }
   },
   {
@@ -2234,7 +2488,8 @@
    "lon": 104.04408,
    "lat": 30.56691,
    "names": {
-    "en": "Jincheng Lake"
+    "en": "Jincheng Lake",
+    "zh-Hans": "锦城湖"
    }
   },
   {
@@ -2243,7 +2498,8 @@
    "lon": 104.04429,
    "lat": 30.55188,
    "names": {
-    "en": "Dayuan"
+    "en": "Dayuan",
+    "zh-Hans": "大源"
    }
   },
   {
@@ -2252,7 +2508,8 @@
    "lon": 104.04438,
    "lat": 30.5429,
    "names": {
-    "en": "Minle"
+    "en": "Minle",
+    "zh-Hans": "民乐"
    }
   },
   {
@@ -2261,7 +2518,8 @@
    "lon": 104.04192,
    "lat": 30.5269,
    "names": {
-    "en": "Qilong"
+    "en": "Qilong",
+    "zh-Hans": "骑龙"
    }
   },
   {
@@ -2270,7 +2528,8 @@
    "lon": 104.03799,
    "lat": 30.51582,
    "names": {
-    "en": "The Police College"
+    "en": "The Police College",
+    "zh-Hans": "警官学院"
    }
   },
   {
@@ -2279,7 +2538,8 @@
    "lon": 104.0333,
    "lat": 30.50226,
    "names": {
-    "en": "Erjiang Temple"
+    "en": "Erjiang Temple",
+    "zh-Hans": "二江寺"
    }
   },
   {
@@ -2288,7 +2548,8 @@
    "lon": 104.0309,
    "lat": 30.49117,
    "names": {
-    "en": "Nanhu Flyover"
+    "en": "Nanhu Flyover",
+    "zh-Hans": "南湖立交"
    }
   },
   {
@@ -2297,7 +2558,8 @@
    "lon": 104.02372,
    "lat": 30.47344,
    "names": {
-    "en": "Yixin Lake"
+    "en": "Yixin Lake",
+    "zh-Hans": "怡心湖"
    }
   },
   {
@@ -2306,7 +2568,8 @@
    "lon": 104.01724,
    "lat": 30.46013,
    "names": {
-    "en": "Longma Road"
+    "en": "Longma Road",
+    "zh-Hans": "龙马路"
    }
   },
   {
@@ -2315,7 +2578,8 @@
    "lon": 104.18627,
    "lat": 30.71931,
    "names": {
-    "en": "Guilong Road"
+    "en": "Guilong Road",
+    "zh-Hans": "桂龙路"
    }
   },
   {
@@ -2324,7 +2588,8 @@
    "lon": 104.17669,
    "lat": 30.71926,
    "names": {
-    "en": "Guilin"
+    "en": "Guilin",
+    "zh-Hans": "桂林"
    }
   },
   {
@@ -2333,7 +2598,8 @@
    "lon": 104.1679,
    "lat": 30.71432,
    "names": {
-    "en": "Tongle"
+    "en": "Tongle",
+    "zh-Hans": "同乐"
    }
   },
   {
@@ -2342,7 +2608,8 @@
    "lon": 104.16251,
    "lat": 30.70436,
    "names": {
-    "en": "Longtan Temple"
+    "en": "Longtan Temple",
+    "zh-Hans": "龙潭寺"
    }
   },
   {
@@ -2351,7 +2618,8 @@
    "lon": 104.15521,
    "lat": 30.69669,
    "names": {
-    "en": "Longtan Flyover"
+    "en": "Longtan Flyover",
+    "zh-Hans": "龙潭立交"
    }
   },
   {
@@ -2360,7 +2628,8 @@
    "lon": 104.14887,
    "lat": 30.68997,
    "names": {
-    "en": "Shengdeng Park"
+    "en": "Shengdeng Park",
+    "zh-Hans": "圣灯公园"
    }
   },
   {
@@ -2369,7 +2638,8 @@
    "lon": 104.14145,
    "lat": 30.68162,
    "names": {
-    "en": "Shilidian"
+    "en": "Shilidian",
+    "zh-Hans": "十里店"
    }
   },
   {
@@ -2378,7 +2648,8 @@
    "lon": 104.12634,
    "lat": 30.67084,
    "names": {
-    "en": "Dongjiao Memory"
+    "en": "Dongjiao Memory",
+    "zh-Hans": "东郊记忆"
    }
   },
   {
@@ -2387,7 +2658,8 @@
    "lon": 104.11688,
    "lat": 30.66666,
    "names": {
-    "en": "Shanbanqiao"
+    "en": "Shabanqiao",
+    "zh-Hans": "杉板桥"
    }
   },
   {
@@ -2396,7 +2668,8 @@
    "lon": 104.11247,
    "lat": 30.65734,
    "names": {
-    "en": "Wannian Road"
+    "en": "Wannian Road",
+    "zh-Hans": "万年路"
    }
   },
   {
@@ -2405,7 +2678,8 @@
    "lon": 104.10226,
    "lat": 30.62504,
    "names": {
-    "en": "Jingjusi"
+    "en": "Jingjusi",
+    "zh-Hans": "净居寺"
    }
   },
   {
@@ -2414,7 +2688,8 @@
    "lon": 104.08534,
    "lat": 30.62201,
    "names": {
-    "en": "Donghu Park"
+    "en": "Donghu Park",
+    "zh-Hans": "东湖公园"
    }
   },
   {
@@ -2423,7 +2698,8 @@
    "lon": 104.07305,
    "lat": 30.62759,
    "names": {
-    "en": "Sichuan University Wangjiang Campus"
+    "en": "Sichuan University Wangjiang Campus",
+    "zh-Hans": "川大望江校区"
    }
   },
   {
@@ -2432,7 +2708,8 @@
    "lon": 104.05003,
    "lat": 30.62831,
    "names": {
-    "en": "Fangcao Street"
+    "en": "Fangcao Street",
+    "zh-Hans": "芳草街"
    }
   },
   {
@@ -2441,7 +2718,8 @@
    "lon": 104.04431,
    "lat": 30.63069,
    "names": {
-    "en": "Yongfeng"
+    "en": "Yongfeng",
+    "zh-Hans": "永丰"
    }
   },
   {
@@ -2450,7 +2728,8 @@
    "lon": 104.03184,
    "lat": 30.60875,
    "names": {
-    "en": "Yinjialin"
+    "en": "Yinjialin",
+    "zh-Hans": "殷家林"
    }
   },
   {
@@ -2459,7 +2738,8 @@
    "lon": 104.0316,
    "lat": 30.60086,
    "names": {
-    "en": "Qing'an"
+    "en": "Qing'an",
+    "zh-Hans": "庆安"
    }
   },
   {
@@ -2468,7 +2748,8 @@
    "lon": 104.02818,
    "lat": 30.58716,
    "names": {
-    "en": "Shiyang"
+    "en": "Shiyang",
+    "zh-Hans": "石羊"
    }
   },
   {
@@ -2477,7 +2758,8 @@
    "lon": 104.00881,
    "lat": 30.57947,
    "names": {
-    "en": "Shunfeng"
+    "en": "Shunfeng",
+    "zh-Hans": "顺风"
    }
   },
   {
@@ -2486,7 +2768,8 @@
    "lon": 104.00543,
    "lat": 30.56897,
    "names": {
-    "en": "Zhujiang Road"
+    "en": "Zhujiang Road",
+    "zh-Hans": "珠江路"
    }
   },
   {
@@ -2495,7 +2778,8 @@
    "lon": 104.00472,
    "lat": 30.5578,
    "names": {
-    "en": "Sichuan University Jiang'an Campus"
+    "en": "Sichuan University Jiang'an Campus",
+    "zh-Hans": "川大江安校区"
    }
   },
   {
@@ -2504,7 +2788,8 @@
    "lon": 103.98835,
    "lat": 30.55325,
    "names": {
-    "en": "Wenxing"
+    "en": "Wenxing",
+    "zh-Hans": "文星"
    }
   },
   {
@@ -2513,7 +2798,8 @@
    "lon": 103.97711,
    "lat": 30.54858,
    "names": {
-    "en": "Lianhua"
+    "en": "Lianhua",
+    "zh-Hans": "莲花"
    }
   },
   {
@@ -2522,7 +2808,8 @@
    "lon": 103.97152,
    "lat": 30.53798,
    "names": {
-    "en": "Longgang"
+    "en": "Longgang",
+    "zh-Hans": "龙港"
    }
   },
   {
@@ -2531,7 +2818,8 @@
    "lon": 103.91951,
    "lat": 30.63731,
    "names": {
-    "en": "Jiujiang North"
+    "en": "Jiujiang North",
+    "zh-Hans": "九江北"
    }
   },
   {
@@ -2540,7 +2828,8 @@
    "lon": 103.96191,
    "lat": 30.64399,
    "names": {
-    "en": "Baifoqiao"
+    "en": "Baifoqiao",
+    "zh-Hans": "白佛桥"
    }
   },
   {
@@ -2549,7 +2838,8 @@
    "lon": 103.99381,
    "lat": 30.65186,
    "names": {
-    "en": "Yanggongqiao"
+    "en": "Yanggongqiao",
+    "zh-Hans": "阳公桥"
    }
   },
   {
@@ -2558,7 +2848,8 @@
    "lon": 104.01813,
    "lat": 30.65429,
    "names": {
-    "en": "Qingshuihe Bridge"
+    "en": "Qingshuihe Bridge",
+    "zh-Hans": "清水河大桥"
    }
   },
   {
@@ -2567,7 +2858,8 @@
    "lon": 104.02959,
    "lat": 30.65333,
    "names": {
-    "en": "Huanhua Lane"
+    "en": "Huanhua Lane",
+    "zh-Hans": "浣花里"
    }
   },
   {
@@ -2576,7 +2868,8 @@
    "lon": 104.04922,
    "lat": 30.65562,
    "names": {
-    "en": "Xiaonan Street"
+    "en": "Xiaonan Street",
+    "zh-Hans": "小南街"
    }
   },
   {
@@ -2585,7 +2878,8 @@
    "lon": 104.05639,
    "lat": 30.67664,
    "names": {
-    "en": "Xidajie Street"
+    "en": "Xidajie Street",
+    "zh-Hans": "西大街"
    }
   },
   {
@@ -2594,7 +2888,8 @@
    "lon": 104.07737,
    "lat": 30.68167,
    "names": {
-    "en": "Chenghuangmiao"
+    "en": "Chenghuangmiao",
+    "zh-Hans": "城隍庙"
    }
   },
   {
@@ -2603,7 +2898,8 @@
    "lon": 104.10572,
    "lat": 30.67758,
    "names": {
-    "en": "Tashui Bridge"
+    "en": "Tashui Bridge",
+    "zh-Hans": "踏水桥"
    }
   },
   {
@@ -2612,7 +2908,8 @@
    "lon": 104.13098,
    "lat": 30.69031,
    "names": {
-    "en": "Jichechang"
+    "en": "Jichechang",
+    "zh-Hans": "机车厂"
    }
   },
   {
@@ -2621,7 +2918,8 @@
    "lon": 104.14842,
    "lat": 30.69302,
    "names": {
-    "en": "Renmintang"
+    "en": "Renmintang",
+    "zh-Hans": "人民塘"
    }
   },
   {
@@ -2630,7 +2928,8 @@
    "lon": 104.16309,
    "lat": 30.69109,
    "names": {
-    "en": "Hangtian Road"
+    "en": "Hangtian Road",
+    "zh-Hans": "航天路"
    }
   },
   {
@@ -2639,7 +2938,8 @@
    "lon": 104.17718,
    "lat": 30.69177,
    "names": {
-    "en": "Weiling"
+    "en": "Weiling",
+    "zh-Hans": "威灵"
    }
   },
   {
@@ -2648,7 +2948,8 @@
    "lon": 104.1924,
    "lat": 30.69259,
    "names": {
-    "en": "Gaohong"
+    "en": "Gaohong",
+    "zh-Hans": "高洪"
    }
   },
   {
@@ -2657,7 +2958,8 @@
    "lon": 104.06672,
    "lat": 30.57123,
    "names": {
-    "en": "Jincheng Plaza East"
+    "en": "Jincheng Plaza East",
+    "zh-Hans": "锦城广场东"
    }
   },
   {
@@ -2666,7 +2968,8 @@
    "lon": 104.10012,
    "lat": 30.41211,
    "names": {
-    "en": "Xinglong"
+    "en": "Xinglong",
+    "zh-Hans": "兴隆"
    }
   },
   {
@@ -2675,7 +2978,8 @@
    "lon": 104.14861,
    "lat": 30.3928,
    "names": {
-    "en": "Tianfu Railway Station"
+    "en": "Tianfu Station",
+    "zh-Hans": "天府站"
    }
   },
   {
@@ -2684,7 +2988,8 @@
    "lon": 104.31481,
    "lat": 30.31388,
    "names": {
-    "en": "Sancha"
+    "en": "Sancha",
+    "zh-Hans": "三岔"
    }
   },
   {
@@ -2693,7 +2998,8 @@
    "lon": 104.38485,
    "lat": 30.28076,
    "names": {
-    "en": "Futian"
+    "en": "Futian",
+    "zh-Hans": "福田"
    }
   },
   {
@@ -2702,7 +3008,8 @@
    "lon": 104.44253,
    "lat": 30.31538,
    "names": {
-    "en": "Terminal 1 & 2 of Tianfu International Airport"
+    "en": "Terminal 1&2 of Tianfu International Airport",
+    "zh-Hans": "天府机场1号2号航站楼"
    }
   },
   {
@@ -2711,7 +3018,8 @@
    "lon": 104.45271,
    "lat": 30.33695,
    "names": {
-    "en": "Tianfu International Airport North"
+    "en": "Tianfu International Airport North",
+    "zh-Hans": "天府机场北"
    }
   },
   {
@@ -2720,7 +3028,8 @@
    "lon": 104.19329,
    "lat": 30.56619,
    "names": {
-    "en": "Long'an"
+    "en": "Long'an",
+    "zh-Hans": "龙安"
    }
   },
   {
@@ -2729,7 +3038,8 @@
    "lon": 104.17755,
    "lat": 30.57369,
    "names": {
-    "en": "Longhuasi"
+    "en": "Longhuasi",
+    "zh-Hans": "龙华寺"
    }
   },
   {
@@ -2738,7 +3048,8 @@
    "lon": 104.15041,
    "lat": 30.5868,
    "names": {
-    "en": "Sansheng Flower Town"
+    "en": "Sansheng Flower Town",
+    "zh-Hans": "三圣花乡"
    }
   },
   {
@@ -2747,7 +3058,8 @@
    "lon": 104.13726,
    "lat": 30.59483,
    "names": {
-    "en": "Xingfu Meilin"
+    "en": "Xingfu Meilin",
+    "zh-Hans": "幸福梅林"
    }
   },
   {
@@ -2756,16 +3068,18 @@
    "lon": 104.12529,
    "lat": 30.60259,
    "names": {
-    "en": "Jiaozi Flyover"
+    "en": "Jiaozi Flyover",
+    "zh-Hans": "娇子立交"
    }
   },
   {
    "id": "s308",
-   "name": "九眼桥站",
+   "name": "九眼桥",
    "lon": 104.08566,
    "lat": 30.64193,
    "names": {
-    "en": "Jiuyan Bridge"
+    "en": "Jiuyan Bridge",
+    "zh-Hans": "九眼桥"
    }
   },
   {
@@ -2774,7 +3088,8 @@
    "lon": 104.05391,
    "lat": 30.65209,
    "names": {
-    "en": "Wenweng Shishi"
+    "en": "Wenweng Shishi",
+    "zh-Hans": "文翁石室"
    }
   },
   {
@@ -2783,7 +3098,8 @@
    "lon": 104.02811,
    "lat": 30.66499,
    "names": {
-    "en": "Du Fu Thatched Cottage"
+    "en": "Du Fu Thatched Cottage",
+    "zh-Hans": "杜甫草堂"
    }
   },
   {
@@ -2792,7 +3108,8 @@
    "lon": 104.0193,
    "lat": 30.66475,
    "names": {
-    "en": "Guanghuacun"
+    "en": "Guanghuacun",
+    "zh-Hans": "光华村"
    }
   },
   {
@@ -2801,7 +3118,8 @@
    "lon": 103.99054,
    "lat": 30.66394,
    "names": {
-    "en": "Wanshou Bridge"
+    "en": "Wanshou Bridge",
+    "zh-Hans": "万寿桥"
    }
   },
   {
@@ -2810,7 +3128,8 @@
    "lon": 103.96095,
    "lat": 30.66549,
    "names": {
-    "en": "Wanjiawan"
+    "en": "Wanjiawan",
+    "zh-Hans": "万家湾"
    }
   },
   {
@@ -2819,16 +3138,8 @@
    "lon": 103.94612,
    "lat": 30.66475,
    "names": {
-    "en": "Wayaotan"
-   }
-  },
-  {
-   "id": "s315",
-   "name": "孵化园",
-   "lon": 104.06566,
-   "lat": 30.57906,
-   "names": {
-    "en": "Incubation Park"
+    "en": "Wayaotan",
+    "zh-Hans": "瓦窑滩"
    }
   },
   {
@@ -2837,7 +3148,8 @@
    "lon": 104.10927,
    "lat": 30.82755,
    "names": {
-    "en": "Shifo"
+    "en": "Shifo",
+    "zh-Hans": "石佛"
    }
   },
   {
@@ -2846,7 +3158,8 @@
    "lon": 104.1123,
    "lat": 30.81988,
    "names": {
-    "en": "Ciyi"
+    "en": "Ciyi",
+    "zh-Hans": "慈义"
    }
   },
   {
@@ -2855,7 +3168,8 @@
    "lon": 104.10766,
    "lat": 30.81247,
    "names": {
-    "en": "Xingcheng Avenue"
+    "en": "Xingcheng Avenue",
+    "zh-Hans": "兴城大道"
    }
   },
   {
@@ -2864,7 +3178,8 @@
    "lon": 104.10302,
    "lat": 30.80187,
    "names": {
-    "en": "Zhantan Temple"
+    "en": "Zhantan Temple",
+    "zh-Hans": "旃檀寺"
    }
   },
   {
@@ -2873,7 +3188,8 @@
    "lon": 104.09914,
    "lat": 30.77912,
    "names": {
-    "en": "Shimenkan"
+    "en": "Shimenkan",
+    "zh-Hans": "石门坎"
    }
   },
   {
@@ -2882,7 +3198,8 @@
    "lon": 104.09928,
    "lat": 30.77258,
    "names": {
-    "en": "Sanshengsi"
+    "en": "Sanshengsi",
+    "zh-Hans": "三圣寺"
    }
   },
   {
@@ -2891,7 +3208,8 @@
    "lon": 104.09986,
    "lat": 30.76271,
    "names": {
-    "en": "Fanjia Alley"
+    "en": "Fanjia Alley",
+    "zh-Hans": "范家巷"
    }
   },
   {
@@ -2900,7 +3218,8 @@
    "lon": 104.09669,
    "lat": 30.75492,
    "names": {
-    "en": "Liyuwan"
+    "en": "Liyuwan",
+    "zh-Hans": "鲤鱼湾"
    }
   },
   {
@@ -2909,7 +3228,8 @@
    "lon": 104.08657,
    "lat": 30.73515,
    "names": {
-    "en": "Laijiadian"
+    "en": "Laijiadian",
+    "zh-Hans": "赖家店"
    }
   },
   {
@@ -2918,7 +3238,8 @@
    "lon": 104.07367,
    "lat": 30.71538,
    "names": {
-    "en": "Shuangshuinian"
+    "en": "Shuangshuinian",
+    "zh-Hans": "双水碾"
    }
   },
   {
@@ -2927,7 +3248,8 @@
    "lon": 104.06633,
    "lat": 30.71949,
    "names": {
-    "en": "Wangjiaqiao"
+    "en": "Wangjiaqiao",
+    "zh-Hans": "王贾桥"
    }
   },
   {
@@ -2936,7 +3258,8 @@
    "lon": 104.04819,
    "lat": 30.72516,
    "names": {
-    "en": "Shaheyuan"
+    "en": "Shaheyuan",
+    "zh-Hans": "沙河源"
    }
   },
   {
@@ -2945,7 +3268,8 @@
    "lon": 104.04153,
    "lat": 30.71923,
    "names": {
-    "en": "Xinqiao"
+    "en": "Xinqiao",
+    "zh-Hans": "新桥"
    }
   },
   {
@@ -2954,7 +3278,8 @@
    "lon": 104.02772,
    "lat": 30.71066,
    "names": {
-    "en": "Huazhaobi North"
+    "en": "Huazhaobi North",
+    "zh-Hans": "花照壁北"
    }
   },
   {
@@ -2963,14 +3288,19 @@
    "lon": 104.02059,
    "lat": 30.70689,
    "names": {
-    "en": "Jinniu Park"
+    "en": "Jinniu Park",
+    "zh-Hans": "金牛公园"
    }
   },
   {
    "id": "s331",
    "name": "黄忠",
    "lon": 104.00541,
-   "lat": 30.68997
+   "lat": 30.68997,
+   "names": {
+    "zh-Hans": "黄忠",
+    "en": "Huangzhong"
+   }
   },
   {
    "id": "s332",
@@ -2978,7 +3308,8 @@
    "lon": 103.99912,
    "lat": 30.68879,
    "names": {
-    "en": "Jinsha Binhe Park"
+    "en": "Jinsha Binhe Park",
+    "zh-Hans": "金沙滨河公园"
    }
   },
   {
@@ -2987,7 +3318,8 @@
    "lon": 103.99136,
    "lat": 30.69196,
    "names": {
-    "en": "Shuxin Road"
+    "en": "Shuxin Road",
+    "zh-Hans": "蜀鑫路"
    }
   },
   {
@@ -2996,7 +3328,8 @@
    "lon": 103.79186,
    "lat": 30.75866,
    "names": {
-    "en": "Jinxing"
+    "en": "Jinxing",
+    "zh-Hans": "金星"
    }
   },
   {
@@ -3005,7 +3338,8 @@
    "lon": 103.81178,
    "lat": 30.72427,
    "names": {
-    "en": "Huangshi"
+    "en": "Huangshi",
+    "zh-Hans": "黄石"
    }
   },
   {
@@ -3014,7 +3348,8 @@
    "lon": 103.82699,
    "lat": 30.70195,
    "names": {
-    "en": "Chengdu Fifth People's Hospital"
+    "en": "Chengdu Fifth People's Hospital",
+    "zh-Hans": "市五医院"
    }
   },
   {
@@ -3023,7 +3358,8 @@
    "lon": 103.85341,
    "lat": 30.6752,
    "names": {
-    "en": "Wenquan Avenue"
+    "en": "Wenquan Avenue",
+    "zh-Hans": "温泉大道"
    }
   },
   {
@@ -3032,7 +3368,8 @@
    "lon": 103.86627,
    "lat": 30.66126,
    "names": {
-    "en": "Mingguang"
+    "en": "Mingguang",
+    "zh-Hans": "明光"
    }
   },
   {
@@ -3041,7 +3378,8 @@
    "lon": 103.95578,
    "lat": 30.57172,
    "names": {
-    "en": "East of Terminal 2 of Shuangliu International Airport"
+    "en": "East of Terminal 2 of Shuangliu International Airport",
+    "zh-Hans": "双流机场2航站楼东"
    }
   },
   {
@@ -3050,14 +3388,19 @@
    "lon": 104.00681,
    "lat": 30.50148,
    "names": {
-    "en": "Wenjiashan"
+    "en": "Wenjiashan",
+    "zh-Hans": "温家山"
    }
   },
   {
    "id": "s341",
    "name": "牧华路",
    "lon": 104.00903,
-   "lat": 30.48675
+   "lat": 30.48675,
+   "names": {
+    "zh-Hans": "牧华路",
+    "en": "Muhua Road"
+   }
   },
   {
    "id": "s342",
@@ -3065,20 +3408,29 @@
    "lon": 104.03918,
    "lat": 30.45513,
    "names": {
-    "en": "Zhengxingwan"
+    "en": "Zhengxingwan",
+    "zh-Hans": "正兴湾"
    }
   },
   {
    "id": "s343",
    "name": "红莲",
    "lon": 104.0598,
-   "lat": 30.43523
+   "lat": 30.43523,
+   "names": {
+    "zh-Hans": "红莲",
+    "en": "Honglian"
+   }
   },
   {
    "id": "s344",
    "name": "蓝家店",
    "lon": 104.10661,
-   "lat": 30.4202
+   "lat": 30.4202,
+   "names": {
+    "zh-Hans": "蓝家店",
+    "en": "Lanjiadian"
+   }
   },
   {
    "id": "s345",
@@ -3086,7 +3438,8 @@
    "lon": 104.19397,
    "lat": 30.59536,
    "names": {
-    "en": "Longquanyi Railway Station South"
+    "en": "Longquanyi Railway Station South",
+    "zh-Hans": "龙泉驿火车站南"
    }
   },
   {
@@ -3095,7 +3448,8 @@
    "lon": 104.16476,
    "lat": 30.61499,
    "names": {
-    "en": "Yushi"
+    "en": "Yushi",
+    "zh-Hans": "玉石"
    }
   },
   {
@@ -3104,7 +3458,8 @@
    "lon": 104.14056,
    "lat": 30.61545,
    "names": {
-    "en": "Hangtian Flyover"
+    "en": "Hangtian Flyover",
+    "zh-Hans": "航天立交"
    }
   },
   {
@@ -3113,7 +3468,8 @@
    "lon": 104.13518,
    "lat": 30.60841,
    "names": {
-    "en": "Haitong Street"
+    "en": "Haitong Street",
+    "zh-Hans": "海桐街"
    }
   },
   {
@@ -3122,7 +3478,8 @@
    "lon": 104.11132,
    "lat": 30.5982,
    "names": {
-    "en": "Jinyi"
+    "en": "Jinyi",
+    "zh-Hans": "锦逸"
    }
   },
   {
@@ -3131,7 +3488,8 @@
    "lon": 104.10009,
    "lat": 30.59691,
    "names": {
-    "en": "Juanzishu"
+    "en": "Juanzishu",
+    "zh-Hans": "棬子树"
    }
   },
   {
@@ -3140,7 +3498,8 @@
    "lon": 103.99718,
    "lat": 30.56664,
    "names": {
-    "en": "Xiejiadu"
+    "en": "Xiejiadu",
+    "zh-Hans": "谢家渡"
    }
   },
   {
@@ -3149,7 +3508,8 @@
    "lon": 103.98424,
    "lat": 30.56425,
    "names": {
-    "en": "Guangming"
+    "en": "Guangming",
+    "zh-Hans": "光明"
    }
   },
   {
@@ -3158,7 +3518,8 @@
    "lon": 103.9757,
    "lat": 30.56443,
    "names": {
-    "en": "Xingyue"
+    "en": "Xingyue",
+    "zh-Hans": "星月"
    }
   },
   {
@@ -3167,16 +3528,127 @@
    "lon": 103.96729,
    "lat": 30.56297,
    "names": {
-    "en": "Sisheng"
+    "en": "Sisheng",
+    "zh-Hans": "寺圣"
+   }
+  },
+  {
+   "id": "a355",
+   "name": "府城桥",
+   "lon": 104.0731875,
+   "lat": 30.5912769,
+   "names": {
+    "zh-Hans": "府城桥",
+    "en": "Fucheng Bridge"
+   }
+  },
+  {
+   "id": "a356",
+   "name": "金融城北",
+   "lon": 104.0672093,
+   "lat": 30.5910068,
+   "names": {
+    "zh-Hans": "金融城北",
+    "en": "Financial City North"
+   }
+  },
+  {
+   "id": "a357",
+   "name": "益州大道",
+   "lon": 104.0579647,
+   "lat": 30.5910484,
+   "names": {
+    "zh-Hans": "益州大道",
+    "en": "Yizhou Avenue"
+   }
+  },
+  {
+   "id": "a358",
+   "name": "新园大道",
+   "lon": 104.0372783,
+   "lat": 30.5904794,
+   "names": {
+    "zh-Hans": "新园大道",
+    "en": "Xinyuan Avenue"
+   }
+  },
+  {
+   "id": "a359",
+   "name": "石羊东",
+   "lon": 104.0306541,
+   "lat": 30.586455,
+   "names": {
+    "zh-Hans": "石羊东",
+    "en": "Shiyangdong"
+   }
+  },
+  {
+   "id": "a360",
+   "name": "大同",
+   "lon": 104.0146206,
+   "lat": 30.5752522,
+   "names": {
+    "zh-Hans": "大同",
+    "en": "Datong"
+   }
+  },
+  {
+   "id": "a361",
+   "name": "资阳临空",
+   "lon": 104.58284,
+   "lat": 30.17549,
+   "names": {
+    "zh-Hans": "资阳临空",
+    "en": "Ziyang Airport Economic Zone"
+   }
+  },
+  {
+   "id": "a362",
+   "name": "幸福大道",
+   "lon": 104.61932,
+   "lat": 30.12966,
+   "names": {
+    "zh-Hans": "幸福大道",
+    "en": "Xingfu Avenue"
+   }
+  },
+  {
+   "id": "a363",
+   "name": "苌弘广场",
+   "lon": 104.64822,
+   "lat": 30.11188,
+   "names": {
+    "zh-Hans": "苌弘广场",
+    "en": "Changhong Square"
+   }
+  },
+  {
+   "id": "a364",
+   "name": "宝台",
+   "lon": 104.67135,
+   "lat": 30.11669,
+   "names": {
+    "zh-Hans": "宝台",
+    "en": "Baotai"
+   }
+  },
+  {
+   "id": "a365",
+   "name": "资阳北站",
+   "lon": 104.67857,
+   "lat": 30.12947,
+   "names": {
+    "zh-Hans": "资阳北站",
+    "en": "Ziyang Bei Station"
    }
   }
  ],
  "lines": [
   {
    "id": "1",
-   "name": "1",
+   "name": "1号线",
    "short": "1",
-   "color": "#10069F",
+   "color": "#222A8C",
    "paths": [
     [
      "s24",
@@ -3243,12 +3715,13 @@
   },
   {
    "id": "10",
-   "name": "10",
+   "name": "10号线",
    "short": "10",
-   "color": "#003DA5",
+   "color": "#0050A3",
    "paths": [
     [
      "s142",
+     "s105",
      "s106",
      "s107",
      "s143",
@@ -3266,31 +3739,14 @@
      "s154",
      "s155",
      "s156"
-    ],
-    [
-     "s152",
-     "s151",
-     "s150",
-     "s149",
-     "s148",
-     "s118",
-     "s147",
-     "s146",
-     "s145",
-     "s144",
-     "s143",
-     "s107",
-     "s106",
-     "s105",
-     "s142"
     ]
    ]
   },
   {
    "id": "13",
-   "name": "13",
+   "name": "13号线",
    "short": "13",
-   "color": "#C5A900",
+   "color": "#CAAC1C",
    "paths": [
     [
      "s303",
@@ -3319,9 +3775,9 @@
   },
   {
    "id": "17",
-   "name": "17",
+   "name": "17号线",
    "short": "17",
-   "color": "#80E0A7",
+   "color": "#87E0AA",
    "paths": [
     [
      "s282",
@@ -3350,9 +3806,9 @@
   },
   {
    "id": "18",
-   "name": "18",
+   "name": "18号线",
    "short": "18",
-   "color": "#006272",
+   "color": "#006268",
    "paths": [
     [
      "s12",
@@ -3367,33 +3823,14 @@
      "s300",
      "s301",
      "s302"
-    ],
-    [
-     "s302",
-     "s301",
-     "s300",
-     "s299",
-     "s298",
-     "s297",
-     "s164",
-     "s158",
-     "s7",
-     "s296",
-     "s315",
-     "s12"
-    ],
-    [
-     "s302",
-     "s301",
-     "s12"
     ]
    ]
   },
   {
    "id": "19",
-   "name": "19",
+   "name": "19号线",
    "short": "19",
-   "color": "#5c88db",
+   "color": "#93A0FE",
    "paths": [
     [
      "s302",
@@ -3418,18 +3855,14 @@
      "s336",
      "s335",
      "s334"
-    ],
-    [
-     "s301",
-     "s339"
     ]
    ]
   },
   {
    "id": "2",
-   "name": "2",
+   "name": "2号线",
    "short": "2",
-   "color": "#FF5C39",
+   "color": "#EB5A35",
    "paths": [
     [
      "s25",
@@ -3470,9 +3903,9 @@
   },
   {
    "id": "27",
-   "name": "27",
+   "name": "27号线",
    "short": "27",
-   "color": "#00A3E0",
+   "color": "#0097CE",
    "paths": [
     [
      "s316",
@@ -3502,9 +3935,9 @@
   },
   {
    "id": "3",
-   "name": "3",
+   "name": "3号线",
    "short": "3",
-   "color": "#D40F7D",
+   "color": "#D5006A",
    "paths": [
     [
      "s85",
@@ -3549,9 +3982,9 @@
   },
   {
    "id": "30",
-   "name": "30",
+   "name": "30号线",
    "short": "30",
-   "color": "#f63676",
+   "color": "#F97695",
    "paths": [
     [
      "s345",
@@ -3563,7 +3996,13 @@
      "s349",
      "s350",
      "s202",
+     "a355",
+     "a356",
+     "a357",
      "s247",
+     "a358",
+     "a359",
+     "a360",
      "s277",
      "s351",
      "s352",
@@ -3575,9 +4014,9 @@
   },
   {
    "id": "4",
-   "name": "4",
+   "name": "4号线",
    "short": "4",
-   "color": "#44AF52",
+   "color": "#00AA58",
    "paths": [
     [
      "s57",
@@ -3615,9 +4054,9 @@
   },
   {
    "id": "5",
-   "name": "5",
+   "name": "5号线",
    "short": "5",
-   "color": "#BB29BB",
+   "color": "#a23e92",
    "paths": [
     [
      "s224",
@@ -3666,9 +4105,9 @@
   },
   {
    "id": "6",
-   "name": "6",
+   "name": "6号线",
    "short": "6",
-   "color": "#B36924",
+   "color": "#BE7331",
    "paths": [
     [
      "s177",
@@ -3732,9 +4171,9 @@
   },
   {
    "id": "7",
-   "name": "7",
+   "name": "7号线",
    "short": "7",
-   "color": "#6AD1E3",
+   "color": "#6DC6D6",
    "paths": [
     [
      "s119",
@@ -3774,9 +4213,9 @@
   },
   {
    "id": "8",
-   "name": "8",
+   "name": "8号线",
    "short": "8",
-   "color": "#88DD00",
+   "color": "#A6C214",
    "paths": [
     [
      "s258",
@@ -3816,9 +4255,9 @@
   },
   {
    "id": "9",
-   "name": "9",
+   "name": "9号线",
    "short": "9",
-   "color": "#FFB81C",
+   "color": "#F1AD17",
    "paths": [
     [
      "s168",
@@ -3836,6 +4275,37 @@
      "s176"
     ]
    ]
+  },
+  {
+   "id": "S3",
+   "name": "S3（资阳）线",
+   "short": "S3",
+   "color": "#9d9d9e",
+   "paths": [
+    [
+     "s300",
+     "a361",
+     "a362",
+     "a363",
+     "a364",
+     "a365"
+    ]
+   ],
+   "mode": "rail"
   }
+ ],
+ "links": [
+  [
+   "s50",
+   "s345"
+  ],
+  [
+   "s147",
+   "s339"
+  ],
+  [
+   "s8",
+   "s296"
+  ]
  ]
 }

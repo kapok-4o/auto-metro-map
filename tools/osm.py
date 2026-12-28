@@ -9,16 +9,20 @@ in tools/fixes/<city>.json and are applied on every run, each with its source:
 
     {"expected": {"lines": 5, "stations": 98, "source": "https://…"},
      "stations": [{"match": "Old", "near": [16.3, 48.2], "name": "New", "names": {"en": "New"}, "source": "https://…"},
-                  {"match": "Twin", "near": [16.4, 48.2], "merge_into": "Old", "source": "https://…"}],
+                  {"match": "Twin", "near": [16.4, 48.2], "merge_into": "Old", "source": "https://…"},
+                  {"add": true, "name": "Missing", "lon": 16.5, "lat": 48.3, "source": "https://…"}],
      "lines": [{"match": "U1", "name": "U1", "short": "U1", "color": "#e20613", "paths": [["A", "B"]], "source": "https://…"},
                {"match": "X", "drop": true, "source": "https://…"}],
-     "links": [["A", "B"]]}
+     "links": [["A", "B"]],
+     "attribution": "A credit the other sources ask for"}
 
-`near` is only needed when a name occurs twice. `paths` uses station names.
+`near` is only needed when a name occurs twice. `paths` and `links` use station
+names, or [name, near] for a name that occurs twice.
 """
 
 import json
 import math
+import re
 import sys
 import time
 import urllib.parse
@@ -27,16 +31,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 API = "https://overpass-api.de/api/interpreter"
-CITIES = {
-    # name: (south, west, north, east), filters on the route relations
-    "vienna": ((48.10, 16.18, 48.32, 16.58), '["route"="subway"]'),
-    "chengdu": ((30.30, 103.65, 30.95, 104.55), '["route"="subway"]'),
-    "london": ((51.35, -0.65, 51.73, 0.30), '["route"="subway"]'),
-    "guangzhou": ((22.55, 112.85, 23.65, 113.95), '["route"="subway"]["network"~"广州|佛山"]'),
-    "berlin": ((52.35, 13.05, 52.70, 13.80), '["route"="subway"]'),
-    "tokyo": ((35.50, 139.40, 35.95, 140.10), '["route"="subway"]["ref"~"^[A-Z]$"]["operator"~"東京地下鉄|東京都交通局"]'),
-    "paris": ((48.75, 2.15, 48.99, 2.55), '["route"="subway"]["ref"!="Orlyval"]'),
-}
+# Where to look, as a box (south, west, north, east) or a point with a radius.
+CITIES = json.loads((Path(__file__).parent / "cities.json").read_text(encoding="utf-8"))
+ROUTES = '["route"~"^(subway|light_rail|monorail)$"]'
 LANGUAGES = ("en", "zh-Hans", "ja", "de", "fr")
 STOP_ROLES = ("stop", "stop_entry_only", "stop_exit_only")
 
@@ -55,8 +52,9 @@ def fetch(city):
 
 
 def download(city):
-    (s, w, n, e), route = CITIES[city]
-    query = f"[out:json][timeout:120];relation{route}({s},{w},{n},{e});out body;node(r);out body;"
+    place = CITIES[city]
+    area = ",".join(map(str, place["box"] if "box" in place else ["around:%d" % (place["km"] * 1000), *place["at"]]))
+    query = f"[out:json][timeout:120];relation{place.get('filter', ROUTES)}({area});out body;node(r);out body;"
     request = urllib.request.Request(API, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "auto-metro-map"})
     for wait in (0, 20, 60):
         time.sleep(wait)
@@ -131,12 +129,23 @@ def build(city):
         s["lat"] = round(sum(p[1] for p in points) / len(points), 5)
         if not s["names"]:
             del s["names"]
-    network = {"name": city.title(), "attribution": "© OpenStreetMap contributors, ODbL",
+    network = {"name": CITIES[city]["name"], "attribution": "© OpenStreetMap contributors, ODbL",
                "stations": [s for s in stations if s["id"] in used], "lines": out}
     correct(network, ROOT / "fixes" / f"{city}.json")
+    for s in network["stations"]:
+        if "zh-Hans" in s.get("names", {}):
+            s["names"]["zh-Hans"] = tidy(s["names"]["zh-Hans"], s["name"])
     target = ROOT.parent / "examples" / f"{city}.json"
     target.write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(city, len(network["stations"]), "stations", len(network["lines"]), "lines:", " ".join(line["id"] for line in network["lines"]))
+
+
+def tidy(name, local):
+    """Wikidata calls every stop "X站". On a map that goes without saying."""
+    if re.search("[\u4e00-\u9fff]", local):
+        return name
+    is_terminal = re.search("bahnhof|gare|station|estaci|stazione|вокзал", local, re.I)
+    return re.sub("(地铁站|轻轨站|车站)$" if is_terminal else "(地铁站|轻轨站|火车站|车站|站)$", "", name) or name
 
 
 def correct(network, path):
@@ -144,6 +153,8 @@ def correct(network, path):
     if not path.exists():
         return
     fixes = json.loads(path.read_text(encoding="utf-8"))
+    if "attribution" in fixes:
+        network["attribution"] += ". " + fixes["attribution"]
 
     def find(name, near=None):
         found = [s for s in network["stations"] if s["name"] == name]
@@ -157,6 +168,10 @@ def correct(network, path):
 
     renamed = []
     for fix in fixes.get("stations", []):
+        if fix.get("add"):
+            added = {"id": f"a{len(network['stations']) + 1}", **{k: fix[k] for k in ("name", "lon", "lat", "names") if k in fix}}
+            network["stations"].append(added)
+            continue
         station = find(fix["match"], fix.get("near"))
         if "merge_into" in fix:
             into = find(fix["merge_into"], fix.get("into_near"))["id"]
@@ -174,6 +189,9 @@ def correct(network, path):
                 station[key] = fix.get(key, station[key])
     for station, fix in renamed:
         station["name"] = fix.get("name", station["name"])
+    def stop(name):
+        return (find(*name) if isinstance(name, list) else find(name))["id"]
+
     for fix in fixes.get("lines", []):
         lines = [line for line in network["lines"] if line["id"] == fix["match"]]
         if not lines and not fix.get("paths"):
@@ -186,12 +204,12 @@ def correct(network, path):
             network["lines"].append(line)
         line.update({k: fix[k] for k in ("id", "name", "short", "color", "mode") if k in fix})
         if fix.get("paths"):
-            line["paths"] = [[find(*n)["id"] if isinstance(n, list) else find(n)["id"] for n in p] for p in fix["paths"]]
-    network["links"] = [[find(a)["id"], find(b)["id"]] for a, b in fixes.get("links", [])]
+            line["paths"] = [[stop(n) for n in p] for p in fix["paths"]]
+    network["links"] = [[stop(a), stop(b)] for a, b in fixes.get("links", [])]
     used = {s for line in network["lines"] for p in line["paths"] for s in p}
     network["stations"] = [s for s in network["stations"] if s["id"] in used]
 
 
-for name in sys.argv[1:] or CITIES:
+for name in sys.argv[1:]:
     build(name)
     time.sleep(3)

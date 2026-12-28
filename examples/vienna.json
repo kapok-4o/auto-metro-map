@@ -1,78 +1,126 @@
 {
  "name": "Vienna",
- "attribution": "© OpenStreetMap contributors, ODbL",
+ "attribution": "© OpenStreetMap contributors, ODbL. Data source: City of Vienna, data.wien.gv.at, CC BY 4.0",
  "stations": [
   {
    "id": "s1",
    "name": "Ottakring",
    "lon": 16.31134,
-   "lat": 48.21099
+   "lat": 48.21099,
+   "names": {
+    "en": "Ottakring",
+    "zh-Hans": "奥塔克灵"
+   }
   },
   {
    "id": "s2",
    "name": "Kendlerstraße",
    "lon": 16.30914,
-   "lat": 48.20457
+   "lat": 48.20457,
+   "names": {
+    "en": "Kendlerstraße",
+    "zh-Hans": "肯德勒大街"
+   }
   },
   {
    "id": "s3",
    "name": "Hütteldorfer Straße",
    "lon": 16.31104,
-   "lat": 48.20009
+   "lat": 48.20009,
+   "names": {
+    "en": "Hütteldorfer Straße",
+    "zh-Hans": "许特尔多夫人大街"
+   }
   },
   {
    "id": "s4",
    "name": "Johnstraße",
    "lon": 16.32025,
-   "lat": 48.19763
+   "lat": 48.19763,
+   "names": {
+    "en": "Johnstraße",
+    "zh-Hans": "约翰大街"
+   }
   },
   {
    "id": "s5",
    "name": "Schweglerstraße",
    "lon": 16.32863,
-   "lat": 48.19769
+   "lat": 48.19769,
+   "names": {
+    "en": "Schweglerstraße",
+    "zh-Hans": "施韦格勒大街"
+   }
   },
   {
    "id": "s6",
    "name": "Westbahnhof",
    "lon": 16.3388,
-   "lat": 48.19631
+   "lat": 48.19631,
+   "names": {
+    "en": "Westbahnhof",
+    "zh-Hans": "维也纳西站"
+   }
   },
   {
    "id": "s7",
    "name": "Zieglergasse",
    "lon": 16.3463,
-   "lat": 48.19712
+   "lat": 48.19712,
+   "names": {
+    "en": "Zieglergasse",
+    "zh-Hans": "砖厂巷"
+   }
   },
   {
    "id": "s8",
    "name": "Neubaugasse",
    "lon": 16.35258,
-   "lat": 48.19923
+   "lat": 48.19923,
+   "names": {
+    "en": "Neubaugasse",
+    "zh-Hans": "新堡巷"
+   }
   },
   {
    "id": "s9",
    "name": "Volkstheater",
    "lon": 16.35823,
-   "lat": 48.20536
+   "lat": 48.20536,
+   "names": {
+    "en": "Volkstheater",
+    "zh-Hans": "大众剧院"
+   }
   },
   {
    "id": "s10",
    "name": "Herrengasse",
    "lon": 16.3651,
-   "lat": 48.20932
+   "lat": 48.20932,
+   "names": {
+    "en": "Herrengasse",
+    "zh-Hans": "绅士巷"
+   }
   },
   {
    "id": "s11",
    "name": "Stephansplatz",
    "lon": 16.3719,
-   "lat": 48.20831
+   "lat": 48.20831,
+   "names": {
+    "en": "Stephansplatz",
+    "zh-Hans": "史蒂芬广场"
+   }
   },
   {
    "id": "s12",
    "name": "Stubentor",
    "lon": 16.3792,
-   "lat": 48.20694
+   "lat": 48.20694,
+   "names": {
+    "en": "Stubentor",
+    "zh-Hans": "施度本门"
+   }
   },
   {
    "id": "s13",
@@ -80,524 +128,869 @@
    "lon": 16.38526,
    "lat": 48.20634,
    "names": {
-    "ja": "ランド通り"
+    "ja": "ランド通り",
+    "en": "Landstraße",
+    "zh-Hans": "兰德斯特拉塞"
    }
   },
   {
    "id": "s14",
    "name": "Rochusgasse",
    "lon": 16.39226,
-   "lat": 48.20209
+   "lat": 48.20209,
+   "names": {
+    "en": "Rochusgasse",
+    "zh-Hans": "罗克斯巷"
+   }
   },
   {
    "id": "s15",
    "name": "Kardinal-Nagl-Platz",
    "lon": 16.39986,
-   "lat": 48.1976
+   "lat": 48.1976,
+   "names": {
+    "en": "Kardinal-Nagl-Platz",
+    "zh-Hans": "卡尔迪纳尔·纳格尔广场"
+   }
   },
   {
    "id": "s16",
    "name": "Schlachthausgasse",
    "lon": 16.4066,
-   "lat": 48.19448
+   "lat": 48.19448,
+   "names": {
+    "en": "Schlachthausgasse",
+    "zh-Hans": "屠宰场巷"
+   }
   },
   {
    "id": "s17",
    "name": "Erdberg",
    "lon": 16.41413,
-   "lat": 48.19144
+   "lat": 48.19144,
+   "names": {
+    "en": "Erdberg",
+    "zh-Hans": "埃德贝格"
+   }
   },
   {
    "id": "s18",
    "name": "Gasometer",
    "lon": 16.41726,
-   "lat": 48.18489
+   "lat": 48.18489,
+   "names": {
+    "en": "Gasometer",
+    "zh-Hans": "煤气槽"
+   }
   },
   {
    "id": "s19",
    "name": "Zippererstraße",
    "lon": 16.41196,
-   "lat": 48.18025
+   "lat": 48.18025,
+   "names": {
+    "en": "Zippererstraße",
+    "zh-Hans": "齐珀勒大街"
+   }
   },
   {
    "id": "s20",
    "name": "Enkplatz",
    "lon": 16.41475,
-   "lat": 48.17473
+   "lat": 48.17473,
+   "names": {
+    "en": "Enkplatz",
+    "zh-Hans": "恩克广场"
+   }
   },
   {
    "id": "s21",
    "name": "Simmering",
    "lon": 16.42053,
-   "lat": 48.16978
+   "lat": 48.16978,
+   "names": {
+    "en": "Simmering",
+    "zh-Hans": "锡默灵"
+   }
   },
   {
    "id": "s22",
    "name": "Oberlaa",
    "lon": 16.39988,
-   "lat": 48.14232
+   "lat": 48.14232,
+   "names": {
+    "en": "Oberlaa",
+    "zh-Hans": "上拉镇"
+   }
   },
   {
    "id": "s23",
    "name": "Neulaa",
    "lon": 16.38561,
-   "lat": 48.14577
+   "lat": 48.14577,
+   "names": {
+    "en": "Neulaa",
+    "zh-Hans": "新拉镇"
+   }
   },
   {
    "id": "s24",
    "name": "Alaudagasse",
    "lon": 16.38235,
-   "lat": 48.15377
+   "lat": 48.15377,
+   "names": {
+    "en": "Alaudagasse",
+    "zh-Hans": "阿拉乌达巷"
+   }
   },
   {
    "id": "s25",
    "name": "Altes Landgut",
    "lon": 16.38324,
-   "lat": 48.1623
+   "lat": 48.1623,
+   "names": {
+    "en": "Altes Landgut",
+    "zh-Hans": "旧庄园"
+   }
   },
   {
    "id": "s26",
    "name": "Troststraße",
    "lon": 16.38028,
-   "lat": 48.16902
+   "lat": 48.16902,
+   "names": {
+    "en": "Troststraße",
+    "zh-Hans": "特罗斯特街"
+   }
   },
   {
    "id": "s27",
    "name": "Reumannplatz",
    "lon": 16.3779,
-   "lat": 48.17496
+   "lat": 48.17496,
+   "names": {
+    "en": "Reumannplatz",
+    "zh-Hans": "鲁曼广场"
+   }
   },
   {
    "id": "s28",
    "name": "Keplerplatz",
    "lon": 16.37612,
-   "lat": 48.17935
+   "lat": 48.17935,
+   "names": {
+    "en": "Keplerplatz",
+    "zh-Hans": "开普勒广场"
+   }
   },
   {
    "id": "s29",
-   "name": "Südtiroler Platz-Hauptbahnhof",
+   "name": "Südtiroler Platz-Hauptbahnhof",
    "lon": 16.37345,
-   "lat": 48.1871
+   "lat": 48.1871,
+   "names": {
+    "en": "Südtiroler Platz-Hauptbahnhof",
+    "zh-Hans": "南蒂罗尔广场-火车总站"
+   }
   },
   {
    "id": "s30",
    "name": "Taubstummengasse",
    "lon": 16.37044,
-   "lat": 48.19365
+   "lat": 48.19365,
+   "names": {
+    "en": "Taubstummengasse",
+    "zh-Hans": "聋哑巷"
+   }
   },
   {
    "id": "s31",
    "name": "Karlsplatz",
    "lon": 16.36922,
-   "lat": 48.2011
+   "lat": 48.2011,
+   "names": {
+    "en": "Karlsplatz",
+    "zh-Hans": "卡尔广场城铁"
+   }
   },
   {
    "id": "s32",
    "name": "Schwedenplatz",
    "lon": 16.37796,
-   "lat": 48.21177
+   "lat": 48.21177,
+   "names": {
+    "en": "Schwedenplatz",
+    "zh-Hans": "瑞典广场"
+   }
   },
   {
    "id": "s33",
    "name": "Nestroyplatz",
    "lon": 16.38546,
-   "lat": 48.21525
+   "lat": 48.21525,
+   "names": {
+    "en": "Nestroyplatz",
+    "zh-Hans": "奈斯特罗伊广场"
+   }
   },
   {
    "id": "s34",
    "name": "Praterstern",
    "lon": 16.39344,
-   "lat": 48.21913
+   "lat": 48.21913,
+   "names": {
+    "en": "Praterstern",
+    "zh-Hans": "普拉特史腾"
+   }
   },
   {
    "id": "s35",
    "name": "Vorgartenstraße",
    "lon": 16.40105,
-   "lat": 48.22362
+   "lat": 48.22362,
+   "names": {
+    "en": "Vorgartenstraße",
+    "zh-Hans": "前院街"
+   }
   },
   {
    "id": "s36",
    "name": "Donauinsel",
    "lon": 16.41139,
-   "lat": 48.22921
+   "lat": 48.22921,
+   "names": {
+    "en": "Donauinsel",
+    "zh-Hans": "多瑙岛"
+   }
   },
   {
    "id": "s37",
    "name": "Kaisermühlen-VIC",
    "lon": 16.41647,
-   "lat": 48.23285
+   "lat": 48.23285,
+   "names": {
+    "en": "Kaisermühlen-VIC",
+    "zh-Hans": "皇帝磨坊-维也纳国际中心"
+   }
   },
   {
    "id": "s38",
    "name": "Alte Donau",
    "lon": 16.42477,
-   "lat": 48.23827
+   "lat": 48.23827,
+   "names": {
+    "en": "Alte Donau",
+    "zh-Hans": "旧多瑙"
+   }
   },
   {
    "id": "s39",
    "name": "Kagran",
    "lon": 16.43291,
-   "lat": 48.24299
+   "lat": 48.24299,
+   "names": {
+    "en": "Kagran",
+    "zh-Hans": "卡格兰"
+   }
   },
   {
    "id": "s40",
    "name": "Kagraner Platz",
    "lon": 16.44327,
-   "lat": 48.25025
+   "lat": 48.25025,
+   "names": {
+    "en": "Kagraner Platz",
+    "zh-Hans": "卡格兰广场"
+   }
   },
   {
    "id": "s41",
    "name": "Rennbahnweg",
    "lon": 16.44965,
-   "lat": 48.2576
+   "lat": 48.2576,
+   "names": {
+    "en": "Rennbahnweg",
+    "zh-Hans": "雷恩邦街"
+   }
   },
   {
    "id": "s42",
    "name": "Aderklaaer Straße",
    "lon": 16.45163,
-   "lat": 48.26343
+   "lat": 48.26343,
+   "names": {
+    "en": "Aderklaaer Straße",
+    "zh-Hans": "阿德克拉街"
+   }
   },
   {
    "id": "s43",
    "name": "Großfeldsiedlung",
    "lon": 16.44786,
-   "lat": 48.2711
+   "lat": 48.2711,
+   "names": {
+    "en": "Großfeldsiedlung",
+    "zh-Hans": "格洛斯菲德社区"
+   }
   },
   {
    "id": "s44",
    "name": "Leopoldau",
    "lon": 16.45212,
-   "lat": 48.27759
+   "lat": 48.27759,
+   "names": {
+    "en": "Leopoldau",
+    "zh-Hans": "利奥波道"
+   }
   },
   {
    "id": "s45",
    "name": "Museumsquartier",
    "lon": 16.36122,
-   "lat": 48.20271
+   "lat": 48.20271,
+   "names": {
+    "en": "Museumsquartier",
+    "zh-Hans": "博物馆区"
+   }
   },
   {
    "id": "s46",
    "name": "Rathaus",
    "lon": 16.35545,
-   "lat": 48.21032
+   "lat": 48.21032,
+   "names": {
+    "en": "Rathaus",
+    "zh-Hans": "市政厅"
+   }
   },
   {
    "id": "s47",
    "name": "Schottentor",
    "lon": 16.36303,
-   "lat": 48.21511
+   "lat": 48.21511,
+   "names": {
+    "en": "Schottentor",
+    "zh-Hans": "夏登托尔"
+   }
   },
   {
    "id": "s48",
    "name": "Schottenring",
    "lon": 16.37229,
-   "lat": 48.21713
+   "lat": 48.21713,
+   "names": {
+    "en": "Schottenring",
+    "zh-Hans": "苏格兰环路"
+   }
   },
   {
    "id": "s49",
    "name": "Taborstraße",
    "lon": 16.38132,
-   "lat": 48.21922
+   "lat": 48.21922,
+   "names": {
+    "en": "Taborstraße",
+    "zh-Hans": "塔博尔街"
+   }
   },
   {
    "id": "s50",
    "name": "Messe-Prater",
    "lon": 16.40494,
-   "lat": 48.21778
+   "lat": 48.21778,
+   "names": {
+    "en": "Messe-Prater",
+    "zh-Hans": "普拉特展览馆"
+   }
   },
   {
    "id": "s51",
    "name": "Krieau",
    "lon": 16.41374,
-   "lat": 48.21469
+   "lat": 48.21469,
+   "names": {
+    "en": "Krieau",
+    "zh-Hans": "克里奥"
+   }
   },
   {
    "id": "s52",
    "name": "Stadion",
    "lon": 16.42051,
-   "lat": 48.21049
+   "lat": 48.21049,
+   "names": {
+    "en": "Stadion",
+    "zh-Hans": "体育场"
+   }
   },
   {
    "id": "s53",
    "name": "Donaumarina",
    "lon": 16.43146,
-   "lat": 48.20638
+   "lat": 48.20638,
+   "names": {
+    "en": "Donaumarina",
+    "zh-Hans": "多瑙码头"
+   }
   },
   {
    "id": "s54",
    "name": "Donaustadtbrücke",
    "lon": 16.44016,
-   "lat": 48.2118
+   "lat": 48.2118,
+   "names": {
+    "en": "Donaustadtbrücke",
+    "zh-Hans": "多瑙城桥"
+   }
   },
   {
    "id": "s55",
    "name": "Stadlau",
    "lon": 16.44956,
-   "lat": 48.21977
+   "lat": 48.21977,
+   "names": {
+    "en": "Stadlau",
+    "zh-Hans": "斯塔德劳"
+   }
   },
   {
    "id": "s56",
    "name": "Hardeggasse",
    "lon": 16.45775,
-   "lat": 48.2209
+   "lat": 48.2209,
+   "names": {
+    "en": "Hardeggasse",
+    "zh-Hans": "哈德巷"
+   }
   },
   {
    "id": "s57",
    "name": "Donauspital",
    "lon": 16.46665,
-   "lat": 48.21942
+   "lat": 48.21942,
+   "names": {
+    "en": "Donauspital",
+    "zh-Hans": "多瑙医院"
+   }
   },
   {
    "id": "s58",
    "name": "Aspernstraße",
    "lon": 16.47491,
-   "lat": 48.22257
+   "lat": 48.22257,
+   "names": {
+    "en": "Aspernstraße",
+    "zh-Hans": "阿斯珀恩大街"
+   }
   },
   {
    "id": "s59",
    "name": "Lina-Loos-Platz",
    "lon": 16.47857,
-   "lat": 48.22844
+   "lat": 48.22844,
+   "names": {
+    "en": "Lina-Loos-Platz"
+   }
   },
   {
    "id": "s60",
    "name": "Hausfeldstraße",
    "lon": 16.48563,
-   "lat": 48.23341
+   "lat": 48.23341,
+   "names": {
+    "en": "Hausfeldstraße",
+    "zh-Hans": "豪斯菲尔德大街"
+   }
   },
   {
    "id": "s61",
    "name": "Aspern Nord",
    "lon": 16.50449,
-   "lat": 48.2345
+   "lat": 48.2345,
+   "names": {
+    "en": "Aspern Nord",
+    "zh-Hans": "阿斯珀恩北"
+   }
   },
   {
    "id": "s62",
    "name": "Seestadt",
    "lon": 16.50841,
-   "lat": 48.22627
+   "lat": 48.22627,
+   "names": {
+    "en": "Seestadt",
+    "zh-Hans": "湖滨城"
+   }
   },
   {
    "id": "s63",
    "name": "Hütteldorf",
    "lon": 16.26084,
-   "lat": 48.19697
+   "lat": 48.19697,
+   "names": {
+    "en": "Hütteldorf",
+    "zh-Hans": "许特尔多夫"
+   }
   },
   {
    "id": "s64",
-   "name": "Ober St. Veit",
+   "name": "Ober St. Veit",
    "lon": 16.27616,
-   "lat": 48.19224
+   "lat": 48.19224,
+   "names": {
+    "en": "Ober St. Veit",
+    "zh-Hans": "上圣法伊特"
+   }
   },
   {
    "id": "s65",
    "name": "Unter St. Veit",
    "lon": 16.28599,
-   "lat": 48.19112
+   "lat": 48.19112,
+   "names": {
+    "en": "Unter St. Veit",
+    "zh-Hans": "下圣法伊特"
+   }
   },
   {
    "id": "s66",
    "name": "Braunschweiggasse",
    "lon": 16.29582,
-   "lat": 48.18941
+   "lat": 48.18941,
+   "names": {
+    "en": "Braunschweiggasse",
+    "zh-Hans": "布蓝兹维巷"
+   }
   },
   {
    "id": "s67",
    "name": "Hietzing",
    "lon": 16.30458,
-   "lat": 48.18758
+   "lat": 48.18758,
+   "names": {
+    "en": "Hietzing",
+    "zh-Hans": "希青"
+   }
   },
   {
    "id": "s68",
    "name": "Schönbrunn",
    "lon": 16.31894,
-   "lat": 48.18605
+   "lat": 48.18605,
+   "names": {
+    "en": "Schönbrunn",
+    "zh-Hans": "美泉宫"
+   }
   },
   {
    "id": "s69",
    "name": "Meidling Hauptstraße",
    "lon": 16.32792,
-   "lat": 48.18364
+   "lat": 48.18364,
+   "names": {
+    "en": "Meidling Hauptstraße",
+    "zh-Hans": "迈德灵大街"
+   }
   },
   {
    "id": "s70",
    "name": "Längenfeldgasse",
    "lon": 16.33501,
-   "lat": 48.18487
+   "lat": 48.18487,
+   "names": {
+    "en": "Längenfeldgasse",
+    "zh-Hans": "伦根弗尔德巷"
+   }
   },
   {
    "id": "s71",
    "name": "Margaretengürtel",
    "lon": 16.34303,
-   "lat": 48.18849
+   "lat": 48.18849,
+   "names": {
+    "en": "Margaretengürtel",
+    "zh-Hans": "玛格丽滕古尔特尔站"
+   }
   },
   {
    "id": "s72",
    "name": "Pilgramgasse",
    "lon": 16.35428,
-   "lat": 48.19213
+   "lat": 48.19213,
+   "names": {
+    "en": "Pilgramgasse",
+    "zh-Hans": "皮尔格拉姆巷"
+   }
   },
   {
    "id": "s73",
    "name": "Kettenbrückengasse",
    "lon": 16.35806,
-   "lat": 48.19663
+   "lat": 48.19663,
+   "names": {
+    "en": "Kettenbrückengasse",
+    "zh-Hans": "链桥巷"
+   }
   },
   {
    "id": "s74",
    "name": "Stadtpark",
    "lon": 16.37972,
-   "lat": 48.20289
+   "lat": 48.20289,
+   "names": {
+    "en": "Stadtpark",
+    "zh-Hans": "城市公园"
+   }
   },
   {
    "id": "s75",
    "name": "Roßauer Lände",
    "lon": 16.36757,
-   "lat": 48.22234
+   "lat": 48.22234,
+   "names": {
+    "en": "Roßauer Lände",
+    "zh-Hans": "罗斯奥尔兰德"
+   }
   },
   {
    "id": "s76",
    "name": "Friedensbrücke",
    "lon": 16.36398,
-   "lat": 48.22784
+   "lat": 48.22784,
+   "names": {
+    "en": "Friedensbrücke",
+    "zh-Hans": "和平桥"
+   }
   },
   {
    "id": "s77",
    "name": "Spittelau",
    "lon": 16.35834,
-   "lat": 48.23519
+   "lat": 48.23519,
+   "names": {
+    "en": "Spittelau",
+    "zh-Hans": "斯皮特劳"
+   }
   },
   {
    "id": "s78",
    "name": "Heiligenstadt",
    "lon": 16.3656,
-   "lat": 48.24815
+   "lat": 48.24815,
+   "names": {
+    "en": "Heiligenstadt",
+    "zh-Hans": "海利根施塔特"
+   }
   },
   {
    "id": "s79",
    "name": "Siebenhirten",
    "lon": 16.30984,
-   "lat": 48.1305
+   "lat": 48.1305,
+   "names": {
+    "en": "Siebenhirten",
+    "zh-Hans": "七牧人"
+   }
   },
   {
    "id": "s80",
    "name": "Perfektastraße",
    "lon": 16.31325,
-   "lat": 48.13662
+   "lat": 48.13662,
+   "names": {
+    "en": "Perfektastraße",
+    "zh-Hans": "佩尔费克塔大街"
+   }
   },
   {
    "id": "s81",
    "name": "Erlaaer Straße",
    "lon": 16.31653,
-   "lat": 48.14199
+   "lat": 48.14199,
+   "names": {
+    "en": "Erlaaer Straße",
+    "zh-Hans": "埃尔拉大街"
+   }
   },
   {
    "id": "s82",
    "name": "Alterlaa",
    "lon": 16.31684,
-   "lat": 48.1505
+   "lat": 48.1505,
+   "names": {
+    "en": "Alterlaa",
+    "zh-Hans": "阿尔特拉"
+   }
   },
   {
    "id": "s83",
    "name": "Am Schöpfwerk",
    "lon": 16.32421,
-   "lat": 48.16068
+   "lat": 48.16068,
+   "names": {
+    "en": "Am Schöpfwerk",
+    "zh-Hans": "阿姆肖普夫韦尔克"
+   }
   },
   {
    "id": "s84",
    "name": "Tscherttegasse",
    "lon": 16.32779,
-   "lat": 48.16498
+   "lat": 48.16498,
+   "names": {
+    "en": "Tscherttegasse",
+    "zh-Hans": "切尔特巷"
+   }
   },
   {
    "id": "s85",
    "name": "Bahnhof Meidling",
    "lon": 16.33142,
-   "lat": 48.17353
+   "lat": 48.17353,
+   "names": {
+    "en": "Bahnhof Meidling",
+    "zh-Hans": "迈德灵站"
+   }
   },
   {
    "id": "s86",
    "name": "Niederhofstraße",
    "lon": 16.33115,
-   "lat": 48.18077
+   "lat": 48.18077,
+   "names": {
+    "en": "Niederhofstraße",
+    "zh-Hans": "尼德霍夫大街"
+   }
   },
   {
    "id": "s87",
    "name": "Gumpendorfer Straße",
    "lon": 16.33755,
-   "lat": 48.19074
+   "lat": 48.19074,
+   "names": {
+    "en": "Gumpendorfer Straße",
+    "zh-Hans": "贡彭多夫大街"
+   }
   },
   {
    "id": "s88",
    "name": "Burggasse-Stadthalle",
    "lon": 16.33721,
-   "lat": 48.20329
+   "lat": 48.20329,
+   "names": {
+    "en": "Burggasse-Stadthalle",
+    "zh-Hans": "城堡巷-城市大厅"
+   }
   },
   {
    "id": "s89",
    "name": "Thaliastraße",
    "lon": 16.33801,
-   "lat": 48.2078
+   "lat": 48.2078,
+   "names": {
+    "en": "Thaliastraße",
+    "zh-Hans": "塔利亚大街"
+   }
   },
   {
    "id": "s90",
    "name": "Josefstädter Straße",
    "lon": 16.33916,
-   "lat": 48.21147
+   "lat": 48.21147,
+   "names": {
+    "en": "Josefstädter Straße",
+    "zh-Hans": "约瑟夫城大街"
+   }
   },
   {
    "id": "s91",
    "name": "Alser Straße",
    "lon": 16.34183,
-   "lat": 48.2168
+   "lat": 48.2168,
+   "names": {
+    "en": "Alser Straße",
+    "zh-Hans": "阿尔瑟大街"
+   }
   },
   {
    "id": "s92",
    "name": "Michelbeuern-AKH",
    "lon": 16.34424,
-   "lat": 48.22124
+   "lat": 48.22124,
+   "names": {
+    "en": "Michelbeuern-AKH",
+    "zh-Hans": "米歇尔博伊恩-维也纳总医院"
+   }
   },
   {
    "id": "s93",
    "name": "Währinger Straße-Volksoper",
    "lon": 16.34951,
-   "lat": 48.22559
+   "lat": 48.22559,
+   "names": {
+    "en": "Währinger Straße-Volksoper",
+    "zh-Hans": "瓦林格大街-大众剧院"
+   }
   },
   {
    "id": "s94",
    "name": "Nußdorfer Straße",
    "lon": 16.35245,
-   "lat": 48.23133
+   "lat": 48.23133,
+   "names": {
+    "en": "Nußdorfer Straße",
+    "zh-Hans": "努斯多夫大街"
+   }
   },
   {
    "id": "s95",
    "name": "Jägerstraße",
    "lon": 16.36868,
-   "lat": 48.23522
+   "lat": 48.23522,
+   "names": {
+    "en": "Jägerstraße",
+    "zh-Hans": "耶格尔大街"
+   }
   },
   {
    "id": "s96",
    "name": "Dresdner Straße",
    "lon": 16.38011,
-   "lat": 48.23724
+   "lat": 48.23724,
+   "names": {
+    "en": "Dresdner Straße",
+    "zh-Hans": "德勒斯登大街"
+   }
   },
   {
    "id": "s97",
    "name": "Handelskai",
    "lon": 16.38566,
-   "lat": 48.24185
+   "lat": 48.24185,
+   "names": {
+    "en": "Handelskai",
+    "zh-Hans": "汉德尔斯凯"
+   }
   },
   {
    "id": "s98",
    "name": "Neue Donau",
    "lon": 16.39471,
-   "lat": 48.2463
+   "lat": 48.2463,
+   "names": {
+    "en": "Neue Donau",
+    "zh-Hans": "新多瑙河"
+   }
   },
   {
    "id": "s99",
    "name": "Floridsdorf",
    "lon": 16.40045,
-   "lat": 48.25622
+   "lat": 48.25622,
+   "names": {
+    "en": "Floridsdorf",
+    "zh-Hans": "弗洛里茨多夫"
+   }
   }
  ],
  "lines": [
@@ -761,5 +1154,6 @@
     ]
    ]
   }
- ]
+ ],
+ "links": []
 }

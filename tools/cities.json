@@ -1,0 +1,5 @@
+{
+ "vienna": {"name": "Vienna", "box": [48.1, 16.18, 48.32, 16.58], "filter": "[\"route\"=\"subway\"]"},
+ "london": {"name": "London", "box": [51.35, -0.65, 51.73, 0.3], "filter": "[\"route\"=\"subway\"]"},
+ "chengdu": {"name": "Chengdu", "box": [30.3, 103.65, 30.95, 104.55], "filter": "[\"route\"=\"subway\"]"}
+}
