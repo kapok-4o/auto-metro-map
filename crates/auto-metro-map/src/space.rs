@@ -13,6 +13,7 @@ use crate::{
 };
 use std::{collections::BTreeMap, f64::consts::SQRT_2};
 
+pub(crate) mod compact;
 mod packing;
 pub(crate) mod paper;
 

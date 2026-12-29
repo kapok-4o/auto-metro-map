@@ -3,6 +3,11 @@
 /// Baseline distance between consecutive rows, in multiples of the text size.
 pub(crate) const LEADING: f64 = 1.15;
 
+/// Height of the box reserved for a station name, including its clearance.
+pub(crate) fn name_height(rows: usize, text_size: f64) -> f64 {
+    (1.1 + LEADING * rows.saturating_sub(1) as f64) * text_size
+}
+
 pub(crate) fn cjk(c: char) -> bool {
     matches!(c as u32, 0x1100..=0x11ff | 0x2e80..=0xa4cf | 0xa960..=0xa97f | 0xac00..=0xd7ff |
         0xf900..=0xfaff | 0xfe30..=0xfe6f | 0xff01..=0xff60 | 0x20000..=0x323af)

@@ -28,6 +28,9 @@ On the command line:
 cargo run --release --example draw -- examples/vienna.json map.svg
 ```
 
+Add `--aspect 0.72` for a portrait sheet. The JSON quality report includes
+`label_fill`, the fraction of the page covered by station name boxes.
+
 As a Rust library:
 
 ```rust

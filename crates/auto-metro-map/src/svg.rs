@@ -312,6 +312,7 @@ struct NameBox {
     bounds: Rect,
     axis: Point,
     half: Point,
+    ink_half: Point,
 }
 
 impl NameBox {
@@ -334,6 +335,30 @@ impl NameBox {
         let d = delta(rect.center(), self.bounds.center());
         [self.axis, right(self.axis)].into_iter().zip(self.half).all(|(axis, half)| dot(d, axis).abs() <= rect.reach(axis) + half)
     }
+
+    fn ink_extent(&self, axis: Point) -> f64 {
+        self.ink_half[0] * dot(axis, self.axis).abs() + self.ink_half[1] * dot(axis, right(self.axis)).abs()
+    }
+}
+
+fn names_clear(names: &[NameBox], gap: f64) -> bool {
+    let mut rows: Vec<_> = names.iter().collect();
+    rows.sort_unstable_by(|a, b| a.bounds.min[0].total_cmp(&b.bounds.min[0]));
+    for (i, a) in rows.iter().enumerate() {
+        for &b in rows[i + 1..].iter().take_while(|b| b.bounds.min[0] < a.bounds.max[0] + gap) {
+            if a.station == b.station || a.bounds.min[1] > b.bounds.max[1] + gap || b.bounds.min[1] > a.bounds.max[1] + gap {
+                continue;
+            }
+            let d = delta(a.bounds.center(), b.bounds.center());
+            if [a.axis, right(a.axis), b.axis, right(b.axis)]
+                .into_iter()
+                .all(|axis| dot(d, axis).abs() < a.ink_extent(axis) + b.ink_extent(axis) + gap)
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 // Measure collision geometry without constructing markup for every candidate.
@@ -383,6 +408,7 @@ struct Drawing {
     drawn_walks: Vec<[usize; 2]>,
     occupied: Vec<Rect>,
     names: Vec<NameBox>,
+    name_area: f64,
     #[cfg(test)]
     painted: Vec<Label>,
 }
@@ -477,9 +503,11 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
     if !single {
         drawing.body.push('>');
     }
+    let mut widest = 0_f64;
     for (i, row) in label.text.iter().enumerate() {
         let dy = i as f64 * LEADING * size;
         let w = text_width(row, size);
+        widest = widest.max(w);
         if !single {
             let _ = write!(drawing.body, r#"<tspan x="{x}" y="{}""#, Num(at[1] + dy));
         }
@@ -498,8 +526,15 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
         let half = [w * 0.5 + size * 0.18, size * 0.88];
         let extent = [dot(half, [c, s]), dot(half, [s, c])];
         let bounds = Rect::centered(center, extent.map(|v| 2.0 * v));
-        drawing.names.push(NameBox { station: label.station.clone(), bounds, axis: [cos, sin], half });
+        drawing.names.push(NameBox {
+            station: label.station.clone(),
+            bounds,
+            axis: [cos, sin],
+            half,
+            ink_half: [w * 0.5, size * 0.5],
+        });
     }
+    drawing.name_area += widest * crate::text::name_height(label.text.len(), size);
     drawing.body.push_str("</text>");
 }
 
@@ -649,16 +684,25 @@ fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
     Page { drawing, walks, water_bounds, bounds, nominal, ink }
 }
 
-// The layout does the stretching. Use a small margin adjustment for the
-// final difference caused by typesetting and placing the legend.
-fn paper(mut bounds: Rect, target: Option<f64>) -> Rect {
+// Absorb small differences from typesetting and the legend at the edge
+// of the sheet. More distant proportions need a different layout.
+fn paper(mut bounds: Rect, target: Option<f64>, final_margin: bool) -> Rect {
     let [w, h] = delta(bounds.max, bounds.min);
     if let Some(target) = target.filter(|r| r.is_finite() && *r > 0.) {
         let factor = w / h / target;
-        if (1. / 1.015..=1.015).contains(&factor) {
-            let (axis, extra) = if factor < 1. { (0, h * target - w) } else { (1, w / target - h) };
-            bounds.min[axis] -= 0.5 * extra;
-            bounds.max[axis] += 0.5 * extra;
+        let ratio = if (1. / 1.015..=1.015).contains(&factor) {
+            target
+        } else if final_margin && factor > 1. && factor <= 1.07 {
+            (w / h).min(target * 1.027)
+        } else if final_margin && (1. / 1.07..1.).contains(&factor) {
+            (w / h).max(target * 0.973)
+        } else {
+            return bounds;
+        };
+        let (axis, extra) = if ratio > w / h { (0, h * ratio - w) } else { (1, w / ratio - h) };
+        if extra > 0. {
+            bounds.min[axis] -= extra * 0.5;
+            bounds.max[axis] += extra * 0.5;
         }
     }
     bounds
@@ -667,12 +711,22 @@ fn paper(mut bounds: Rect, target: Option<f64>) -> Rect {
 pub(crate) struct PageDetails {
     pub size: Point,
     pub nominal_size: Point,
+    pub name_area: f64,
     pub badges: Vec<[usize; 2]>,
     pub walks: Vec<[usize; 2]>,
     pub missing_badges: Vec<[usize; 2]>,
 }
 
 impl PageDetails {
+    pub(crate) fn label_fill(&self, target: Option<f64>) -> f64 {
+        let [w, h] = page_size(self.size, target);
+        if w > 0. && h > 0. {
+            self.name_area / (w * h)
+        } else {
+            0.
+        }
+    }
+
     pub(crate) fn omissions(&self, map: &Map) -> Option<PaperOmissions> {
         let termini = self
             .missing_badges
@@ -689,16 +743,34 @@ impl PageDetails {
     }
 }
 
-pub(crate) fn page_details(map: &Map, text_size: f64, target: Option<f64>) -> PageDetails {
+fn measure_page(map: &Map, text_size: f64, target: Option<f64>) -> Page {
     let (local, _) = local_map(map, DEFAULT_SCALE);
-    let page = page(&local, &Theme { text_size, ..Theme::default() }, target, false);
-    PageDetails {
-        size: delta(page.bounds.max, page.bounds.min),
-        nominal_size: delta(page.nominal.max, page.nominal.min),
-        badges: page.drawing.badges,
-        walks: page.drawing.drawn_walks,
-        missing_badges: page.drawing.missing_badges,
+    page(&local, &Theme { text_size, ..Theme::default() }, target, false)
+}
+
+impl Page {
+    fn details(self) -> PageDetails {
+        PageDetails {
+            size: delta(self.bounds.max, self.bounds.min),
+            nominal_size: delta(self.nominal.max, self.nominal.min),
+            name_area: self.drawing.name_area,
+            badges: self.drawing.badges,
+            walks: self.drawing.drawn_walks,
+            missing_badges: self.drawing.missing_badges,
+        }
     }
+}
+
+pub(crate) fn page_details(map: &Map, text_size: f64, target: Option<f64>) -> PageDetails {
+    measure_page(map, text_size, target).details()
+}
+
+pub(crate) fn compact_page_details(map: &Map, text_size: f64, target: Option<f64>) -> Option<PageDetails> {
+    let page = measure_page(map, text_size, target);
+    // Check the names after labels have made room for walking links.
+    // The extra thousandth of a cell covers SVG coordinate rounding.
+    let gap = (2. * crate::label::PAD + 0.001) * DEFAULT_SCALE;
+    names_clear(&page.drawing.names, gap).then(|| page.details())
 }
 
 pub(crate) fn fitted_aspect([w, h]: Point, target: f64) -> f64 {
@@ -707,7 +779,17 @@ pub(crate) fn fitted_aspect([w, h]: Point, target: f64) -> f64 {
 }
 
 pub(crate) fn page_size(size: Point, target: Option<f64>) -> Point {
-    let bounds = paper(Rect::between([0.; 2], size), target);
+    rounded_page_size(size, target, true)
+}
+
+// Compare the underlying geometry before spending the last bit of room
+// at the edge of the sheet.
+pub(crate) fn search_page_size(size: Point, target: f64) -> Point {
+    rounded_page_size(size, Some(target), false)
+}
+
+fn rounded_page_size(size: Point, target: Option<f64>, final_margin: bool) -> Point {
+    let bounds = paper(Rect::between([0.; 2], size), target, final_margin);
     delta(bounds.max, bounds.min).map(|n| hundredths(n) as f64 / 100.)
 }
 
@@ -745,7 +827,7 @@ pub fn render(map: &Map, theme: &Theme) -> String {
     let target = map.aspect.map(|fit| fit.target);
     let Page { drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
         page(&map, theme, target, true);
-    let Rect { min: [x, y], max: [x2, y2] } = paper(bounds, target);
+    let Rect { min: [x, y], max: [x2, y2] } = paper(bounds, target, true);
     let clear = |a, b| drawing.clear(Rect::between(a, b));
     let Rect { min: [left, top], max: [right, bottom] } = water_bounds;
     let water = crate::water::render(&map, [scale, width, size, left, top, right, bottom], bg.light() < 0.18, escape, clear);

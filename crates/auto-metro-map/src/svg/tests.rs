@@ -6,6 +6,32 @@ use super::{
     tracks::courses,
 };
 
+#[test]
+fn label_fill_uses_typeset_station_boxes_and_the_svg_viewbox() {
+    let net: crate::Network = serde_json::from_str(include_str!("../../../../examples/tiny.json")).unwrap();
+    let mut map = crate::lay_out(&net, &Default::default()).unwrap();
+    map.labels = vec![Label {
+        station: map.stations[0].id.clone(),
+        at: [5., 6.],
+        angle: -45.,
+        text: vec!["WW".into(), "i".into()],
+        font_scale: Some(1.5),
+        ..Default::default()
+    }];
+    let theme = Theme { text_size: 0.4, ..Theme::light() };
+    let graph = crate::graph::build(&net).unwrap();
+    for target in [None, Some(0.72)] {
+        map.aspect = target.map(|target| crate::AspectFit::new(target, target));
+        let svg = render(&map, &theme);
+        let view = svg.split_once("viewBox=\"").unwrap().1.split('"').next().unwrap();
+        let dimensions: Vec<f64> = view.split_whitespace().map(|s| s.parse().unwrap()).collect();
+        let size = 0.4 * 1.5 * 40.;
+        let expected = (2. * 0.94 * size) * ((1.1 + 1.15) * size) / (dimensions[2] * dimensions[3]);
+        let report = crate::quality::measure_with_text_size(&net, &graph, &map, theme.text_size);
+        assert!((report.label_fill - expected).abs() < 1e-12);
+    }
+}
+
 // Keep the crate dependency-free beyond serde. Where libxml is installed,
 // also check the complete document with an independent XML parser.
 fn parse_xml(svg: &str) {

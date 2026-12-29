@@ -75,7 +75,33 @@ estimates in grid cells. Each station name row in the SVG has a
 `textLength` matching that width, rounded to a hundredth of a pixel.
 Glyph outlines still depend on the installed font.
 
+The report's `label_fill` is the sum of the station name box areas divided
+by the SVG viewBox area, as a fraction. A name box has the width of its
+longest row and the height reserved by the label placer (1.1 text sizes
+plus the baseline gaps between rows). Rotating a box leaves its area
+unchanged. The measurement uses the painted names, including any wrapping
+needed at walking transfers, and includes the legend and margins in the
+page area. Continuations, terminal badges, and river names contribute only
+to the page area.
+
 ### Paper and station names
+
+`space` can shorten a finished drawing with a smaller stop pitch and
+another label pass. This gives long names on horizontal tracks a chance
+to use a consistent diagonal angle. The reduction keeps every name,
+the physical clearance, and the ring shape.
+When a cut shortens the jog into a crossing to less than one cell, the
+spacing solver opens that jog again with the ring geometry held in place.
+
+The local pass looks for room along the horizontal, vertical and diagonal
+axes. A segment that crosses the direction of motion carries both ends
+together. A segment along the direction can give up part of its length.
+Track, marker and name projections limit the relative motion of nearby
+objects. A tight corridor can hold its width while another corridor moves.
+Station intervals below the typical pitch keep their space during the cut.
+Ordinary stops on a straight run can then spread evenly between fixed
+endpoints. On a requested sheet, the horizontal and vertical reductions
+share the space available on both axes.
 
 `Options::target_aspect_ratio` is the requested width divided by height.
 The natural drawing provides a reference for geometry and spacing. Paper
@@ -85,19 +111,22 @@ projection gives the interchange district more room and compacts
 single-service branches beyond it. The graph keeps its crossings and the
 order of its incident tracks. Further candidates use the measured
 proportions to refine the projection and the spacing solve. A diagonal
-terminal run can turn to follow a tall page edge. A quarter turn of the
-whole drawing is also tried when the proportions favor it, with new
-label placement.
+terminal run can turn to follow a tall page edge. A sparse branch can
+also pivot at a stop and keep its internal station spacing. A quarter
+turn of the whole drawing is tried when the proportions favor it,
+with new label placement.
 
-For small corrections, axial track can lengthen while diagonal pieces
-translate. Each affected stop interval has a budget based on 1.5 times its
+The sheet first tries shortening its long side. For a final correction,
+axial track can lengthen while diagonal pieces translate. Each affected
+stop interval has a budget based on 1.5 times its
 service median. A split at a bend or crossing shares that budget, and a
 shared track uses the most restrictive service. Cycles and close parallel
 tracks move together, and reflections share the correction on both sides.
 
 The painted bounds include placed labels, continuation signs and the
 legend. The legend can move to another side of the page. A small margin
-adjustment can absorb the remaining difference from typesetting. The
+adjustment can absorb the remaining difference from typesetting near
+the requested proportions. The
 optional `Map::aspect` gives the target, actual SVG ratio and signed
 relative error. A rigid layout can fall short. Use the layout's base
 `text_size` in the rendering theme when measuring the fitted page.

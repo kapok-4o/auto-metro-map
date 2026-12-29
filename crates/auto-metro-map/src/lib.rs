@@ -110,9 +110,19 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
         .collect();
     candidate.map.protected_walks.sort_unstable();
     candidate.map.protected_walks.dedup();
-    if let Some(target) = options.target_aspect_ratio {
-        candidate = space::paper::fit(&sorted, &graph, options, &requests, candidate, target);
-    }
+    let bend_limit = if options.target_aspect_ratio.is_some() {
+        candidate.report.bends.saturating_mul(11) / 10
+    } else {
+        candidate.report.bends.saturating_add(1)
+    };
+    let (mut candidate, page) = if let Some(target) = options.target_aspect_ratio {
+        space::paper::fit(&sorted, &graph, options, &requests, candidate, target)
+    } else {
+        let page = svg::page_details(&candidate.map, options.text_size, None);
+        candidate.report.label_fill = page.label_fill(None);
+        (candidate, page)
+    };
+    space::compact::tighten(&sorted, &graph, options, &requests, &mut candidate, page, bend_limit);
     let Candidate { mut map, report, .. } = candidate;
     if map.continuations.len() != requests.len() {
         return Err(Error::NoLayout.into());
@@ -149,6 +159,7 @@ fn canonical_network(mut network: Network) -> Network {
 }
 
 // Keep feedback from a rejected drawing separate from the map we return.
+#[derive(Clone)]
 struct Candidate {
     map: Map,
     report: quality::Report,
@@ -170,7 +181,7 @@ impl Candidate {
             label::place_with_continuations(network, graph, geometry, &order, options, requests, |n| mixed.push(n));
         let mut map = Map::assemble(network, graph, geometry, &order, labels);
         map.continuations = signs;
-        let report = quality::measure_with_text_size(network, graph, &map, options.text_size);
+        let report = quality::measure_geometry(network, graph, &map, options.text_size);
         // Lexicographic comparison protects the busiest interchange
         // even against several less important omissions.
         let mut lost: Vec<_> = crowded.iter().map(|&i| graph.nodes[i].lines.len()).collect();
@@ -325,7 +336,7 @@ fn finish(
         best.consider(choose_spacing(network, graph, routed, options, requests));
     }
     if best.report.hard_violations == 0 {
-        if let Some(open) = route::open_folds(graph, &best.map) {
+        if let Some(open) = route::open_folds(graph, &best.map, false) {
             let revised = Candidate::measure(network, graph, &open, options, requests);
             if revised.report.hard_violations == 0
                 && revised.map.continuations.len() >= best.map.continuations.len()

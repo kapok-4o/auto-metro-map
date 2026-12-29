@@ -400,6 +400,7 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("spacing_median", "Median line spacing ratio", Lower),
     ("spacing_worst", "Worst line spacing ratio", Lower),
     ("empty", "Empty area share", Lower),
+    ("label_fill", "Page area occupied by station name boxes", Higher),
     ("labelled", "Named stations", Higher),
     ("missing_important_names", "Unnamed transfers and termini", Lower),
     ("missing_ordinary_names", "Unnamed ordinary stations", Lower),

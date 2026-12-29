@@ -81,14 +81,14 @@ impl<'a> Centre<'a> {
     }
 
     pub(crate) fn bounds(&self, map: &Map) -> [Point; 2] {
-        let mut bounds = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
+        let [mut low, mut high] = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
         for s in map.stations.iter().filter(|s| self.ids.contains(s.id.as_str())) {
-            for k in 0..2 {
-                bounds[0][k] = bounds[0][k].min(s.at[k]);
-                bounds[1][k] = bounds[1][k].max(s.at[k]);
+            for ((lo, hi), x) in low.iter_mut().zip(&mut high).zip(s.at) {
+                *lo = lo.min(x);
+                *hi = hi.max(x);
             }
         }
-        bounds
+        [low, high]
     }
 
     pub(crate) fn indices(&self, map: &Map) -> Vec<usize> {

@@ -1,30 +1,30 @@
 {
   "berlin": {
-    "map": "23806fa30a244a25",
-    "svg": "3add77dc8a91528a"
+    "map": "33190effbb5d4029",
+    "svg": "c24a302f837ef8f4"
   },
   "chengdu": {
-    "map": "ddcd42f6b599ea56",
-    "svg": "8e8a0e9029825922"
+    "map": "128bfe2b1fd2932d",
+    "svg": "d3efb39c8049748e"
   },
   "guangzhou": {
-    "map": "5b518e2493a0a775",
-    "svg": "8cc086260c4b0e5f"
+    "map": "6b9ff0051faef1d9",
+    "svg": "2bb5a5e78a7c675e"
   },
   "london": {
-    "map": "c812322262a99864",
-    "svg": "8b580ed5ef1893dd"
+    "map": "96ccb970bce1fe75",
+    "svg": "0d41519d90017793"
   },
   "paris": {
     "map": "faa52ad861f235cb",
     "svg": "26e27444907e293f"
   },
   "tokyo": {
-    "map": "f58ac9cb7c56979f",
-    "svg": "f24ae4b4eae2f4f7"
+    "map": "d925b38c9da89d47",
+    "svg": "4301ffefcddf0d0f"
   },
   "vienna": {
-    "map": "84ab7348ec16be14",
-    "svg": "c2df0ab8b623c52f"
+    "map": "9bd346f2bc74373b",
+    "svg": "acce7fc3432b2286"
   }
 }

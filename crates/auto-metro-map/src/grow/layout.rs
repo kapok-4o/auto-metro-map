@@ -68,6 +68,7 @@ impl Scene {
         // A later hop can meet a new name, marker or lane. Backtrack by
         // truncating only appended elements, without cloning the base map.
         let mut stack = Vec::new();
+        let first_track = self.tracks.len();
         let mut choices = vec![0; sections.len()];
         let mut attempts = 0;
         loop {
@@ -99,6 +100,7 @@ impl Scene {
                     }
                     if incoming.is_none_or(|(_, v)| turn(v, c.first()).is_finite())
                         && self.accepts(&c.path)
+                        && !c.crosses(&self.tracks[first_track..])
                         && self.layout(map, &stops[section.start..=section.end], c).is_some()
                     {
                         stack.push(state);

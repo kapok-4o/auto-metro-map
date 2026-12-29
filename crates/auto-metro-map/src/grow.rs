@@ -327,8 +327,12 @@ impl<'a> Plan<'a> {
         if !joined {
             self.preview(result, &positions);
         }
-        if level == 5 && self.fixed.len() == self.stops.len() && !self.drafts.is_empty() {
-            self.scene.repair(self.map, result, &self.fixed, &self.drafts);
+        if level == 5
+            && self.fixed.len() == self.stops.len()
+            && !self.drafts.is_empty()
+            && !self.scene.repair(self.map, result, &self.fixed, &self.drafts, false)
+        {
+            self.scene.repair(self.map, result, &self.fixed, &self.drafts, true);
         }
         true
     }

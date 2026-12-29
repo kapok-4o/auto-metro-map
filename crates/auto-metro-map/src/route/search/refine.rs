@@ -168,15 +168,15 @@ impl Drawing<'_> {
                 if self.mesh.junctions[v].fixed {
                     continue;
                 }
-                let near = Neighbourhood::new(self, v, 3);
+                let mut near = Neighbourhood::new(self, v, 3);
                 let [x, y] = self.at[v];
-                let old = self.try_at(v, [x, y], &near, true);
+                let old = self.try_at(v, [x, y], &mut near, true);
                 let (count, score) = self.detail(v, &old, &near, &axes[v]);
                 let mut best = old;
                 let mut minimum = score;
                 for dx in -3..=3 {
                     for dy in -3..=3 {
-                        let m = self.try_at(v, [x + dx, y + dy], &near, false);
+                        let m = self.try_at(v, [x + dx, y + dy], &mut near, false);
                         if m.cost.faults != 0
                             || self.mesh.junctions[v].ends.iter().zip(&m.paths).any(|(end, p)| {
                                 length(p.ends[0], p.ends[1]) < 0.5 * self.mesh.chains[end.chain].edges.len() as f64

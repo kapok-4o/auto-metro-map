@@ -6,12 +6,12 @@ use crate::{
     shape,
 };
 
-pub(super) struct Tails {
+pub(in crate::space) struct Tails {
     branches: Vec<Vec<usize>>,
 }
 
 impl Tails {
-    pub(super) fn new(graph: &Graph) -> Self {
+    pub(in crate::space) fn new(graph: &Graph) -> Self {
         let mut adjacent = vec![Vec::new(); graph.nodes.len()];
         for (i, e) in graph.edges.iter().enumerate() {
             for &v in &e.ends {
@@ -139,6 +139,100 @@ impl Tails {
                     from = to;
                 }
                 Some(r)
+            })
+            .collect()
+    }
+
+    // Fold a terminal branch around an ordinary stop. Its internal
+    // bends and all its stop intervals stay the same. The caller checks
+    // collisions and labels after the rotation.
+    pub(in crate::space) fn fold(&self, graph: &Graph, routed: &Routed, paper: Option<(f64, f64)>) -> Vec<Routed> {
+        use std::{collections::BTreeMap, f64::consts::FRAC_1_SQRT_2};
+
+        let band = |points: Vec<Point>| {
+            points.into_iter().fold([[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]], |[lo, hi], p| {
+                [std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k]))]
+            })
+        };
+        let span = |[lo, hi]: [Point; 2]| [hi[0] - lo[0], hi[1] - lo[1]];
+        let before = band(routed.paths.iter().flatten().copied().collect());
+        let [w, h] = span(before);
+        if w < 1. || h < 1. {
+            return Vec::new();
+        }
+        let pair = |[a, b]: [usize; 2]| [a.min(b), a.max(b)];
+        let edges: BTreeMap<_, _> = graph.edges.iter().enumerate().map(|(i, edge)| (pair(edge.ends), i)).collect();
+        let mut choices = Vec::new();
+        for branch in &self.branches {
+            let track: Vec<_> = branch.array_windows().map(|&ends| edges[&pair(ends)]).collect();
+            let tip = routed.at[*branch.last().unwrap()];
+            if (0..2).all(|k| (tip[k] - before[0][k]).min(before[1][k] - tip[k]) > 2.) {
+                continue;
+            }
+            for i in 1..branch.len().saturating_sub(2) {
+                let origin = routed.at[branch[i]];
+                let ends = |edge: usize| {
+                    let path = &routed.paths[edge];
+                    if graph.edges[edge].ends[0] == branch[i] {
+                        path[1]
+                    } else {
+                        path[path.len() - 2]
+                    }
+                };
+                let arrival = super::super::delta(origin, ends(track[i - 1]));
+                let departure = super::super::delta(ends(track[i]), origin);
+                let tail = &track[i..];
+                let fixed = band(
+                    routed.paths.iter().enumerate().filter(|(e, _)| !tail.contains(e)).flat_map(|(_, p)| p).copied().collect(),
+                );
+                for (cos, sin) in [(FRAC_1_SQRT_2, FRAC_1_SQRT_2), (FRAC_1_SQRT_2, -FRAC_1_SQRT_2), (0., 1.), (0., -1.)] {
+                    let rotate = |[x, y]: Point| [x * cos - y * sin, x * sin + y * cos];
+                    if super::super::dot(arrival, rotate(departure)) < -1e-8 {
+                        continue;
+                    }
+                    let move_point = |p| {
+                        let [x, y] = rotate(super::super::delta(p, origin));
+                        [origin[0] + x, origin[1] + y]
+                    };
+                    let moved = band(tail.iter().flat_map(|&e| routed.paths[e].iter().copied().map(move_point)).collect());
+                    let [new_w, new_h] = span([
+                        std::array::from_fn(|k| fixed[0][k].min(moved[0][k])),
+                        std::array::from_fn(|k| fixed[1][k].max(moved[1][k])),
+                    ]);
+                    let reduction = new_w * new_h / (w * h);
+                    let mut cost = reduction;
+                    if reduction >= if paper.is_some() { 0.97 } else { 0.94 } {
+                        continue;
+                    }
+                    if let Some((target, actual)) = paper {
+                        let bound = (actual / target - 1.).abs().max(0.03);
+                        let error = (actual * (new_w / w) / (new_h / h) / target - 1.).abs();
+                        if error > bound + 0.032 {
+                            continue;
+                        }
+                        cost += 0.65 * error;
+                    }
+                    choices.push((cost, &branch[i + 1..], tail.to_vec(), origin, cos, sin));
+                }
+            }
+        }
+        choices.sort_by(|a, b| a.0.total_cmp(&b.0));
+        choices
+            .into_iter()
+            .take(2)
+            .map(|(_, stops, tracks, origin, cos, sin)| {
+                let mut result = routed.clone();
+                let rotate = |p| {
+                    let [x, y] = super::super::delta(p, origin);
+                    [origin[0] + cos * x - sin * y, origin[1] + sin * x + cos * y]
+                };
+                for &i in stops {
+                    result.at[i] = rotate(result.at[i]);
+                }
+                for edge in tracks {
+                    result.paths[edge].iter_mut().for_each(|p| *p = rotate(*p));
+                }
+                result
             })
             .collect()
     }

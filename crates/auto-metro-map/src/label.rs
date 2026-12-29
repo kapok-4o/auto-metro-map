@@ -17,7 +17,7 @@ pub(crate) use arrows::boxes as continuation_boxes;
 
 const MARKER: f64 = 0.2;
 const HALF_LINE: f64 = 0.08;
-const PAD: f64 = 0.01;
+pub(crate) const PAD: f64 = 0.01;
 const EAST: Point = [1., 0.];
 const UPHILL: Point = [FRAC_1_SQRT_2, -FRAC_1_SQRT_2];
 
@@ -317,6 +317,18 @@ impl Typeset {
         Self::measure(label.text.iter().map(String::as_str), size)
     }
 
+    fn rect(self, label: &Label, size: f64) -> Rect {
+        let (sin, cos) = math::sin_cos((label.angle % 360.).to_radians());
+        let axis = [cos, sin];
+        let x = match label.anchor {
+            Anchor::Start => self.half[0],
+            Anchor::Middle => 0.,
+            Anchor::End => -self.half[0],
+        };
+        let center = offset(label.at, axis, x, self.half[1] - 0.85 * size);
+        Rect { center, axis, half: self.half }
+    }
+
     fn measure<'a>(lines: impl Iterator<Item = &'a str>, size: f64) -> Self {
         let mut row_widths = [0.; 3];
         let mut width = 0_f64;
@@ -330,8 +342,7 @@ impl Typeset {
             }
             rows += 1;
         }
-        let height = 1.1 + LEADING * rows.saturating_sub(1) as f64;
-        Self { half: [width / 2., height * size / 2.], row_widths, rows }
+        Self { half: [width / 2., crate::text::name_height(rows, size) / 2.], row_widths, rows }
     }
 
     // A short second row leaves part of the bounding box empty. Measure
@@ -351,6 +362,11 @@ impl Typeset {
         }
         best.max(choice.rect.distance2(p))
     }
+}
+
+pub(crate) fn name_box(label: &Label, base_size: f64) -> Rect {
+    let size = label.size(base_size);
+    Typeset::drawn(label, size).rect(label, size)
 }
 
 // Record the last test reached by any position, so each omitted station
@@ -522,23 +538,7 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     }
     scene.reserved.extend(map.continuations.iter().filter_map(|sign| arrows::boxes(sign, size)).flatten());
     let layouts: Vec<_> = map.labels.iter().map(|l| Typeset::drawn(l, l.size(size))).collect();
-    let mut boxes: Vec<_> = map
-        .labels
-        .iter()
-        .zip(&layouts)
-        .map(|(l, layout)| {
-            let size = l.size(size);
-            let (sin, cos) = math::sin_cos((l.angle % 360.).to_radians());
-            let axis = [cos, sin];
-            let x = match l.anchor {
-                Anchor::Start => layout.half[0],
-                Anchor::Middle => 0.,
-                Anchor::End => -layout.half[0],
-            };
-            let center = offset(l.at, axis, x, layout.half[1] - 0.85 * size);
-            Rect { center, axis, half: layout.half }
-        })
-        .collect();
+    let mut boxes: Vec<_> = map.labels.iter().zip(&layouts).map(|(l, layout)| layout.rect(l, l.size(size))).collect();
     let affected: Vec<_> = boxes
         .iter()
         .enumerate()
@@ -642,6 +642,18 @@ fn side_position(
     size: f64,
     fits: impl Fn(&Choice) -> bool,
 ) -> Option<Choice> {
+    search_side(n, at, scene, layout, size, 40, fits)
+}
+
+fn search_side(
+    n: usize,
+    at: Point,
+    scene: &Obstacles,
+    layout: Typeset,
+    size: f64,
+    steps: i32,
+    fits: impl Fn(&Choice) -> bool,
+) -> Option<Choice> {
     let w = layout.half[0];
     let min_gap = math::square(MARKER + PAD);
     let reach = w * 2. + layout.half[1] * 2. + 2.;
@@ -656,10 +668,11 @@ fn side_position(
         let rect = Rect { center: at, axis, half: layout.half };
         let blocked: Vec<_> = nearby.iter().map(|s| Blocked::new(rect, s)).collect();
         for sign in [-1., 1.] {
-            for dx in -40..=40 {
-                for dy in -40..=40 {
-                    let x = sign * w + dx as f64 * 0.035;
-                    let y = dy as f64 * 0.035;
+            let step = 0.035 * (40 / steps) as f64;
+            for dx in -steps..=steps {
+                for dy in -steps..=steps {
+                    let x = sign * w + dx as f64 * step;
+                    let y = dy as f64 * step;
                     let center = offset(at, axis, x, y);
                     let rect = Rect { center, ..rect };
                     let gap = rect.distance2(at);
@@ -981,23 +994,27 @@ fn assign(lists: &[Positions], priority: &[usize]) -> Vec<Option<Choice>> {
             picked[n] = Some(c);
             continue;
         }
-        let close: Vec<_> = picked.iter().enumerate().filter_map(|(m, &p)| p.map(|q| (m, q))).collect();
-        // Move an earlier name only if both names will fit. In particular
-        // an ordinary stop cannot evict a transfer.
-        'retry: for &c in list {
-            let mut blockers = close.iter().filter(|(_, q)| c.rect.overlaps(q.rect));
-            if let (Some(&(m, _)), None) = (blockers.next(), blockers.next()) {
-                for &other in &lists[m].choices {
-                    if !other.rect.overlaps(c.rect) && close.iter().all(|&(j, p)| j == m || !p.rect.overlaps(other.rect)) {
-                        picked[m] = Some(other);
-                        picked[n] = Some(c);
-                        break 'retry;
-                    }
+        picked[n] = move_neighbour(list, lists, &mut picked);
+    }
+    picked
+}
+
+// Move an earlier name only if both names will fit. In particular an
+// ordinary stop cannot evict a transfer.
+fn move_neighbour(list: &[Choice], lists: &[Positions], picked: &mut [Option<Choice>]) -> Option<Choice> {
+    let close: Vec<_> = picked.iter().enumerate().filter_map(|(m, &p)| p.map(|q| (m, q))).collect();
+    for &c in list {
+        let mut blockers = close.iter().filter(|(_, q)| c.rect.overlaps(q.rect));
+        if let (Some(&(m, _)), None) = (blockers.next(), blockers.next()) {
+            for &other in &lists[m].choices {
+                if !other.rect.overlaps(c.rect) && close.iter().all(|&(j, p)| j == m || !p.rect.overlaps(other.rect)) {
+                    picked[m] = Some(other);
+                    return Some(c);
                 }
             }
         }
     }
-    picked
+    None
 }
 
 // Another line may take a position that was free during planning. Refit
@@ -1087,7 +1104,7 @@ fn layout(
     routed: &Routed,
     order: &[Vec<usize>],
     options: &Options,
-    (requests, mut missed): (&[Request], impl FnMut(usize, Stage)),
+    (requests, mut missed, compact): (&[Request], impl FnMut(usize, Stage), bool),
     mut uneven: impl FnMut(usize),
 ) -> (Vec<Label>, Vec<Continuation>) {
     let size = options.text_size;
@@ -1154,9 +1171,13 @@ fn layout(
         }
     }
     // Use nearby free space for the remaining names on a tighter sheet.
-    if options.target_aspect_ratio.is_some() {
+    if compact || options.target_aspect_ratio.is_some() {
         let mut missing: Vec<_> = (0..picked.len()).filter(|&n| picked[n].is_none() && names[n].is_some()).collect();
+        if compact && missing.len() > (count / 24).clamp(3, 12) {
+            missing.clear();
+        }
         missing.sort_by_key(|&n| Reverse(priority[n]));
+        let steps = if compact && missing.len() > 2 { 20 } else { 40 };
         for n in missing {
             let Some((_, text, font_scale)) = names[n] else { continue };
             let at = routed.at[n];
@@ -1169,11 +1190,15 @@ fn layout(
                 wrap_pair(text).map(|[a, b]| Typeset::new([a, b, ""], size)),
                 wrap_three(text).map(|rows| Typeset::new(rows, size)),
             ];
-            picked[n] = choices_for(n, at, size, &scene, true, variants)
-                .choices
-                .into_iter()
+            let choices = choices_for(n, at, size, &scene, true, variants).choices;
+            picked[n] = choices
+                .iter()
+                .copied()
                 .find(&fits)
-                .or_else(|| variants.into_iter().flatten().find_map(|t| side_position(n, at, &scene, t, size, fits)));
+                .or_else(|| variants.into_iter().flatten().find_map(|t| search_side(n, at, &scene, t, size, steps, fits)));
+            if compact && picked[n].is_none() {
+                picked[n] = move_neighbour(&choices, &lists, &mut picked);
+            }
         }
     }
     for run in &groups {
@@ -1216,7 +1241,7 @@ pub(crate) fn place_with_feedback(
     uneven: impl FnMut(usize),
 ) -> (Vec<Label>, Vec<usize>) {
     let mut missing = Vec::new();
-    let (labels, _) = layout(network, graph, routed, order, options, (&[], |n, _| missing.push(n)), uneven);
+    let (labels, _) = layout(network, graph, routed, order, options, (&[], |n, _| missing.push(n), false), uneven);
     (labels, missing)
 }
 
@@ -1230,8 +1255,19 @@ pub(crate) fn place_with_continuations(
     uneven: impl FnMut(usize),
 ) -> (Vec<Label>, Vec<Continuation>, Vec<usize>) {
     let mut missing = Vec::new();
-    let (labels, signs) = layout(network, graph, routed, order, options, (requests, |n, _| missing.push(n)), uneven);
+    let (labels, signs) = layout(network, graph, routed, order, options, (requests, |n, _| missing.push(n), false), uneven);
     (labels, signs, missing)
+}
+
+pub(crate) fn place_compact(
+    network: &Network,
+    graph: &Graph,
+    routed: &Routed,
+    order: &[Vec<usize>],
+    options: &Options,
+    requests: &[Request],
+) -> (Vec<Label>, Vec<Continuation>) {
+    layout(network, graph, routed, order, options, (requests, |_, _| {}, true), |_| {})
 }
 
 pub(crate) fn place_with_missing(
@@ -1377,7 +1413,8 @@ mod tests {
         let options = Options::default();
         let mut reasons = [0; 5];
         let start = Instant::now();
-        let (labels, _) = layout(net, graph, routed, order, &options, (&[], |_, stage| reasons[stage as usize] += 1), |_| {});
+        let (labels, _) =
+            layout(net, graph, routed, order, &options, (&[], |_, stage| reasons[stage as usize] += 1, false), |_| {});
         let elapsed = start.elapsed();
         let map = Map::assemble(net, graph, routed, order, labels);
         let report = quality::measure(graph, &map);

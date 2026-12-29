@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 // Equal arc lengths and fixed segment bearings are linear constraints
 // on the positions of the stops and bends. Solve them together.
@@ -143,22 +144,23 @@ fn limit_detours(g: &Graph, adj: &[Vec<usize>], edges: &[Vec<usize>], p: &[Point
 // At an unmarked crossing a train may leave a bend only to recover
 // its original heading immediately. Look through the crossing, even
 // if the edge on the far side was stored in reverse.
-fn folds(g: &Graph, r: &Routed) -> Vec<(usize, usize)> {
+pub(super) fn folds<'a>(g: &Graph, path_at: impl Fn(usize) -> &'a [Point]) -> Vec<(usize, usize)> {
     let mut turns = Vec::new();
     for (i, edge) in g.edges.iter().enumerate() {
-        let path = &r.paths[i];
+        let path = path_at(i);
         if path.len() != 3 {
             continue;
         }
         for (side, &v) in edge.ends.iter().enumerate() {
-            if g.nodes[v].station.is_some() || crate::shape::distance(path[1], r.at[v]) >= 1. - 1e-8 {
+            let crossing = path[side * 2];
+            if g.nodes[v].station.is_some() || crate::shape::distance(path[1], crossing) >= 1. - 1e-8 {
                 continue;
             }
             let Some(j) = edge.lines.first().and_then(|&line| g.straight_on(v, i, line)) else { continue };
-            let next = &r.paths[j];
+            let next = path_at(j);
             let q = if g.edges[j].ends[0] == v { next[1] } else { next[next.len() - 2] };
             let bearing = |a, b| ((angle(a, b) / std::f64::consts::FRAC_PI_4).round() as i32).rem_euclid(8);
-            if bearing(path[2 - 2 * side], path[1]) == bearing(r.at[v], q) {
+            if bearing(path[2 - 2 * side], path[1]) == bearing(crossing, q) {
                 turns.push((i, side));
                 break;
             }
@@ -171,14 +173,14 @@ fn folds(g: &Graph, r: &Routed) -> Vec<(usize, usize)> {
 // segment retains its bearing. Keep the ring fixed during routing and preserve walk vectors.
 // Before spacing a fold can disappear. Afterwards the spacing contract
 // fixes the ports, so lengthen the middle run instead.
-pub(super) fn repair_folds(g: &Graph, r: &Routed, collapse: bool) -> Option<Routed> {
-    let turns = folds(g, r);
+pub(super) fn repair_folds(g: &Graph, r: &Routed, collapse: bool, fix_rings: bool) -> Option<Routed> {
+    let turns = folds(g, |i| &r.paths[i]);
     if turns.is_empty() {
         return None;
     }
     // Rigid loops can couple distant folds. Bound the extra solves and
     // keep independent repairs when their combined constraints conflict.
-    if let Some(fixed) = move_turns(g, r, &turns, collapse) {
+    if let Some(fixed) = move_turns(g, r, &turns, collapse, fix_rings) {
         return Some(fixed);
     }
     if turns.len() == 1 {
@@ -186,14 +188,14 @@ pub(super) fn repair_folds(g: &Graph, r: &Routed, collapse: bool) -> Option<Rout
     }
     let mut fixed = None;
     for turn in turns.into_iter().take(4) {
-        if let Some(next) = move_turns(g, fixed.as_ref().unwrap_or(r), &[turn], collapse) {
+        if let Some(next) = move_turns(g, fixed.as_ref().unwrap_or(r), &[turn], collapse, fix_rings) {
             fixed = Some(next);
         }
     }
     fixed
 }
 
-fn move_turns(g: &Graph, r: &Routed, turns: &[(usize, usize)], collapse: bool) -> Option<Routed> {
+fn move_turns(g: &Graph, r: &Routed, turns: &[(usize, usize)], collapse: bool, fix_rings: bool) -> Option<Routed> {
     let mut p = r.at.clone();
     let mut edges = Vec::new();
     let mut equations = Vec::new();
@@ -221,6 +223,19 @@ fn move_turns(g: &Graph, r: &Routed, turns: &[(usize, usize)], collapse: bool) -
     }
     if collapse {
         for v in circuits(g).into_iter().flatten() {
+            for axis in [[1., 0.], [0., 1.]] {
+                equations.push(Equation { terms: vec![(v, axis)], rhs: 0. });
+            }
+        }
+    } else if fix_rings {
+        let stops: BTreeSet<_> = circuits(g).into_iter().flatten().collect();
+        let mut fixed = stops.clone();
+        for (edge, points) in g.edges.iter().zip(&edges) {
+            if edge.ends.iter().all(|v| stops.contains(v)) {
+                fixed.extend(points.iter().copied());
+            }
+        }
+        for v in fixed {
             for axis in [[1., 0.], [0., 1.]] {
                 equations.push(Equation { terms: vec![(v, axis)], rhs: 0. });
             }

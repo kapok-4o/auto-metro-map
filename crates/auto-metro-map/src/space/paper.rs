@@ -14,7 +14,7 @@ use std::collections::{BTreeSet, BinaryHeap};
 const EPS: f64 = 1e-8;
 
 mod slack;
-mod tails;
+pub(super) mod tails;
 
 #[derive(Clone, Copy)]
 struct Strip {
@@ -167,7 +167,7 @@ pub(super) fn ring_edges(graph: &Graph, lines: usize) -> Vec<bool> {
 
 // Propagate each preference as a lower bound. The loss on an arc is
 // nonnegative, so the strongest queued bound is final when popped.
-fn envelope(edges: &[Vec<(usize, f64)>], mut result: Vec<f64>) -> Vec<f64> {
+pub(super) fn envelope(edges: &[Vec<(usize, f64)>], mut result: Vec<f64>) -> Vec<f64> {
     // Nonnegative doubles have the same order as their binary encodings.
     let mut todo: BinaryHeap<_> = result.iter().enumerate().map(|(v, d)| (d.to_bits(), v)).collect();
     while let Some((bits, a)) = todo.pop() {
@@ -524,8 +524,9 @@ impl Sheet<'_> {
         candidate.map.protected_walks.clone_from(&self.important_walks);
         let page = svg::page_details(&candidate.map, self.options.text_size, Some(self.target));
         let size = page.nominal_size;
-        let actual = svg::fitted_aspect(page.size, self.target);
-        let metrics = self.centre.measure(&candidate.map, svg::page_size(page.size, Some(self.target)));
+        let painted = svg::search_page_size(page.size, self.target);
+        let actual = painted[0] / painted[1];
+        let metrics = self.centre.measure(&candidate.map, painted);
         let lost_walks = self.important_walks.iter().filter(|p| !page.walks.contains(p)).count();
         let lost_badges = self.natural_badges.iter().filter(|p| !page.badges.contains(p)).count();
         Measured { candidate, page, size, actual, metrics, lost_walks, lost_badges }
@@ -606,12 +607,13 @@ impl Sheet<'_> {
         let usable = &choices.layouts[seed];
         let [w, h] = usable.size;
         let axis = usize::from(w / h < target);
-        let shortage = (if axis == 0 { h * target - w } else { w / target - h }) / svg::DEFAULT_SCALE;
+        // Shorten the long dimension before adding room to the other one.
+        let excess = (if axis == 0 { h * target - w } else { w / target - h }) / svg::DEFAULT_SCALE;
         let Some(mesh) = self.mesh(usable) else { return };
         let bounds = self.centre.bounds(&usable.candidate.map);
         let profile = profile(&mesh, self.net, self.graph, self.options, axis, Some(bounds));
         for fraction in [1., 0.75] {
-            let Some(route) = resize(&mesh, &profile, axis, self.graph.nodes.len(), shortage * fraction) else { break };
+            let Some(route) = resize(&mesh, &profile, axis, self.graph.nodes.len(), excess * fraction) else { break };
             let trial = self.arrange(&route);
             if trial.usable_geometry(choices.base()) && trial.geometry_error(target) < usable.geometry_error(target) {
                 choices.add(trial, target);
@@ -726,7 +728,7 @@ pub(crate) fn fit(
     requests: &[Request],
     natural: Candidate,
     target: f64,
-) -> Candidate {
+) -> (Candidate, svg::PageDetails) {
     let centre = Centre::from_graph(net, graph);
     let page = svg::page_details(&natural.map, options.text_size, None);
     let original = centre.measure(&natural.map, svg::page_size(page.size, None));
@@ -751,13 +753,6 @@ pub(crate) fn fit(
         let guide = choices.guide;
         sheet.compact(&mut choices, guide);
     }
-    let mut nudged = None;
-    if !choices.meets(target) && target >= 1. {
-        nudged = Some(choices.best);
-        if let Some(candidate) = sheet.nudge(&choices.layouts[choices.best]) {
-            choices.add(candidate, target);
-        }
-    }
     if !choices.meets(target) {
         let old = choices.best;
         sheet.pack(&mut choices, 2);
@@ -776,16 +771,21 @@ pub(crate) fn fit(
     if !choices.meets(target) && choices.base().error(target) <= 1.1 {
         sheet.quarter_turn(&mut choices);
     }
-    if nudged != Some(choices.best) {
+    if !choices.meets(target) {
         if let Some(candidate) = sheet.nudge(&choices.layouts[choices.best]) {
             choices.add(candidate, target);
         }
     }
-    let Measured { mut candidate, page, actual, metrics, .. } = choices.layouts.swap_remove(choices.best);
+    let Measured { mut candidate, page, mut metrics, .. } = choices.layouts.swap_remove(choices.best);
+    let [w, h] = svg::page_size(page.size, Some(target));
+    let [sw, sh] = svg::search_page_size(page.size, target);
+    metrics.centre_area *= (sw * sh) / (w * h);
+    let actual = w / h;
     candidate.map.aspect = Some(AspectFit::new(target, actual));
     candidate.map.paper_omissions = page.omissions(&candidate.map);
     candidate.report.paper = Some(metrics);
-    candidate
+    candidate.report.label_fill = page.label_fill(Some(target));
+    (candidate, page)
 }
 
 #[cfg(test)]

@@ -163,7 +163,7 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                     }
                     for layout in layouts {
                         if [true, false].into_iter().any(|keep| equalize(graph, &rotation, &rings, layout, keep, symmetric)) {
-                            return Ok(repair_folds(graph, layout, true).unwrap_or_else(|| layout.clone()));
+                            return Ok(repair_folds(graph, layout, true, false).unwrap_or_else(|| layout.clone()));
                         }
                     }
                 }
@@ -251,8 +251,12 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
 // Spacing can shorten a diagonal that was several cells long on
 // the original lattice. Reconstruct the crossing positions from the
 // winning tracks, since they have no station markers in the map.
-pub(crate) fn open_folds(g: &Graph, map: &crate::Map) -> Option<Routed> {
-    repair_folds(g, &from_map(g, map)?, false)
+pub(crate) fn open_folds(g: &Graph, map: &crate::Map, fix_rings: bool) -> Option<Routed> {
+    repair_folds(g, &from_map(g, map)?, false, fix_rings)
+}
+
+pub(crate) fn short_crossing_folds(g: &Graph, map: &crate::Map) -> Vec<(usize, usize)> {
+    spacing::folds(g, |i| &map.tracks[i].points)
 }
 
 pub(crate) fn from_map(g: &Graph, map: &crate::Map) -> Option<Routed> {

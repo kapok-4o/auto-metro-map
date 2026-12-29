@@ -82,7 +82,11 @@ pub(super) fn intersects(a: Cell, b: Cell, c: Cell, d: Cell) -> bool {
     if separated(a, b, c, d) {
         return false;
     }
-    let straddles = |p, q, r, s| cross(p, q, r).signum() * cross(p, q, s).signum() <= 0;
+    let straddles = |p, q, r, s| {
+        let first = cross(p, q, r);
+        let last = cross(p, q, s);
+        first == 0 || last == 0 || (first < 0) != (last < 0)
+    };
     straddles(a, b, c, d) && straddles(c, d, a, b)
 }
 

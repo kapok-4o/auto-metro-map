@@ -249,6 +249,8 @@ struct Neighbourhood {
     fixed: Vec<[Cell; 2]>,
     // Only edges that can meet a proposed path enter the inner loop.
     nearby: [Vec<(usize, Option<usize>)>; 8],
+    // The other end stays fixed while all sites and exits are tried here.
+    exit_costs: [[Option<Cost>; 8]; 8],
 }
 
 impl Neighbourhood {
@@ -257,10 +259,15 @@ impl Neighbourhood {
         let mut nearby = std::array::from_fn::<_, 8, _>(|_| Vec::new());
         let mut low = d.at[v].map(|x| x - r);
         let mut high = d.at[v].map(|x| x + r);
-        for end in &row.ends {
+        let mut bounds = [[[0; 2]; 2]; 8];
+        for (j, end) in row.ends.iter().enumerate() {
+            let far = d.at[end.far];
+            bounds[j] = [std::array::from_fn(|i| low[i].min(far[i])), std::array::from_fn(|i| high[i].max(far[i]))];
+        }
+        for &[start, end] in &bounds[..row.ends.len()] {
             for i in 0..2 {
-                low[i] = low[i].min(d.at[end.far][i]);
-                high[i] = high[i].max(d.at[end.far][i]);
+                low[i] = low[i].min(start[i]);
+                high[i] = high[i].max(end[i]);
             }
         }
         let mut fixed = Vec::new();
@@ -292,10 +299,7 @@ impl Neighbourhood {
             }
             let chain = &d.mesh.chains[k];
             for (j, e) in row.ends.iter().enumerate() {
-                let a = d.at[v];
-                let b = d.at[e.far];
-                let low = std::array::from_fn(|i| (a[i] - r).min(b[i]));
-                let high = std::array::from_fn(|i| (a[i] + r).max(b[i]));
+                let [low, high] = bounds[j];
                 if !separated(low, high, p.ends[0], p.ends[1]) {
                     let side = if chain.nodes[0] == e.far {
                         Some(0)
@@ -308,7 +312,7 @@ impl Neighbourhood {
                 }
             }
         }
-        Self { nearby, partners, tracks, fixed, pinned: d.mesh.pinned }
+        Self { nearby, partners, tracks, fixed, pinned: d.mesh.pinned, exit_costs: [[None; 8]; 8] }
     }
 
     fn walk_cost(&self, at: Cell) -> f64 {
@@ -369,10 +373,7 @@ impl<'a> Drawing<'a> {
         Self { mesh, heat, at, paths, scale, dirs, stage: Stage::Repair, corrected: false }
     }
 
-    fn edge_cost(&self, e: End, p: Path, near: &[(usize, Option<usize>)]) -> Cost {
-        let mut dirs = self.dirs[e.far];
-        dirs[e.slot] = p.dirs[1 - e.side];
-        let mut c = self.mesh.junctions[e.far].cost(dirs, self.stage);
+    fn edge_cost(&self, e: End, p: Path, mut c: Cost, near: &[(usize, Option<usize>)]) -> Cost {
         let [a, b] = p.ends;
         if a == b {
             c.faults += 4;
@@ -411,24 +412,33 @@ impl<'a> Drawing<'a> {
 
     // Moving a site may change all its ports at once. Score each fold
     // against fixed paths once, then enumerate only the bent chains.
-    fn try_at(&self, v: usize, at: Cell, near: &Neighbourhood, current: bool) -> Move {
+    fn try_at(&self, v: usize, at: Cell, near: &mut Neighbourhood, current: bool) -> Move {
         let row = &self.mesh.junctions[v];
         let n = row.ends.len();
         let mut paths = [[Path::default(); 2]; 8];
         let mut costs = [[Cost::default(); 2]; 8];
         let mut variants = 0;
         for (i, &e) in row.ends.iter().enumerate() {
+            let mut course_cost = |p: Path| {
+                let direction = p.dirs[1 - e.side];
+                let exit = *near.exit_costs[i][direction as usize].get_or_insert_with(|| {
+                    let mut dirs = self.dirs[e.far];
+                    dirs[e.slot] = direction;
+                    self.mesh.junctions[e.far].cost(dirs, self.stage)
+                });
+                let mut cost = self.edge_cost(e, p, exit, &near.nearby[i]);
+                cost.soft += near.walk_crossings(at, p);
+                cost
+            };
             let fixed = self.mesh.pins[self.mesh.chains[e.chain].edges[0]].is_some();
             let p = if current || fixed { self.paths[e.chain] } else { Path::new(at, self.at[e.far], e.side, false) };
             paths[i][0] = p;
-            costs[i][0] = self.edge_cost(e, p, &near.nearby[i]);
-            costs[i][0].soft += near.walk_crossings(at, p);
+            costs[i][0] = course_cost(p);
             if !current && !fixed && p.turns() {
                 variants |= 1 << i;
                 let q = Path::new(at, self.at[e.far], e.side, true);
                 paths[i][1] = q;
-                costs[i][1] = self.edge_cost(e, q, &near.nearby[i]);
-                costs[i][1].soft += near.walk_crossings(at, q);
+                costs[i][1] = course_cost(q);
             }
         }
         let mut best = Move { at, ..Move::default() };
@@ -484,25 +494,37 @@ impl<'a> Drawing<'a> {
     }
 
     fn conflicts(&self) -> (i64, Vec<usize>) {
+        let mut contacts = vec![0; self.at.len()];
+        let mut spans: Vec<_> = self
+            .paths
+            .iter()
+            .zip(&self.mesh.chains)
+            .map(|(&path, chain)| {
+                let [a, b] = path.ends.map(|p| p[0]);
+                (a.min(b), a.max(b), path, [chain.nodes[0], chain.nodes[chain.nodes.len() - 1]])
+            })
+            .collect();
+        spans.sort_unstable_by_key(|&(start, ..)| start);
+        // Count each contact once, then charge all four incident ports.
+        for (i, &(_, end, path, ends)) in spans.iter().enumerate() {
+            for &(_, _, other, sites) in spans[i + 1..].iter().take_while(|&&(start, ..)| start <= end) {
+                if ends.iter().all(|v| !sites.contains(v)) && path.hits(other) {
+                    for v in ends.into_iter().chain(sites) {
+                        contacts[v] += 1;
+                    }
+                }
+            }
+        }
         let mut count = 0;
         let mut bad = Vec::new();
         for &v in &self.mesh.active {
             let row = &self.mesh.junctions[v];
-            let mut faults = row.cost(self.dirs[v], self.stage).faults;
+            let mut faults = contacts[v] + row.cost(self.dirs[v], self.stage).faults;
             for (i, e) in row.ends.iter().enumerate() {
                 let p = self.paths[e.chain];
                 faults += i32::from(p.ends[0] == p.ends[1]);
                 for f in &row.ends[..i] {
                     faults += i32::from(p.beyond(e.side, self.paths[f.chain], f.side));
-                }
-                for (k, q) in self.paths.iter().enumerate() {
-                    if !separated(p.ends[0], p.ends[1], q.ends[0], q.ends[1]) {
-                        let c = &self.mesh.chains[k];
-                        let shared = |x| c.nodes[0] == x || c.nodes.last() == Some(&x);
-                        if !shared(v) && !shared(e.far) && p.hits(*q) {
-                            faults += 1;
-                        }
-                    }
                 }
             }
             if faults > 0 {
@@ -514,13 +536,13 @@ impl<'a> Drawing<'a> {
     }
 
     fn climb(&mut self, v: usize, r: i32) {
-        let near = Neighbourhood::new(self, v, r);
+        let mut near = Neighbourhood::new(self, v, r);
         let [x, y] = self.at[v];
         let r = if self.mesh.junctions[v].fixed { 0 } else { r };
-        let mut best = self.try_at(v, [x, y], &near, true);
+        let mut best = self.try_at(v, [x, y], &mut near, true);
         for dx in -r..=r {
             for dy in -r..=r {
-                let m = self.try_at(v, [x + dx, y + dy], &near, false);
+                let m = self.try_at(v, [x + dx, y + dy], &mut near, false);
                 if (matches!(self.stage, Stage::Repair | Stage::RepairDetail) || m.cost.faults == 0)
                     && m.cost.score() < best.cost.score()
                 {
@@ -556,11 +578,11 @@ impl<'a> Drawing<'a> {
                 }
                 let [x, y] = self.at[v];
                 let r = if sweep < 80 { 1 } else { 2 };
-                let near = Neighbourhood::new(self, v, r);
-                let old = self.try_at(v, [x, y], &near, true);
+                let mut near = Neighbourhood::new(self, v, r);
+                let old = self.try_at(v, [x, y], &mut near, true);
                 let size = (2 * r + 1) as usize;
                 let at = [x + rng.index(size) as i32 - r, y + rng.index(size) as i32 - r];
-                let m = self.try_at(v, at, &near, false);
+                let m = self.try_at(v, at, &mut near, false);
                 let delta = m.cost.soft - old.cost.soft;
                 if m.cost.faults == 0 && (delta < 0. || rng.unit() < crate::math::exp(-delta / heat)) {
                     let count = |x: Move| x.paths.iter().filter(|p| p.turns()).count() as isize;
@@ -672,11 +694,11 @@ impl<'a> Drawing<'a> {
                 if self.mesh.junctions[v].fixed {
                     continue;
                 }
-                let near = Neighbourhood::new(self, v, 1);
+                let mut near = Neighbourhood::new(self, v, 1);
                 let [x, y] = self.at[v];
-                let old = self.try_at(v, [x, y], &near, true);
+                let old = self.try_at(v, [x, y], &mut near, true);
                 let at = [x + rng.index(3) as i32 - 1, y + rng.index(3) as i32 - 1];
-                let m = self.try_at(v, at, &near, false);
+                let m = self.try_at(v, at, &mut near, false);
                 let diff = m.cost.score() - old.cost.score();
                 if diff < 0. || rng.unit() < crate::math::exp(-diff / temp) {
                     self.apply(v, m);

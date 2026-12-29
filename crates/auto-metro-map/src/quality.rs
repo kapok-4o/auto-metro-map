@@ -118,6 +118,9 @@ pub struct Report {
     /// two cells from tracks, station markers, text or walking links.
     #[serde(default)]
     pub empty: f64,
+    /// Sum of station name box areas divided by the rendered SVG viewBox area.
+    #[serde(default)]
+    pub label_fill: f64,
     /// Distinct placed stations with at least one nonblank name.
     pub labelled: usize,
     /// Unlabelled interchanges and service termini, counted once per station.
@@ -222,7 +225,7 @@ impl Report {
 /// Compatibility entry point. Assumes station order from Map::assemble and
 /// line indices from the graph. Branch continuations require the network.
 pub fn measure(graph: &Graph, map: &Map) -> Report {
-    evaluate(None, graph, map, Options::default().text_size, &Lines::new())
+    measure_page(None, graph, map, Options::default().text_size, &Lines::new())
 }
 
 /// Supply the graph of this network for a normal measurement. Older preview
@@ -242,7 +245,7 @@ pub fn measure_network(network: &Network, graph: &Graph, map: &Map) -> Report {
             }
         }
     }
-    evaluate(Some(network), graph, map, Options::default().text_size, &added)
+    measure_page(Some(network), graph, map, Options::default().text_size, &added)
 }
 
 /// The caller supplies the IDs of services without a geographic route.
@@ -250,12 +253,25 @@ pub fn measure_network(network: &Network, graph: &Graph, map: &Map) -> Report {
 /// connects only existing stations. An empty slice checks the full map.
 pub fn measure_preview(network: &Network, graph: &Graph, map: &Map, text_size: f64, added_ids: &[&str]) -> Report {
     let added = network.lines.iter().enumerate().filter_map(|(i, l)| added_ids.contains(&l.id.as_str()).then_some(i)).collect();
-    evaluate(Some(network), graph, map, text_size, &added)
+    measure_page(Some(network), graph, map, text_size, &added)
 }
 
 /// Apply the chosen base text size and the multipliers stored with labels.
 pub fn measure_with_text_size(network: &Network, graph: &Graph, map: &Map, text_size: f64) -> Report {
+    measure_page(Some(network), graph, map, text_size, &Lines::new())
+}
+
+// Intermediate candidates only need the geometric checks. Paper and the
+// final layout already have the renderer's page measurement.
+pub(crate) fn measure_geometry(network: &Network, graph: &Graph, map: &Map, text_size: f64) -> Report {
     evaluate(Some(network), graph, map, text_size, &Lines::new())
+}
+
+fn measure_page(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64, added: &Lines) -> Report {
+    let mut report = evaluate(network, graph, map, text_size, added);
+    let target = map.aspect.map(|fit| fit.target);
+    report.label_fill = crate::svg::page_details(map, text_size, target).label_fill(target);
+    report
 }
 
 type Pair = [usize; 2];
@@ -1019,6 +1035,23 @@ fn walking_loops(map: &Map) -> usize {
         }
     }
     loops
+}
+
+pub(crate) fn walk_clear(map: &Map, ends: [usize; 2]) -> bool {
+    let [a, b] = ends.map(|i| map.stations[i].at);
+    let path = Segment(a, b);
+    let inner = Segment(add(a, scale(sub(b, a), 1e-7)), add(b, scale(sub(a, b), 1e-7)));
+    if map.stations.iter().enumerate().any(|(i, s)| !ends.contains(&i) && path.distance(s.at) < EPS) {
+        return false;
+    }
+    let bounds = inner.bounds(EPS);
+    map.tracks.iter().all(|track| {
+        (track.points.contains(&a) && track.points.contains(&b))
+            || track.points.array_windows().all(|&[p, q]| {
+                let track = Segment(p, q);
+                !bounds.intersects(track.bounds(EPS)) || matches!(inner.contact(track, EPS), Contact::None)
+            })
+    })
 }
 
 fn cyclic_order(mut rays: Vec<(usize, Point)>) -> Vec<usize> {

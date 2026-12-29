@@ -14,7 +14,7 @@ fn extent(map: &Map) -> [f64; 2] {
 }
 
 #[test]
-fn cities() {
+fn city_spacing_preserves_the_routed_bearings() {
     for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
         let data = match std::fs::read(format!("../../examples/{city}.json")) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -38,7 +38,7 @@ fn cities() {
         let elapsed = start.elapsed();
         let report = quality::measure_network(&net, &graph, &before);
         let start = Instant::now();
-        let after = crate::lay_out(&net, &opts).unwrap();
+        let after = crate::finish(&net, &graph, &route, &opts, &[]).map;
         let took = start.elapsed();
         let result = quality::measure_network(&net, &graph, &after);
         eprintln!(
