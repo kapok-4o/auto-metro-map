@@ -13,7 +13,9 @@ use crate::{
 use std::{cmp::Reverse, collections::BTreeSet, f64::consts::FRAC_1_SQRT_2};
 
 mod arrows;
+mod transit;
 pub(crate) use arrows::boxes as continuation_boxes;
+pub(crate) use transit::restyle;
 
 const MARKER: f64 = 0.2;
 const HALF_LINE: f64 = 0.08;
@@ -237,6 +239,8 @@ impl Choice {
     fn angle(self) -> f64 {
         if self.rect.axis == EAST {
             0.
+        } else if self.rect.axis == [0., -1.] {
+            -90.
         } else if self.rect.axis[1] > 0. {
             45.
         } else {
@@ -266,6 +270,7 @@ impl Choice {
             angle: self.angle(),
             anchor: self.anchor,
             font_scale: None,
+            bilingual: false,
         }
     }
 }
@@ -274,6 +279,7 @@ impl Choice {
 struct Typeset {
     half: Point,
     row_widths: [f64; 3],
+    secondary: f64,
     rows: usize,
 }
 
@@ -314,7 +320,20 @@ impl Typeset {
     }
 
     fn drawn(label: &Label, size: f64) -> Self {
+        if let [a, b] = &label.text[..] {
+            if label.bilingual {
+                return Self::pair(a, b, size);
+            }
+        }
         Self::measure(label.text.iter().map(String::as_str), size)
+    }
+
+    fn pair(a: &str, b: &str, size: f64) -> Self {
+        let mut layout = Self::new([a, b, ""], size);
+        layout.secondary = crate::text::SECONDARY;
+        layout.row_widths[1] = text_width(b, size * layout.secondary);
+        layout.half[0] = layout.row_widths[0].max(layout.row_widths[1]) / 2.;
+        layout
     }
 
     fn rect(self, label: &Label, size: f64) -> Rect {
@@ -342,7 +361,7 @@ impl Typeset {
             }
             rows += 1;
         }
-        Self { half: [width / 2., crate::text::name_height(rows, size) / 2.], row_widths, rows }
+        Self { half: [width / 2., crate::text::name_height(rows, size) / 2.], row_widths, rows, secondary: 1. }
     }
 
     // A short second row leaves part of the bounding box empty. Measure
@@ -357,8 +376,9 @@ impl Typeset {
         };
         let mut best = f64::INFINITY;
         for (i, &w) in self.row_widths.iter().enumerate().take(self.rows) {
-            let center = offset(base, axis, align * w, (i as f64 * LEADING - 0.3) * size);
-            best = best.min(Rect { center, axis, half: [w / 2., size / 2.] }.distance2(p));
+            let ratio = if i == 1 { self.secondary } else { 1. };
+            let center = offset(base, axis, align * w, (i as f64 * LEADING - 0.3 * ratio) * size);
+            best = best.min(Rect { center, axis, half: [w / 2., ratio * size / 2.] }.distance2(p));
         }
         best.max(choice.rect.distance2(p))
     }
@@ -463,7 +483,7 @@ pub(crate) struct Walk {
 impl Walk {
     // If a crowded station has no second site for its name, try the
     // two corners on either end of that name. Keep the same platforms.
-    fn around(&mut self, boxes: &[Rect], markers: &[(usize, Point)], radius: f64) {
+    fn around(&mut self, boxes: &[Rect], markers: &[(usize, Point)], radius: f64, flexible: bool) {
         let &[a, b] = self.points.as_slice() else { return };
         let obstruction = |a, b| {
             let stroke = Stroke { a, b, normal: unit(sub(b, a)).map(normal).unwrap_or(EAST), radius, ends: self.ends.map(Some) };
@@ -514,6 +534,18 @@ impl Walk {
                 }
             }
         }
+        if flexible {
+            // The near corner of a shorter name can fall on a neighbouring
+            // marker. Widen the detour before testing the same two turns.
+            for extra in [0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.4] {
+                for u in [w + extra, -w - extra] {
+                    for v in [h + 0.02, h + extra, h, -h, -h - extra, -h - 0.02] {
+                        consider(&[a, offset(rect.center, rect.axis, u, v), b]);
+                        consider(&[a, offset(rect.center, rect.axis, u, v), offset(rect.center, rect.axis, u, -v), b]);
+                    }
+                }
+            }
+        }
         if let Some(path) = best {
             self.points = path;
         }
@@ -530,7 +562,13 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     for walk in walks.iter() {
         let &[a, b] = walk.points.as_slice() else { continue };
         if let Some(axis) = unit(sub(b, a)) {
-            scene.tracks.push(Stroke { a, b, normal: normal(axis), radius: 0.3 * width, ends: walk.ends.map(Some) });
+            scene.tracks.push(Stroke {
+                a,
+                b,
+                normal: normal(axis),
+                radius: if map.style == crate::Style::Transit { 0.41 } else { 0.3 } * width,
+                ends: walk.ends.map(Some),
+            });
         }
     }
     if scene.tracks.is_empty() {
@@ -575,7 +613,9 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
                 && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
         };
         let original = &map.labels[i].text;
-        let choice = walk_position(n, original, layout, size, &scene, fits);
+        let hub = map.style == crate::Style::Transit
+            && (map.stations[n].lines.len() > 1 || map.links.iter().any(|link| link.contains(&n)));
+        let choice = walk_position(n, original, layout, size, &scene, hub, fits);
         if let Some(c) = choice {
             let l = &mut labels.to_mut()[i];
             if let [row] = original.as_slice() {
@@ -596,8 +636,8 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     }
     boxes.extend(scene.reserved);
     for walk in walks {
-        let radius = 0.3 * width;
-        walk.around(&boxes, &scene.markers, radius);
+        let radius = if map.style == crate::Style::Transit { 0.41 } else { 0.3 } * width;
+        walk.around(&boxes, &scene.markers, radius, map.style == crate::Style::Transit);
         if map.protected_walks.contains(&walk.ends)
             && walk.points.array_windows().any(|&[a, b]| {
                 let Some(axis) = unit(sub(b, a)) else { return false };
@@ -617,6 +657,7 @@ fn walk_position(
     layout: Typeset,
     size: f64,
     scene: &Obstacles,
+    hub: bool,
     fits: impl Fn(&Choice) -> bool,
 ) -> Option<Choice> {
     let at = scene.markers[n].1;
@@ -626,6 +667,16 @@ fn walk_position(
         variants[2] = wrap_three(row).map(|rows| Typeset::new(rows, size));
     }
     let list = choices_for(n, at, size, scene, true, variants);
+    if hub {
+        // A walking connection may force the renderer to move a name
+        // after typesetting. Keep the same priority for a level baseline.
+        let flat = list.choices.iter().find(|c| c.rect.axis == EAST && c.rows <= 2 && fits(c)).copied().or_else(|| {
+            variants[..2].iter().flatten().find_map(|&t| search_side((n, at), scene, t, size, 40, Angles::Horizontal, &fits))
+        });
+        if flat.is_some() {
+            return flat;
+        }
+    }
     list.choices
         .into_iter()
         .find(&fits)
@@ -642,16 +693,23 @@ fn side_position(
     size: f64,
     fits: impl Fn(&Choice) -> bool,
 ) -> Option<Choice> {
-    search_side(n, at, scene, layout, size, 40, fits)
+    search_side((n, at), scene, layout, size, 40, Angles::Any, fits)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Angles {
+    Horizontal,
+    Any,
+}
+
+#[inline(never)]
 fn search_side(
-    n: usize,
-    at: Point,
+    (n, at): (usize, Point),
     scene: &Obstacles,
     layout: Typeset,
     size: f64,
     steps: i32,
+    angles: Angles,
     fits: impl Fn(&Choice) -> bool,
 ) -> Option<Choice> {
     let w = layout.half[0];
@@ -662,30 +720,59 @@ fn search_side(
         .iter()
         .filter(|s| (0..2).all(|k| s.a[k].min(s.b[k]) <= at[k] + reach && s.a[k].max(s.b[k]) >= at[k] - reach))
         .collect();
+    // Every sampled box lies inside this square. Even when the first
+    // row is shorter, the closest glyph cannot be farther than its
+    // diagonal. Only these stations can steal a candidate.
+    let markers: Vec<_> = scene
+        .markers
+        .iter()
+        .filter_map(|&(j, p)| (n != j && sub(p, at).iter().all(|x| x.abs() <= 3. * reach)).then_some(p))
+        .collect();
     let mut best = None;
     let mut cost = f64::INFINITY;
-    for axis in [EAST, UPHILL, [FRAC_1_SQRT_2; 2]] {
+    for axis in [EAST, UPHILL, [FRAC_1_SQRT_2; 2]].into_iter().chain((layout.secondary < 1.).then_some([0., -1.])) {
+        if angles == Angles::Horizontal && axis != EAST {
+            break;
+        }
         let rect = Rect { center: at, axis, half: layout.half };
         let blocked: Vec<_> = nearby.iter().map(|s| Blocked::new(rect, s)).collect();
         for sign in [-1., 1.] {
             let step = 0.035 * (40 / steps) as f64;
             for dx in -steps..=steps {
-                for dy in -steps..=steps {
-                    let x = sign * w + dx as f64 * step;
+                let x = sign * w + dx as f64 * step;
+                let mut dy = -steps;
+                while dy <= steps {
                     let y = dy as f64 * step;
+                    dy += 1;
+                    if let Some(b) = blocked.iter().find(|b| b.contains(x, y)) {
+                        // At fixed x a stroke excludes a single interval.
+                        // Jump to its first free sample, using the exact
+                        // same rounded offsets as the individual tests.
+                        let mut end = steps + 1;
+                        while dy < end {
+                            let mid = dy + (end - dy) / 2;
+                            if b.contains(x, mid as f64 * step) {
+                                dy = mid + 1;
+                            } else {
+                                end = mid;
+                            }
+                        }
+                        continue;
+                    }
                     let center = offset(at, axis, x, y);
                     let rect = Rect { center, ..rect };
                     let gap = rect.distance2(at);
                     let score = gap + if axis == EAST { 0. } else { 0.08 } + 0.01 * (x * x + y * y);
-                    if score >= cost || !(min_gap..=2.25).contains(&gap) || blocked.iter().any(|s| s.contains(x, y)) {
+                    if score >= cost || !(min_gap..=2.25).contains(&gap) {
                         continue;
                     }
                     let c = Choice { rect, anchor: Anchor::Middle, rows: layout.rows, cost: score };
                     let margin = layout.gap2(c, at, size);
                     // A clear name on the far side of an unrelated track
                     // can still appear to belong to a different station.
-                    if scene.markers.iter().any(|&(j, p)| {
-                        n != j && rect.distance2(p) < margin && (rect.distance2(p) < min_gap || layout.gap2(c, p, size) < margin)
+                    if markers.iter().any(|&p| {
+                        let d = rect.distance2(p);
+                        d < margin && (d < min_gap || layout.gap2(c, p, size) < margin)
                     }) || !fits(&c)
                         || nearby.iter().any(|s| !s.ends.contains(&Some(n)) && rect.hits(s, at))
                     {
@@ -708,6 +795,20 @@ fn positions(n: usize, at: Point, text: &str, size: f64, scene: &Obstacles, resc
 }
 
 fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, layouts: [Option<Typeset>; 3]) -> Positions {
+    let mut out = candidates(n, at, size, scene, rescue, layouts, Angles::Any);
+    out.choices.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    out
+}
+
+fn candidates(
+    n: usize,
+    at: Point,
+    size: f64,
+    scene: &Obstacles,
+    rescue: bool,
+    layouts: [Option<Typeset>; 3],
+    angles: Angles,
+) -> Positions {
     let mut out = Positions::default();
     let [Some(single), wrapped, triple] = layouts else { return out };
     let gap = scene.tracks.iter().filter(|s| s.ends.contains(&Some(n))).map(|s| s.radius).fold(MARKER, f64::max) + 1.2 * PAD;
@@ -719,7 +820,7 @@ fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, 
     let height = triple.as_ref().or(wrapped.as_ref()).unwrap_or(&single).half[1] * 2.;
     let extent = 2. * single.half[0] + height + gap + margin;
     let ink_inset = (single.half[0] - single.row_widths[0] / 2.) + size * 0.05;
-    let reach = if wrapped.is_some() { 3. * extent } else { extent + 2. * (gap + margin + ink_inset) };
+    let reach = if wrapped.is_some() || single.rows > 1 { 3. * extent } else { extent + 2. * (gap + margin + ink_inset) };
     if !reach.is_finite() || single.half[0] <= 0. {
         return out;
     }
@@ -745,10 +846,10 @@ fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, 
         });
     }
     // A tilted name frees space along a horizontal track only.
-    let horizontal = nearby.tracks.iter().any(|s| s.ends.contains(&Some(n)) && (s.a[1] - s.b[1]).abs() < 1e-8);
+    let tilt = angles == Angles::Any && nearby.tracks.iter().any(|s| s.ends.contains(&Some(n)) && (s.a[1] - s.b[1]).abs() < 1e-8);
     for layout in std::iter::once(single).chain(wrapped).chain(triple) {
         let [w, h] = layout.half;
-        for axis in std::iter::once(EAST).chain(horizontal.then_some(UPHILL)) {
+        for axis in std::iter::once(EAST).chain(tilt.then_some(UPHILL)) {
             let rect = Rect { center: at, axis, half: layout.half };
             let blocked: Vec<_> = nearby.tracks.iter().map(|s| Blocked::new(rect, s)).collect();
             let mut offer = |dx: f64, dy: f64, anchor: Anchor, penalty: f64| {
@@ -809,7 +910,6 @@ fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, 
             }
         }
     }
-    out.choices.sort_by(|a, b| a.cost.total_cmp(&b.cost));
     out
 }
 
@@ -1182,8 +1282,10 @@ fn layout(
             let Some((_, text, font_scale)) = names[n] else { continue };
             let at = routed.at[n];
             let size = size * font_scale;
+            let reach = text_width(text, size) + 4. * size + 3.;
+            let neighbours: Vec<_> = picked.iter().flatten().filter(|q| q.rect.distance2(at) <= reach * reach).collect();
             let fits = |c: &Choice| {
-                picked.iter().flatten().all(|p| !p.rect.overlaps(c.rect)) && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
+                neighbours.iter().all(|p| !p.rect.overlaps(c.rect)) && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
             };
             let variants = [
                 Some(Typeset::new([text, "", ""], size)),
@@ -1191,11 +1293,9 @@ fn layout(
                 wrap_three(text).map(|rows| Typeset::new(rows, size)),
             ];
             let choices = choices_for(n, at, size, &scene, true, variants).choices;
-            picked[n] = choices
-                .iter()
-                .copied()
-                .find(&fits)
-                .or_else(|| variants.into_iter().flatten().find_map(|t| search_side(n, at, &scene, t, size, steps, fits)));
+            picked[n] = choices.iter().copied().find(&fits).or_else(|| {
+                variants.into_iter().flatten().find_map(|t| search_side((n, at), &scene, t, size, steps, Angles::Any, fits))
+            });
             if compact && picked[n].is_none() {
                 picked[n] = move_neighbour(&choices, &lists, &mut picked);
             }
@@ -1708,7 +1808,7 @@ mod tests {
         let name = Rect { center: [0., -1.], axis: EAST, half: [0.24, 1.05] };
         let marker = [0., 0.27];
         let radius = 0.048;
-        walk.around(&[name], &[(2, marker)], radius);
+        walk.around(&[name], &[(2, marker)], radius, false);
         assert_eq!(walk.points.len(), 3);
         assert_eq!(walk.points[0], [-1., 0.]);
         assert_eq!(walk.points[2], [1., 0.]);

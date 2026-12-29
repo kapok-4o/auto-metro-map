@@ -91,39 +91,44 @@ fn select_order(lines: &[usize], preferences: &[Preference]) -> Vec<usize> {
     let mut local_lines: Vec<usize> = (0..lines.len()).collect();
     let weights = preference_weights(lines, preferences);
     if lines.len() <= EXACT_LIMIT {
-        let mut best = local_lines.clone();
-        let mut best_cost = local_order_cost(&best, &weights);
-        exact_search(&mut Vec::new(), &mut local_lines, &weights, &mut best, &mut best_cost);
-        return best.into_iter().map(|local| lines[local]).collect();
+        return exact_order(lines, &weights);
     }
 
     improve_order(&mut local_lines, &weights);
     local_lines.into_iter().map(|local| lines[local]).collect()
 }
 
-fn exact_search(
-    current: &mut Vec<usize>,
-    remaining: &mut Vec<usize>,
-    weights: &[Vec<usize>],
-    best: &mut Vec<usize>,
-    best_cost: &mut usize,
-) {
-    if remaining.is_empty() {
-        let cost = local_order_cost(current, weights);
-        if cost < *best_cost {
-            *best_cost = cost;
-            *best = current.clone();
+// The penalty for putting a service first depends only on the set
+// remaining. Visit first choices in canonical order to keep the same
+// tie break as enumerating permutations from left to right.
+fn exact_order(lines: &[usize], weights: &[Vec<usize>]) -> Vec<usize> {
+    let mut best = [(0_usize, 0_usize); 1 << EXACT_LIMIT];
+    let mut all = (1_usize << lines.len()) - 1;
+    for mask in 1..=all {
+        best[mask].0 = usize::MAX;
+        let mut choices = mask;
+        while choices != 0 {
+            let first = choices.trailing_zeros() as usize;
+            choices &= choices - 1;
+            let rest = mask ^ (1 << first);
+            let mut cost = best[rest].0;
+            let mut others = rest;
+            while others != 0 {
+                cost += weights[others.trailing_zeros() as usize][first];
+                others &= others - 1;
+            }
+            if cost < best[mask].0 {
+                best[mask] = (cost, first);
+            }
         }
-        return;
     }
-
-    for i in 0..remaining.len() {
-        let line = remaining.remove(i);
-        current.push(line);
-        exact_search(current, remaining, weights, best, best_cost);
-        current.pop();
-        remaining.insert(i, line);
+    let mut result = Vec::with_capacity(lines.len());
+    while all != 0 {
+        let first = best[all].1;
+        result.push(lines[first]);
+        all ^= 1 << first;
     }
+    result
 }
 
 fn improve_order(order: &mut Vec<usize>, weights: &[Vec<usize>]) {
@@ -200,6 +205,7 @@ fn preference_weights(lines: &[usize], preferences: &[Preference]) -> Vec<Vec<us
     weights
 }
 
+#[cfg(test)]
 fn local_order_cost(order: &[usize], weights: &[Vec<usize>]) -> usize {
     let mut cost = 0;
     for (i, &left) in order.iter().enumerate() {

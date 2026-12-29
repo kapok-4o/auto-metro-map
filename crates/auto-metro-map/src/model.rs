@@ -10,6 +10,9 @@ pub type Point = [f64; 2];
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Network {
     pub name: String,
+    /// Map titles by station language. `local` goes with the main station names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
     pub stations: Vec<Station>,
     pub lines: Vec<Line>,
     /// Pairs of station ids that passengers change between on foot.
@@ -59,9 +62,29 @@ pub enum Mode {
     Monorail,
 }
 
+/// The classic style keeps existing requests and saved maps byte compatible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    #[default]
+    Classic,
+    Transit,
+}
+
+impl Style {
+    fn classic(&self) -> bool {
+        *self == Self::Classic
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
+    #[serde(skip_serializing_if = "Style::classic")]
+    pub style: Style,
+    /// Place English below Chinese where a translation is available.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bilingual: bool,
     /// Text height in grid cells.
     pub text_size: f64,
     /// Language code of the names to print. Empty means the main name.
@@ -86,6 +109,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            style: Style::Classic,
+            bilingual: false,
             text_size: 0.3,
             language: String::new(),
             spread: 0.6,
@@ -107,6 +132,10 @@ pub struct Cut {
 }
 
 impl Options {
+    pub fn transit() -> Self {
+        Self { style: Style::Transit, ..Self::default() }
+    }
+
     pub(crate) fn check_label_scales(&self) -> Result<(), Error> {
         let base = self.text_size * crate::svg::DEFAULT_SCALE;
         if self.label_scales.iter().any(|&scale| !(1. ..=256.).contains(&(base * scale)) || scale <= 0.)
@@ -125,6 +154,8 @@ impl Options {
 /// The finished map.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Map {
+    #[serde(default, skip_serializing_if = "Style::classic")]
+    pub style: Style,
     pub name: String,
     pub attribution: String,
     pub lines: Vec<MapLine>,
@@ -244,9 +275,20 @@ pub struct Label {
     /// Multiplier of the layout and drawing text size. Omitted at 1.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_scale: Option<f64>,
+    /// The last row is a translation in smaller type.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bilingual: bool,
 }
 
 impl Label {
+    pub(crate) fn row_size(&self, i: usize, size: f64) -> f64 {
+        if self.bilingual && i == 1 {
+            size * crate::text::SECONDARY
+        } else {
+            size
+        }
+    }
+
     pub(crate) fn size(&self, base: f64) -> f64 {
         self.font_scale.map(|scale| scale * base).filter(|s| s.is_finite() && *s > 0.).unwrap_or(base)
     }
@@ -312,6 +354,7 @@ impl Map {
         let links = graph.links.iter().map(|&[a, b]| [place[a], place[b]]).collect();
         let tracks = routed.paths.iter().zip(order).map(|(p, o)| Track { points: p.clone(), lines: o.clone() });
         Self {
+            style: Style::Classic,
             name: network.name.clone(),
             attribution: network.attribution.clone(),
             lines: lines.collect(),

@@ -1,5 +1,6 @@
 use super::{
-    along, delta, direction, distance, escape, pixels, point_distance, right, Color, Drawing, Map, Num, Point, Rail, Track,
+    along, delta, direction, distance, escape, pixels, point_distance, right, Color, Drawing, LinePaint, Map, Num, Point, Rail,
+    Track,
 };
 use std::{collections::BTreeMap, fmt::Write};
 
@@ -137,7 +138,13 @@ pub(super) fn courses(map: &Map, scale: f64) -> Vec<Track> {
         // At a local stop there is no marker to hide a change of sides
         // for express services. Carry the incoming order through the whole
         // bundle, even if a separate branch also calls at this station.
-        if let Some(served) = stops.get(point) {
+        // A non-stop crossing splits graph edges, but the upper service
+        // must run through in a single stroke, casing included.
+        if let Some(served) = stops
+            .get(point)
+            .map(|v| v.as_slice())
+            .or_else(|| (map.style == crate::Style::Transit && incident.len() > 2).then_some(&[][..]))
+        {
             let mut bundles = BTreeMap::<_, Vec<_>>::new();
             for &(edge, end) in incident {
                 let lines = &edges[edge].lines;
@@ -233,7 +240,13 @@ fn bends_for(points: &[Point], closed: bool, n: f64, width: f64, ends: &Junction
     bends
 }
 
-pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64, width: f64) -> Junctions {
+enum Layer {
+    Backing,
+    Edge(Color),
+    Route,
+}
+
+pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], scale: f64, width: f64) -> Junctions {
     let mut ends = Junctions::new();
     for station in &map.stations {
         ends.entry(key(pixels(station.at, scale))).or_default();
@@ -268,30 +281,42 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: 
         } else {
             (start.at, start.dir)
         };
-        let mut stroke = |line: usize, shift: f64, backing: bool| {
+        let paper = drawing.paper_color;
+        let stroke_width = if paper.is_some() && n > 1. { 0.82 * step } else { step };
+        let mut stroke = |line: usize, shift: f64, layer: Layer| {
             let mut pen = along(origin, right(dir), shift);
             let [x, y] = pen.map(Num);
-            if backing {
-                let _ = write!(
-                    drawing.body,
-                    r#"<path stroke-linecap="butt" stroke="{}" stroke-width="{}" d="M{x} {y}"#,
-                    colors[line],
-                    Num(step * (n - 0.5))
-                );
-            } else {
-                let _ = write!(
+            let paint = &colors[line];
+            let _ = match layer {
+                Layer::Backing => {
+                    let _ = drawing.body.write_str(r#"<path stroke-linecap="butt" stroke=""#);
+                    if let Some(bg) = paper {
+                        let _ = write!(drawing.body, "{bg}");
+                    } else {
+                        drawing.body.push_str(&paint.color);
+                    }
+                    write!(
+                        drawing.body,
+                        r#"" stroke-width="{}" d="M{x} {y}"#,
+                        Num(step * if paper.is_some() { n + 0.48 } else { n - 0.5 })
+                    )
+                }
+                Layer::Edge(edge) => {
+                    write!(drawing.body, r#"<path stroke="{edge}" stroke-width="{}" d="M{x} {y}"#, Num(stroke_width))
+                }
+                Layer::Route => write!(
                     drawing.body,
                     r#"<path data-line="{}" stroke="{}" stroke-width="{}" d="M{x} {y}"#,
                     escape(&map.lines[line].id),
-                    colors[line],
-                    Num(step)
-                );
-            }
+                    paint.color,
+                    Num(if paint.edge.is_some() { stroke_width * 0.875 } else { stroke_width })
+                ),
+            };
             let mut record = |point: Point, arc_radius: f64| {
-                if !backing && point != pen {
+                if matches!(layer, Layer::Route) && point != pen {
                     let half = distance(pen, point) / 2.0;
                     let sag = arc_radius - (arc_radius * arc_radius - half * half).max(0.0).sqrt();
-                    drawing.rails.push(Rail { a: pen, b: point, line, radius: step / 2.0 + sag });
+                    drawing.rails.push(Rail { a: pen, b: point, line, radius: stroke_width / 2.0 + sag });
                 }
                 pen = point;
             };
@@ -315,11 +340,17 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: 
         // Extend the backing three quarters of a lane past the outer
         // seams. This covers antialiased edges even on narrow bends, but
         // leaves both outer contours to the actual route colours.
-        if n > 1.0 {
-            stroke(lines[0], 0.0, true);
+        if n > 1.0 || paper.is_some() {
+            stroke(lines[0], 0.0, Layer::Backing);
         }
         for (i, &line) in lines.iter().enumerate() {
-            stroke(line, offset(i, lines.len(), step), false);
+            let shift = offset(i, lines.len(), step);
+            // Inset both edges by 1/16 of the lane. The original outer
+            // envelope still determines label clearance and lane spacing.
+            if let Some(edge) = colors[line].edge {
+                stroke(line, shift, Layer::Edge(edge));
+            }
+            stroke(line, shift, Layer::Route);
         }
         if !closed {
             for arm in [start, end] {

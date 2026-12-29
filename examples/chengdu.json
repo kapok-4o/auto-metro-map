@@ -1,5 +1,9 @@
 {
  "name": "Chengdu",
+ "names": {
+  "local": "成都",
+  "zh-Hans": "成都"
+ },
  "attribution": "© OpenStreetMap contributors, ODbL",
  "stations": [
   {

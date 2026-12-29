@@ -25,7 +25,7 @@ pub mod svg;
 mod text;
 pub mod water;
 
-pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options};
+pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options, Style};
 
 /// A stable map and the indices needed to join it to the original input.
 /// Permuting the input only permutes the two lookup tables.
@@ -123,6 +123,9 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
         (candidate, page)
     };
     space::compact::tighten(&sorted, &graph, options, &requests, &mut candidate, page, bend_limit);
+    if options.style == Style::Transit || options.bilingual {
+        label::restyle(&sorted, &graph, options, &mut candidate)?;
+    }
     let Candidate { mut map, report, .. } = candidate;
     if map.continuations.len() != requests.len() {
         return Err(Error::NoLayout.into());

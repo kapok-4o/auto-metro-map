@@ -1,4 +1,4 @@
-use super::{along, badge, badge_size, delta, escape, short, Color, Drawing, Map, MapLine, Num, Point, Rect};
+use super::{along, badge, badge_size, delta, escape, short, Color, Drawing, LinePaint, Map, MapLine, Num, Point, Rect};
 use crate::label::text_width;
 use std::fmt::Write;
 
@@ -144,6 +144,24 @@ pub(super) fn paper_box(drawing: &Drawing, dims: Point, gap: f64, paper: Option<
     let [left, top] = network.min;
     let [right, bottom] = network.max;
     let [w, h] = dims;
+    if drawing.paper_color.is_some() {
+        // Slide the panel part way past a corner. Parking its whole
+        // width or height outside the network can waste a strip of paper.
+        let width = right - left + 2. * margin;
+        let height = bottom - top + 2. * margin;
+        let dx = (target * height - width).clamp(0., w + 3. * gap);
+        let dy = (width / target - height).clamp(0., h + 5. * gap);
+        for [x, y] in [[left, top], [right - w, bottom - h], [left, bottom - h], [right - w, top]] {
+            let sign = |near| if near { -1. } else { 1. };
+            let origin = [x + sign(x == left) * dx, y + sign(y == top) * dy];
+            let rect = Rect::between(origin, along(origin, dims, 1.));
+            let next = (crate::math::ln(ratio(rect)) - crate::math::ln(target)).abs();
+            if next + 1e-6 < error && drawing.clear(rect.grow(gap)) {
+                best = rect;
+                error = next;
+            }
+        }
+    }
     for origin in [[right + gap, top], [left - gap - w, top], [left, bottom + gap], [left, top - gap - h]] {
         let rect = Rect::between(origin, along(origin, dims, 1.));
         let next = (crate::math::ln(ratio(rect)) - crate::math::ln(target)).abs();
@@ -251,17 +269,34 @@ fn text(out: &mut impl Write, content: &str, [x, y]: Point, size: f64, bold: boo
     );
 }
 
-pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f64, paper: Option<(f64, f64)>) -> Option<Rect> {
+pub(super) fn legend(
+    drawing: &mut Drawing,
+    map: &Map,
+    colors: &[LinePaint],
+    size: f64,
+    paper: Option<(f64, f64)>,
+) -> Option<Rect> {
     if map.name.is_empty() && map.lines.is_empty() && map.attribution.trim().is_empty() {
         return None;
     }
-    let title_size = 1.8 * size;
-    let small = 0.8 * size;
+    let modern = drawing.paper_color.is_some();
+    let size = if modern {
+        let [w, h] = delta(drawing.bounds().max, drawing.bounds().min);
+        size * (w.max(h) / (size * 137.)).clamp(1., 1.95)
+    } else {
+        size
+    };
+    let title_size = if modern { 2.25 } else { 1.8 } * size;
+    let small = if modern { 0.88 } else { 0.8 } * size;
     let gap = 0.8 * size;
     let name_gap = 0.5 * size;
     let mut order: Vec<_> = (0..map.lines.len()).collect();
     order.sort_by(|&i, &j| natural_order(short(&map.lines[i]), short(&map.lines[j])));
-    let count = order.len().div_ceil(12).clamp(1, 3);
+    let count = if modern && map.lines.iter().all(|line| description(line).is_empty() && short(line).chars().count() <= 4) {
+        order.len().clamp(1, 5)
+    } else {
+        order.len().div_ceil(12).clamp(1, 3)
+    };
     let rows = order.len().div_ceil(count);
     let mut columns = Vec::new();
     let mut width = 0.0;
@@ -296,6 +331,27 @@ pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f
     let [ordinary, area] = paper_box(drawing, [width, height], size, paper);
     let [x, y] = area.min;
     drawing.body.push_str(r#"<g id="legend">"#);
+    if let Some(bg) = drawing.paper_color {
+        let _ = write!(
+            drawing.body,
+            r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{bg}"/>"#,
+            Num(x),
+            Num(y),
+            Num(width),
+            Num(height)
+        );
+        if !map.name.is_empty() {
+            let _ = write!(
+                drawing.body,
+                r#"<path d="M{} {}h{}" stroke="{}" stroke-width="{}"/>"#,
+                Num(x),
+                Num(y + title_height + gap * 0.45),
+                Num(width),
+                Color([28, 28, 30]).on(bg),
+                Num(size * 0.1)
+            );
+        }
+    }
     if !map.name.is_empty() {
         text(&mut drawing.body, &map.name, [x, y + title_size * 0.85], title_size, true);
     }
@@ -305,7 +361,7 @@ pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f
             let line = &map.lines[i];
             let [w, h] = badge_size(line, size);
             let center = y + top + 2.0 * size * row as f64 + h / 2.0;
-            badge(&mut drawing.body, line, colors[i], [left + w / 2.0, center], size);
+            badge(&mut drawing.body, line, &colors[i], [left + w / 2.0, center], size, modern);
             let name = description(line);
             if !name.is_empty() {
                 text(&mut drawing.body, name, [left + w + name_gap, center + 0.35 * size], size, false);

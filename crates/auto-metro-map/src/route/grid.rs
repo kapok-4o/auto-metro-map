@@ -42,7 +42,15 @@ impl Path {
 
     // At a common vertex the first runs may meet. Their directions
     // are checked at the vertex. Any later contact is forbidden.
+    #[inline(always)]
     pub(super) fn beyond(self, i: usize, other: Self, j: usize) -> bool {
+        // Each bend stays strictly inside the adjacent 45 degree sector.
+        // First rays two sectors apart cannot meet again. Even adjacent
+        // rays need two bends before their paths can meet.
+        let separation = gap(self.dirs[i], other.dirs[j]);
+        if separation > 1 || (separation == 1 && !(self.turns() && other.turns())) {
+            return false;
+        }
         let (a, b) = (self.ends[i], self.ends[1 - i]);
         let d = other.ends[1 - j];
         let (m, n) = (if self.turns() { self.bend } else { b }, if other.turns() { other.bend } else { d });
@@ -55,6 +63,7 @@ impl Path {
         self.bend != self.ends[1]
     }
 
+    #[inline(always)]
     pub(super) fn hits(self, other: Self) -> bool {
         let [a, b] = self.ends;
         let [c, d] = other.ends;
@@ -68,6 +77,7 @@ impl Path {
     }
 }
 
+#[inline(always)]
 pub(super) fn separated(a: Cell, b: Cell, c: Cell, d: Cell) -> bool {
     (0..2).any(|k| a[k].max(b[k]) < c[k].min(d[k]) || c[k].max(d[k]) < a[k].min(b[k]))
 }
@@ -78,6 +88,7 @@ fn cross(a: Cell, b: Cell, c: Cell) -> i64 {
     x * v - y * u
 }
 
+#[inline]
 pub(super) fn intersects(a: Cell, b: Cell, c: Cell, d: Cell) -> bool {
     if separated(a, b, c, d) {
         return false;
@@ -87,7 +98,8 @@ pub(super) fn intersects(a: Cell, b: Cell, c: Cell, d: Cell) -> bool {
         let last = cross(p, q, s);
         first == 0 || last == 0 || (first < 0) != (last < 0)
     };
-    straddles(a, b, c, d) && straddles(c, d, a, b)
+    // The box test already checked the normal of each axis-aligned run.
+    (a[0] == b[0] || a[1] == b[1] || straddles(a, b, c, d)) && (c[0] == d[0] || c[1] == d[1] || straddles(c, d, a, b))
 }
 
 pub(super) fn gap(a: u8, b: u8) -> u8 {

@@ -3,6 +3,17 @@
 /// Baseline distance between consecutive rows, in multiples of the text size.
 pub(crate) const LEADING: f64 = 1.15;
 
+pub(crate) const SECONDARY: f64 = 0.67;
+pub(crate) const COMPACT: f64 = 0.9;
+pub(crate) const STOP: f64 = 1.2;
+pub(crate) const HUB: f64 = 1.44;
+
+// Keep small labels clear of the legacy lane envelope. Cap very large
+// slider settings so that parallel services still fit on their platforms.
+pub(crate) fn pitch(size: f64) -> f64 {
+    (size * (2. / 3.)).clamp(0.16, 0.24)
+}
+
 /// Height of the box reserved for a station name, including its clearance.
 pub(crate) fn name_height(rows: usize, text_size: f64) -> f64 {
     (1.1 + LEADING * rows.saturating_sub(1) as f64) * text_size

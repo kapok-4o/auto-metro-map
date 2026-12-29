@@ -1,6 +1,6 @@
 use super::{
-    along, badge, badge_size, direction, distance, dot, key, pixels, right, terminal, Color, Drawing, Ink, Junctions, Map, Num,
-    Point, Rect,
+    along, badge, badge_size, direction, distance, dot, key, pixels, right, terminal, Drawing, Ink, Junctions, LinePaint, Map,
+    Num, Point, Rect,
 };
 use std::collections::BTreeMap;
 
@@ -103,6 +103,43 @@ pub(super) fn sign_position(
     best
 }
 
+// At an interchange a through lane or another terminus can block the
+// forward half-plane. Search all four sides in order of edge distance.
+fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64)> {
+    let mut best = None;
+    let mut cost = f64::INFINITY;
+    let h = dims[1];
+    for step in 0..=16 {
+        let distance = gap * 0.55 + step as f64 * 0.25 * h;
+        if distance >= cost {
+            break;
+        }
+        for factor in [0.85, 0.7, 0.6] {
+            let [w, t] = dims.map(|x| x * factor);
+            for axis in [[1., 0.], [0., 1.]] {
+                let side = right(axis);
+                let reach = dot(axis, [w, t]) / 2.;
+                let range = dot(side.map(f64::abs), [w, t]) / 2. + distance;
+                let count = (range / (h * 0.25)).ceil().clamp(1., 24.) as i32;
+                for sign in [1., -1.] {
+                    let start = along(at, axis, sign * (reach + distance));
+                    for i in -count..=count {
+                        let p = along(start, side, i as f64 * range / count as f64);
+                        let rect = Rect::centered(p, [w, t]);
+                        let score = super::distance(at, rect.nearest(at))
+                            + h * ((1. - factor) * 1.4 + (1. - dot(dir, direction(at, p))) * 0.2);
+                        if score < cost && drawing.clear(rect.grow(h * 0.06)) {
+                            best = Some((p, factor));
+                            cost = score;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
 // Reserve a short connector when a normal badge slot is crowded.
 fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64, [Point; 2])> {
     let factor = 0.82;
@@ -126,7 +163,7 @@ fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) 
     None
 }
 
-pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: &[Color], theme: Ink, paper: bool) {
+pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: &[LinePaint], theme: Ink, paper: bool) {
     use std::fmt::Write;
     let Ink { size, width, scale, .. } = theme;
     drawing.body.push_str(r#"<g id="termini">"#);
@@ -148,17 +185,33 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                 let dimensions = badge_size(line, size);
                 let at = arm.lane(i);
                 let mut placed = sign_position(drawing, at, dir, dimensions, gap, id);
-                if placed.is_none() && paper && owner.is_some() {
+                if placed.is_none() && (paper || drawing.paper_color.is_some()) && owner.is_some() {
                     if let Some((p, factor, [a, b])) = with_leader(drawing, at, dir, dimensions, gap) {
                         let [[x, y], [u, v]] = [a, b].map(|point| point.map(Num));
-                        let _ =
-                            write!(drawing.body, r#"<path d="M{x} {y}L{u} {v}" stroke="{}" stroke-width="1"/>"#, colors[index]);
+                        let _ = write!(
+                            drawing.body,
+                            r#"<path d="M{x} {y}L{u} {v}" stroke="{}" stroke-width="1"/>"#,
+                            colors[index].color
+                        );
                         drawing.occupied.push(Rect::between(a, b).grow(0.5));
                         placed = Some((p, factor));
                     }
                 }
+                if placed.is_none() && drawing.paper_color.is_some() && owner.is_some() {
+                    // A branch can end inside a dense hub. Look to both
+                    // sides of the lane before conceding its terminus.
+                    for shrink in [0.86, 0.72] {
+                        if let Some((p, factor)) = sign_position(drawing, at, dir, dimensions.map(|x| x * shrink), gap, None) {
+                            placed = Some((p, factor * shrink));
+                            break;
+                        }
+                    }
+                }
+                if placed.is_none() && drawing.paper_color.is_some() && owner.is_some() {
+                    placed = beside_end(drawing, at, dir, dimensions, gap);
+                }
                 if let Some((p, factor)) = placed {
-                    badge(&mut drawing.body, line, colors[index], p, size * factor);
+                    badge(&mut drawing.body, line, &colors[index], p, size * factor, drawing.paper_color.is_some());
                     drawing.occupied.push(Rect::centered(p, badge_size(line, size * factor)));
                 }
                 if let Some(&(o, _)) = owner {
@@ -168,6 +221,107 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                     } else {
                         drawing.missing_badges.push(ids);
                     }
+                }
+            }
+        }
+    }
+    drawing.body.push_str("</g>");
+}
+
+// Walk each service's painted lanes, including rings without termini.
+// Try the two sides of a straight and slide along it when a station
+// occupies the nominal interval. A badge never widens the page.
+pub(super) fn repeat(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], ink: Ink, frame: Rect) {
+    use std::fmt::Write;
+    let mut previous = Vec::new();
+    let mut lanes = vec![Vec::new(); map.lines.len()];
+    for (i, rail) in drawing.rails.iter().enumerate() {
+        if let Some(row) = lanes.get_mut(rail.line) {
+            row.push((i, distance(rail.a, rail.b)));
+        }
+    }
+    drawing.body.push_str(r#"<g id="wayfinding">"#);
+    for (index, row) in lanes.iter().enumerate() {
+        let line = &map.lines[index];
+        let pitch = ink.size * if super::short(line).chars().count() > 3 { 74. } else { 54. };
+        let length = row.iter().map(|r| r.1).sum::<f64>();
+        if length < pitch * 1.25 {
+            continue;
+        }
+        let size = ink.size * 1.04;
+        let dims = badge_size(line, size);
+        let mut sites: Vec<_> = drawing
+            .badges
+            .iter()
+            .filter(|pair| pair[1] == index)
+            .map(|pair| pixels(map.stations[pair[0]].at, ink.scale))
+            .collect();
+        let mut next = pitch * 0.62;
+        let mut travelled = 0.;
+        for &(i, len) in row {
+            let rail = &drawing.rails[i];
+            let start = travelled;
+            travelled += len;
+            if travelled < next - pitch * 0.25 || len < ink.size * 1.8 {
+                continue;
+            }
+            let axis = direction(rail.a, rail.b);
+            let normal = right(axis);
+            let reach = Rect::centered([0.; 2], dims).reach(normal) + rail.radius + 0.24 * size;
+            // Bound the work even on an imported path with an enormous extent.
+            for _ in 0..16 {
+                if next - pitch * 0.25 > travelled {
+                    break;
+                }
+                let mut found = false;
+                let spot = (next - start).clamp(size * 0.5, len - size * 0.5);
+                'seek: for step in [0., -1., 1., -2., 2., -4., 4., -7., 7.] {
+                    let offset = spot + size * step;
+                    if offset < 0. || offset > len {
+                        continue;
+                    }
+                    let at = along(rail.a, axis, offset);
+                    if sites.iter().any(|&p| distance(p, at) < pitch * 0.67) {
+                        continue;
+                    }
+                    for side in [1., -1.] {
+                        let p = along(at, normal, side * reach);
+                        if previous.iter().any(|&q| distance(p, q) < 6. * size) {
+                            continue;
+                        }
+                        let rect = Rect::centered(p, dims).grow(size * 0.16);
+                        if frame.nearest(rect.min) != rect.min || frame.nearest(rect.max) != rect.max || !drawing.clear(rect) {
+                            continue;
+                        }
+                        let tip = rect.nearest(at);
+                        let link = Rect::between(at, tip).grow(0.05 * size);
+                        if drawing.names.iter().any(|n| n.hits(link)) || drawing.occupied.iter().any(|r| r.overlaps(link)) {
+                            continue;
+                        }
+                        let _ = write!(
+                            drawing.body,
+                            r#"<g data-route="{}"><path d="M{} {}L{} {}" stroke="{}" stroke-width="{}"/>"#,
+                            super::escape(&line.id),
+                            Num(at[0]),
+                            Num(at[1]),
+                            Num(p[0]),
+                            Num(p[1]),
+                            colors[index].color,
+                            Num(size * 0.15)
+                        );
+                        badge(&mut drawing.body, line, &colors[index], p, size, true);
+                        drawing.body.push_str("</g>");
+                        drawing.occupied.push(rect);
+                        sites.push(at);
+                        previous.push(p);
+                        next = start + offset + pitch;
+                        found = true;
+                        break 'seek;
+                    }
+                }
+                if !found {
+                    next = next.max(travelled + size);
+                    break;
                 }
             }
         }

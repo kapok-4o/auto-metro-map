@@ -137,6 +137,9 @@ pub(crate) fn powf(x: f64, exponent: f64) -> f64 {
 /// smaller square without rounding it separately.
 pub fn hypot(x: f64, y: f64) -> f64 {
     let (small, large) = if x.abs() < y.abs() { (x, y) } else { (y, x) };
+    if small == 0. && large.is_finite() && large.abs() < 1e150 && (large.abs() >= 1e-150 || large == 0.) {
+        return large.abs();
+    }
     // Keep the sum of squares normal and finite. Outside this range the
     // general implementation scales the operands before squaring.
     if (1e-150..1e150).contains(&large.abs()) && small.is_finite() {

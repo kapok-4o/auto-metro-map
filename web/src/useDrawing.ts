@@ -30,6 +30,7 @@ export function useDrawing(initial: Source) {
     const timer = window.setTimeout(() => {
       const old = shown?.project.options
       const themeOnly = adjusting && old && old.spread === project.options.spread &&
+        old.style === project.options.style && old.bilingual === project.options.bilingual &&
         old.language === project.options.language && old.text_size === project.options.text_size &&
         old.target_aspect_ratio === project.options.target_aspect_ratio
       let base
@@ -114,7 +115,7 @@ export function useDrawing(initial: Source) {
   function select(city: string, input: File | string) {
     edit()
     const source = { city, input, key: ++version.current }
-    setProject({ source, options: { ...project.options, language: '' }, lines: [] })
+    setProject({ source, options: { ...project.options, language: '', bilingual: false }, lines: [] })
   }
 
   function change(update: Partial<Options>) {

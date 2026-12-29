@@ -1376,6 +1376,8 @@ struct Row {
 
 impl Row {
     fn new(label: &Label, line: usize, text: &str, size: f64) -> Option<Self> {
+        let baseline = (line as f64 * text::LEADING - 0.3 * label.row_size(line, 1.)) * size;
+        let size = label.row_size(line, size);
         let w = text::text_width(text, size);
         if text.trim().is_empty() || w <= 0.0 || !w.is_finite() {
             return None;
@@ -1388,7 +1390,7 @@ impl Row {
             Anchor::End => -0.5,
         };
         // Baseline with 0.8 em ascent, 0.2 em descent in each row.
-        let center = add(label.at, add(scale(x, w * dx), scale(y, (line as f64 * text::LEADING - 0.3) * size)));
+        let center = add(label.at, add(scale(x, w * dx), scale(y, baseline)));
         if !valid(center) {
             return None;
         }
@@ -1405,6 +1407,9 @@ impl Row {
             && [self.x, self.y, b.x, b.y]
                 .iter()
                 .all(|&v| dot(sub(self.center, b.center), v).abs() + EPS < self.extent(v) + b.extent(v))
+    }
+    fn nearer(&self, p: Point, limit: f64) -> bool {
+        (0..2).all(|i| p[i] + limit >= self.bounds.low[i] && p[i] - limit <= self.bounds.high[i])
     }
     fn distance(&self, p: Point) -> f64 {
         let v = sub(p, self.center);
@@ -1439,7 +1444,7 @@ impl Row {
 
 // The nearest point on a row may be far from the baseline anchor. Test the
 // sight line to that point, leaving the station's own track arms out of it.
-fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], map: &Map, runs: &[Run], strokes: &[Stroke]) -> bool {
+fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], stations: &[Point], runs: &[Run], strokes: &[Stroke]) -> bool {
     let gap = Segment(at, closest);
     let distance = norm(gap.vector());
     if distance <= EPS {
@@ -1448,11 +1453,8 @@ fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], map: &Map, runs
     // This also catches every intervening marker. To reach the open gap
     // beyond the owner's radius, an equal-radius marker must have its
     // centre closer to the text than the owner (by the triangle inequality).
-    for station in &map.stations {
-        if near(at, station.at) {
-            continue;
-        }
-        if rows.iter().any(|row| row.distance(station.at) + EPS < distance) {
+    for &p in stations {
+        if rows.iter().any(|row| row.nearer(p, distance) && row.distance(p) + EPS < distance) && !near(at, p) {
             return true;
         }
     }
@@ -1631,31 +1633,60 @@ fn labels(
 ) -> BTreeMap<usize, Name> {
     let mut names = BTreeMap::new();
     let mut rows: Vec<Vec<Row>> = Vec::new();
+    let mut boxes = Vec::<Bounds>::with_capacity(map.labels.len());
+    let mut stations: Vec<_> = map.stations.iter().map(|s| s.at).filter(|&p| valid(p)).collect();
+    stations.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
     for l in &map.labels {
         let id = r.ids.get(l.station.as_str()).copied();
         if let Some(net) = r.network {
             let correct = id
                 .and_then(|i| net.stations.get(i))
-                .is_some_and(|s| spells(&l.text, &s.name) || s.names.values().any(|name| spells(&l.text, name)));
+                .is_some_and(|s| {
+                    if l.bilingual {
+                        matches!(&l.text[..], [main, en] if main == s.name.trim() && s.names.get("en").is_some_and(|name| name.trim() == en))
+                    } else {
+                        spells(&l.text, &s.name) || s.names.values().any(|name| spells(&l.text, name))
+                    }
+                });
             report.wrong_labels += usize::from(!correct);
         }
         let text: Vec<_> = l.text.iter().enumerate().filter_map(|(i, s)| Row::new(l, i, s, l.size(size))).collect();
-        if text.is_empty() {
-            continue;
-        }
+        let Some(first) = text.first() else { continue };
+        // Reject distant objects once for the whole name. Keep the exact
+        // rotated row tests for every possible contact, including gaps
+        // in uneven two-line names.
+        let bounds = text[1..].iter().fold(first.bounds, |b, r| Bounds {
+            low: std::array::from_fn(|i| b.low[i].min(r.bounds.low[i])),
+            high: std::array::from_fn(|i| b.high[i].max(r.bounds.high[i])),
+        });
+        let nearby = |reach: f64| {
+            let start = stations.partition_point(|p| p[0] + reach < bounds.low[0]);
+            let end = stations.partition_point(|p| p[0] - reach <= bounds.high[0]);
+            &stations[start..end]
+        };
         if let Some(id) = id.filter(|id| placed.contains_key(id)) {
             let at = placed[&id];
             if let Some(row) = text.iter().min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))) {
                 names.entry(id).or_insert(Name { offset: sub(row.center, at), axis: row.x });
-                report.ambiguous_labels += usize::from(ambiguous(id, at, row.closest(at), &text, map, runs, strokes));
+                let closest = row.closest(at);
+                let markers = nearby(norm(sub(closest, at)));
+                report.ambiguous_labels += usize::from(ambiguous(id, at, closest, &text, markers, runs, strokes));
             }
         }
-        let tracks: Lines = strokes.iter().filter(|s| text.iter().any(|row| row.touches(s))).map(|s| s.run).collect();
+        let tracks: Lines = strokes
+            .iter()
+            .filter(|s| bounds.intersects(s.bounds) && text.iter().any(|row| row.touches(s)))
+            .map(|s| s.run)
+            .collect();
         report.label_track_overlaps += tracks.len();
         report.label_marker_overlaps +=
-            map.stations.iter().filter(|s| text.iter().any(|row| row.distance(s.at) < MARKER)).count();
-        report.label_label_overlaps +=
-            rows.iter().filter(|other| other.iter().any(|a| text.iter().any(|b| a.overlaps(b)))).count();
+            nearby(MARKER).iter().filter(|&&p| text.iter().any(|row| row.nearer(p, MARKER) && row.distance(p) < MARKER)).count();
+        report.label_label_overlaps += boxes
+            .iter()
+            .enumerate()
+            .filter(|&(i, &b)| bounds.intersects(b) && rows[i].iter().any(|a| text.iter().any(|b| a.overlaps(b))))
+            .count();
+        boxes.push(bounds);
         rows.push(text);
     }
     report.empty = empty_area(map, strokes, &rows);

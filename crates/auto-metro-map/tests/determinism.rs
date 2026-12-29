@@ -14,7 +14,7 @@ fn network(city: &str) -> Option<Network> {
 // Use the same UTF-8 bytes as the Wasm boundary, before a browser can
 // round a number, drop signed zero or omit fields such as water.
 fn draw(net: &Network) -> (Vec<u8>, String) {
-    let map = lay_out(net, &Options::default()).unwrap();
+    let map = lay_out(net, &Options::transit()).unwrap();
     (serde_json::to_vec(&map).unwrap(), svg::render(&map, &svg::Theme::default()))
 }
 
@@ -45,12 +45,21 @@ fn checksum(bytes: &[u8]) -> String {
 #[test]
 fn matches_shared_checksums() {
     let expected: Value = serde_json::from_str(include_str!("../../../web/tests/layout-checksums.json")).unwrap();
-    for city in CITIES {
+    for city in CITIES.into_iter().chain(["newyork"]) {
         let Some(net) = network(city) else { continue };
-        let (map, svg) = draw(&net);
-        let actual = json!({"map": checksum(&map), "svg": checksum(svg.as_bytes())});
-        println!("{city} {actual}");
-        assert_eq!(actual, expected[city], "{city}");
+        let classic = lay_out(&net, &Options::default()).unwrap();
+        let result = lay_out_detailed(&net, &Options::transit()).unwrap();
+        let styled = &result.map;
+        assert_eq!(result.report.hard_violations, 0, "{city}");
+        assert_eq!(result.report.labelled, result.report.stations, "{city}");
+        assert_eq!(serde_json::to_vec(&classic.stations).unwrap(), serde_json::to_vec(&styled.stations).unwrap(), "{city}");
+        assert_eq!(serde_json::to_vec(&classic.tracks).unwrap(), serde_json::to_vec(&styled.tracks).unwrap(), "{city}");
+        for (name, map) in [("classic", &classic), ("transit", styled)] {
+            let svg = svg::render(map, &svg::Theme::default());
+            let actual = json!({"map": checksum(&serde_json::to_vec(map).unwrap()), "svg": checksum(svg.as_bytes())});
+            println!("{city} {name} {actual}");
+            assert_eq!(actual, expected[city][name], "{city} {name}");
+        }
     }
 }
 
@@ -84,7 +93,7 @@ fn shuffle<T>(items: &mut [T], mut seed: usize) {
 fn input_order_does_not_affect_map_or_svg() {
     for city in ["london", "chengdu", "tiny", "berlin", "guangzhou", "paris", "tokyo", "vienna"] {
         let Some(net) = network(city) else { continue };
-        let opts = Options::default();
+        let opts = Options::transit();
         let map = lay_out(&net, &opts).unwrap();
         for seed in 0..4 {
             let mut net = net.clone();
@@ -114,7 +123,7 @@ fn small_coordinate_changes() {
     let mut total = std::time::Duration::ZERO;
     for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
         let Some(original) = network(city) else { continue };
-        let options = Options::default();
+        let options = Options::transit();
         let start = std::time::Instant::now();
         let base = lay_out_detailed(&original, &options).unwrap();
         let time = start.elapsed();
@@ -196,13 +205,13 @@ fn paper_layouts() {
             times.sort_by(f64::total_cmp);
             (last.unwrap(), times[2])
         };
-        let default = Options::default();
+        let default = Options::transit();
         let ((base, _), baseline) = sample(&default);
         let graph = graph::build(&net).unwrap();
         let before = quality::measure_paper(&net, &graph, &base.map, default.text_size);
         let mut cases = Vec::new();
         for target in [0.62, 0.72, 1., 1.4, 1.78] {
-            let options = Options { target_aspect_ratio: Some(target), ..Options::default() };
+            let options = Options { target_aspect_ratio: Some(target), ..Options::transit() };
             let ((result, rendered), time) = sample(&options);
             let q = &result.report;
             let fit = result.map.aspect.unwrap();
@@ -324,7 +333,7 @@ fn branch_and_walking_link_order_is_canonical() {
             pair.swap(0, 1);
         }
         for target_aspect_ratio in [None, Some(0.72), Some(1.78)] {
-            let options = Options { target_aspect_ratio, ..Options::default() };
+            let options = Options { target_aspect_ratio, ..Options::transit() };
             let map = lay_out(&net, &options).unwrap();
             let reversed = lay_out(&reverse, &options).unwrap();
             assert_eq!(
@@ -380,7 +389,7 @@ fn rounding_boundary_quality() {
             changed.push((id.into(), single));
         }
         let measure = |net: &Network| {
-            let options = Options { target_aspect_ratio: Some(f64::from(target) / 100.), ..Default::default() };
+            let options = Options { target_aspect_ratio: Some(f64::from(target) / 100.), ..Options::transit() };
             let layout = lay_out_detailed(net, &options).unwrap();
             let q = layout.report;
             assert_eq!((q.hard_violations, q.labelled), (0, q.stations), "{city}");

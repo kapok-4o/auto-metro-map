@@ -1,5 +1,8 @@
 {
  "name": "London",
+ "names": {
+  "zh-Hans": "伦敦"
+ },
  "attribution": "© OpenStreetMap contributors, ODbL. Powered by TfL Open Data",
  "stations": [
   {

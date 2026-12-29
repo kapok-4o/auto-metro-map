@@ -4,6 +4,7 @@
 use crate::model::{Anchor, Label, Map, MapLine, MapStation, PaperOmissions, Point, Track};
 use crate::text::{text_width, LEADING};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 #[cfg(test)]
 use std::collections::BTreeMap;
 use std::fmt::{self, Write};
@@ -117,6 +118,26 @@ impl Color {
         }
     }
 
+    // Keep the hue by mixing toward black or white. Only the hairline
+    // under the original route colour uses this shade.
+    fn edge(self, light: f64, paper: f64) -> Option<Self> {
+        if (light.max(paper) + 0.05) >= 3. * (light.min(paper) + 0.05) {
+            return None;
+        }
+        let dark = paper < 0.18;
+        (1..=16)
+            .map(|step| {
+                Self(self.0.map(|v| {
+                    let v = u16::from(v);
+                    ((v * (16 - step) + if dark { 255 * step } else { 0 }) / 16) as u8
+                }))
+            })
+            .find(|shade| {
+                let y = shade.light();
+                y.max(paper) + 0.05 >= 3. * (y.min(paper) + 0.05)
+            })
+    }
+
     fn on(self, background: Self) -> Self {
         let base = background.light();
         if base < 0.18 {
@@ -139,6 +160,32 @@ impl fmt::Display for Color {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [r, g, b] = self.0;
         write!(f, "#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
+// Validate once per service. Preserve the exact input spelling, even
+// for short hex and uppercase digits. Never copy arbitrary CSS into SVG.
+#[derive(Clone, Default)]
+struct LinePaint<'a> {
+    color: Cow<'a, str>,
+    edge: Option<Color>,
+    lettering: &'static str,
+}
+
+impl<'a> LinePaint<'a> {
+    fn new(line: &'a MapLine, ink: Color, bg: Color, transit: bool) -> Self {
+        let parsed = Color::parse(&line.color);
+        let color = parsed.unwrap_or(ink);
+        if !transit {
+            let color = color.on(bg);
+            return Self { color: color.to_string().into(), edge: None, lettering: color.lettering() };
+        }
+        let light = color.light();
+        Self {
+            color: if parsed.is_some() { Cow::Borrowed(&line.color) } else { ink.to_string().into() },
+            edge: color.edge(light, bg.light()),
+            lettering: if light > 0.179 { "#000" } else { "#fff" },
+        }
     }
 }
 
@@ -401,6 +448,7 @@ impl Write for Markup {
 
 #[derive(Default)]
 struct Drawing {
+    paper_color: Option<Color>,
     rails: Vec<Rail>,
     body: Markup,
     badges: Vec<[usize; 2]>,
@@ -480,7 +528,7 @@ impl Drawing {
     }
 }
 
-fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
+fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64, hub: bool) {
     let base = size;
     let size = label.size(base);
     let at = pixels(label.at, scale);
@@ -493,8 +541,16 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
         Anchor::End => ("end", 1.0),
     };
     let _ = write!(drawing.body, r#"<text x="{x}" y="{y}" text-anchor="{anchor}""#);
+    if hub {
+        drawing.body.push_str(r#" font-weight="700""#);
+    }
     if size != base {
-        let _ = write!(drawing.body, r#" font-size="{}" stroke-width="{}""#, Num(size), Num(size * 0.25));
+        let _ = write!(
+            drawing.body,
+            r#" font-size="{}" stroke-width="{}""#,
+            Num(size),
+            Num(size * if drawing.paper_color.is_some() { 0.13 } else { 0.25 })
+        );
     }
     if angle != 0.0 {
         let _ = write!(drawing.body, r#" transform="rotate({} {x} {y})""#, Num(angle));
@@ -506,10 +562,14 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
     let mut widest = 0_f64;
     for (i, row) in label.text.iter().enumerate() {
         let dy = i as f64 * LEADING * size;
+        let size = label.row_size(i, size);
         let w = text_width(row, size);
         widest = widest.max(w);
         if !single {
             let _ = write!(drawing.body, r#"<tspan x="{x}" y="{}""#, Num(at[1] + dy));
+        }
+        if label.bilingual && i == 1 {
+            let _ = write!(drawing.body, r#" font-size="{}" font-weight="400""#, Num(size));
         }
         // Give each row its own length so a fallback font uses the same
         // horizontal space that placement and collision checks reserved.
@@ -554,11 +614,16 @@ fn badge_text_width(line: &MapLine, size: f64) -> f64 {
     text_width(short(line), size * 1.05)
 }
 
-fn badge(out: &mut impl Write, line: &MapLine, color: Color, [x, y]: Point, size: f64) {
+fn badge(out: &mut impl Write, line: &MapLine, paint: &LinePaint, [x, y]: Point, size: f64, modern: bool) {
     let [w, h] = badge_size(line, size);
+    let _ = out.write_str("<rect");
+    if modern {
+        let _ = write!(out, r#" data-badge="{}""#, escape(&line.id));
+    }
+    let color = &paint.color;
     let _ = write!(
         out,
-        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" fill="{color}"/><text x="{}" y="{}" text-anchor="middle" font-weight="700" font-size="{}" textLength="{}" lengthAdjust="spacingAndGlyphs" fill="{}">{}</text>"#,
+        r#" x="{}" y="{}" width="{}" height="{}" rx="{}" fill="{color}"/><text x="{}" y="{}" text-anchor="middle" font-weight="700" font-size="{}" textLength="{}" lengthAdjust="spacingAndGlyphs" fill="{}">{}</text>"#,
         Num(x - w / 2.0),
         Num(y - h / 2.0),
         Num(w),
@@ -568,12 +633,12 @@ fn badge(out: &mut impl Write, line: &MapLine, color: Color, [x, y]: Point, size
         Num(y + size * 0.35),
         Num(size),
         Num(badge_text_width(line, size)),
-        color.lettering(),
+        paint.lettering,
         escape(short(line))
     );
 }
 
-fn continuations(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64, size: f64) {
+fn continuations(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], scale: f64, size: f64) {
     use crate::{continuation, label::continuation_boxes};
     if map.continuations.is_empty() {
         return;
@@ -585,6 +650,7 @@ fn continuations(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64,
         else {
             continue;
         };
+        let color = &color.color;
         let [[x, y], [u, v]] = sign.shaft.map(|p| pixels(p, scale).map(Num));
         let [[a, b], [c, d], [e, f]] = head.map(|p| pixels(p, scale).map(Num));
         let _ = write!(
@@ -612,21 +678,52 @@ fn continuations(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64,
     drawing.body.push_str("</g>");
 }
 
-// Finish placing every map feature before looking for room for the legend.
-fn network(map: &Map, colors: &[Color], theme: Ink, drawing: &mut Drawing, paper: bool) -> String {
-    let Ink { scale, width, size, ink, bg } = theme;
+fn platforms(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing) -> (Junctions, Vec<crate::label::Walk>) {
+    let Ink { scale, width, ink, bg, .. } = theme;
     let ends = tracks(drawing, map, colors, scale, width);
-    drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
+    if drawing.paper_color.is_some() {
+        let _ = write!(drawing.body, r#"<g id="stations" fill="{bg}" stroke="{ink}">"#);
+    } else {
+        drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
+    }
     let mut anchors = Vec::with_capacity(map.stations.len());
     for s in &map.stations {
         let at = pixels(s.at, scale);
         let arms = ends.get(&key(at)).map_or(&[][..], Vec::as_slice);
         anchors.push(station(drawing, s, at, arms, width));
     }
-    let mut links: Vec<_> = stations::visible_walks(map)
+    let links: Vec<_> = stations::visible_walks(map)
         .into_iter()
         .map(|ends| crate::label::Walk { ends, points: ends.map(|i| anchors[i].map(|x| x / scale)).to_vec() })
         .collect();
+    (ends, links)
+}
+
+// Include offset lanes, the sag of each curved segment and the actual
+// platform anchors of walking connections in the final typesetting pass.
+pub(crate) fn strokes(map: &Map, size: f64) -> Vec<(Point, Point, f64)> {
+    let scale = DEFAULT_SCALE;
+    let width = crate::text::pitch(size) * scale;
+    let bg = Color([255; 3]);
+    let theme = Ink { bg, ink: bg, scale, width, size: size * scale };
+    let mut drawing = Drawing { paper_color: Some(bg), body: Markup(None), ..Drawing::default() };
+    let (_, mut links) = platforms(map, &vec![LinePaint::default(); map.lines.len()], theme, &mut drawing);
+    let mut out: Vec<_> =
+        drawing.rails.into_iter().map(|r| (r.a.map(|x| x / scale), r.b.map(|x| x / scale), r.radius / scale)).collect();
+    // Leave a route around a crowded name even if the enlarged name
+    // next door would otherwise occupy the only available detour.
+    out.extend(links.iter().map(|walk| (walk.points[0], walk.points[1], 0.41 * width / scale)));
+    let _ = crate::label::avoid_walks(map, &mut links, width / scale, size);
+    for walk in links.iter().filter(|w| w.points.len() > 2) {
+        out.extend(walk.points.array_windows().map(|&[a, b]| (a, b, 0.41 * width / scale)));
+    }
+    out
+}
+
+// Finish placing every map feature before looking for room for the legend.
+fn network(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing, paper: bool) -> String {
+    let Ink { scale, width, size, ink, bg } = theme;
+    let (ends, mut links) = platforms(map, colors, theme, drawing);
     let labels = crate::label::avoid_walks(map, &mut links, width / scale, size / scale);
     let walks = walks(drawing, &links, scale, width, ink, bg);
     #[cfg(test)]
@@ -634,10 +731,21 @@ fn network(map: &Map, colors: &[Color], theme: Ink, drawing: &mut Drawing, paper
     let _ = write!(
         drawing.body,
         r#"</g><g id="labels" xml:space="preserve" stroke="{bg}" stroke-width="{}" stroke-linejoin="round" paint-order="stroke fill">"#,
-        Num(size * 0.25)
+        Num(size * if drawing.paper_color.is_some() { 0.13 } else { 0.25 })
     );
+    let hubs: std::collections::BTreeSet<_> = if drawing.paper_color.is_some() {
+        map.stations
+            .iter()
+            .filter(|s| s.lines.len() > 1)
+            .chain(map.links.iter().flatten().filter_map(|&n| map.stations.get(n)))
+            .map(|s| s.id.as_str())
+            .collect()
+    } else {
+        Default::default()
+    };
     for l in labels.iter() {
-        label(drawing, l, scale, size);
+        let strong = hubs.contains(l.station.as_str());
+        label(drawing, l, scale, size, strong);
     }
     drawing.body.push_str("</g>");
     continuations(drawing, map, colors, scale, size);
@@ -666,19 +774,35 @@ struct Page {
 fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
     let defaults = Theme::default();
     let scale = positive(theme.scale, defaults.scale);
-    let width = (positive(theme.line_width, defaults.line_width) * scale).max(0.1);
+    let modern = map.style == crate::Style::Transit;
+    let width = if modern && theme.line_width == defaults.line_width {
+        crate::text::pitch(positive(theme.text_size, defaults.text_size)) * scale
+    } else {
+        (positive(theme.line_width, defaults.line_width) * scale).max(0.1)
+    };
     let size = (positive(theme.text_size, defaults.text_size) * scale).max(0.1);
     let bg = Color::parse(&theme.background).unwrap_or(Color([255; 3]));
     let ink = Color::parse(&theme.ink).unwrap_or(Color([28, 28, 30])).on(bg);
-    let colors: Vec<_> = map.lines.iter().map(|line| Color::parse(&line.color).unwrap_or(ink).on(bg)).collect();
+    let colors: Vec<_> = if emit {
+        map.lines.iter().map(|line| LinePaint::new(line, ink, bg, modern)).collect()
+    } else {
+        vec![LinePaint::default(); map.lines.len()]
+    };
     let ink = Ink { scale, width, size, bg, ink };
-    let mut drawing = Drawing { body: if emit { Markup::default() } else { Markup(None) }, ..Drawing::default() };
+    let mut drawing = Drawing {
+        paper_color: modern.then_some(bg),
+        body: if emit { Markup::default() } else { Markup(None) },
+        ..Drawing::default()
+    };
     let walks = network(map, &colors, ink, &mut drawing, target.is_some());
-    let margin = size.max(width) * 1.7;
+    let margin = size.max(width) * if modern { 1.25 } else { 1.7 };
     // Water ends at the network margin even if the legend needs more space.
     let foreground = drawing.bounds();
     let water_bounds = foreground.grow(margin);
     let ordinary_legend = legend(&mut drawing, map, &colors, size, target.map(|ratio| (ratio, margin)));
+    if modern && emit {
+        signs::repeat(&mut drawing, map, &colors, ink, foreground);
+    }
     let nominal = ordinary_legend.map_or(foreground, |rect| foreground.union(rect)).grow(margin);
     let bounds = drawing.bounds().grow(margin);
     Page { drawing, walks, water_bounds, bounds, nominal, ink }

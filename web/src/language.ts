@@ -28,10 +28,11 @@ export function languageName(code: string, locale: Locale) {
 
 const cities: Record<string, string> = {
   berlin: '柏林', chengdu: '成都', guangzhou: '广州', london: '伦敦',
-  paris: '巴黎', tokyo: '东京', vienna: '维也纳', tiny: '小型示例',
+  newyork: '纽约', paris: '巴黎', tokyo: '东京', vienna: '维也纳', tiny: '小型示例',
 }
 
 export function cityName(id: string, locale: Locale) {
   if (locale === 'zh' && Object.hasOwn(cities, id)) return cities[id]
+  if (id === 'newyork') return 'New York'
   return id === 'tiny' ? 'Tiny' : id.charAt(0).toUpperCase() + id.slice(1)
 }

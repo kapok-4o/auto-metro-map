@@ -51,6 +51,7 @@ test('all examples pass validation, including optional fields and a UTF-8 BOM', 
     const text = readFileSync(new URL(file, examples), 'utf8')
     const network = parseNetwork('\ufeff' + text)
     assert.equal(network.stations.length, JSON.parse(text).stations.length)
+    assert.deepEqual(network.names, JSON.parse(text).names)
     assert.ok(network.lines.length)
   }
 })
@@ -60,6 +61,7 @@ test('bad fields are reported with their path in both languages', () => {
     ['stations', 'list', n => { n.stations = null }],
     ['stations[1].id', 'duplicate', n => { n.stations[1].id = n.stations[0].id }],
     ['lines[1].id', 'duplicate', n => { n.lines[1].id = n.lines[0].id }],
+    ['names.local', 'string', n => { n.names = { local: false } }],
     ['stations[0].names.en', 'string', n => { n.stations[0].names = { en: false } }],
     ['stations[0].lat', 'coordinate', n => { n.stations[0].lat = 91 }],
     ['stations[0].name', 'string', n => { n.stations[0].name = '\ud800' }],

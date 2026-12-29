@@ -235,11 +235,20 @@ function App() {
           </span>
         </label>
         {aspect && !pending && Math.abs(aspect.relative_error) > 0.03 && <output className="paper-fit">{t.paperFit(aspect.target, aspect.actual)}</output>}
+        <div role="group" aria-label={t.style} className="segments">
+          <button aria-pressed={options.style === 'transit'} onClick={() => change({ style: 'transit' })}>{t.transit}</button>
+          <button aria-pressed={options.style === 'classic'} onClick={() => change({ style: 'classic', bilingual: false })}>{t.classic}</button>
+        </div>
         <label>
           <span>{t.names}</span>
           <span className="select">
-            <select value={options.language} disabled={!result?.languages.length} onChange={event => change({ language: event.target.value })}>
+            <select value={options.bilingual ? 'zh+en' : options.language} disabled={!result?.languages.length} onChange={event => {
+              const bilingual = event.target.value === 'zh+en'
+              change({ language: bilingual ? '' : event.target.value, bilingual })
+            }}>
               <option value="">{t.original}</option>
+              {options.style === 'transit' && result?.network.stations.some(s => s.names?.en && /\p{Script=Han}/u.test(s.name)) &&
+                <option value="zh+en">{t.bilingual}</option>}
               {result?.languages.map(code => <option key={code} value={code}>{languageName(code, locale)}</option>)}
             </select>
             <Icon name="chevron" />

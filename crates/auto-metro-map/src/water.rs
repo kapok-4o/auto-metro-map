@@ -958,7 +958,17 @@ pub(crate) fn render(
     if map.water.is_empty() {
         return String::new();
     }
-    let (color, ink) = if dark { ("#203d51", "#8fbdd3") } else { ("#dceff8", "#4a7b93") };
+    let (color, ink) = if map.style == crate::Style::Transit {
+        if dark {
+            ("#213f54", "#a5d4e8")
+        } else {
+            ("#cdeaf7", "#386e86")
+        }
+    } else if dark {
+        ("#203d51", "#8fbdd3")
+    } else {
+        ("#dceff8", "#4a7b93")
+    };
     // Clip the painted strokes and filled rings together. The full paths
     // remain available for bank and crossing checks in grid coordinates.
     let mut out = format!(
@@ -1009,7 +1019,16 @@ pub(crate) fn render(
                         (u[0].abs() * span + u[1].abs() * size * 1.4) * 0.5,
                         (u[1].abs() * span + u[0].abs() * size * 1.4) * 0.5,
                     ];
-                    for t in [0., -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5] {
+                    // A long channel can cross several services between two
+                    // samples. Fill those gaps only if the preferred sites
+                    // were all occupied, without changing classic output.
+                    let sites = [0., -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5];
+                    let steps = if map.style == crate::Style::Transit { 32 } else { 0 };
+                    let gaps = (1..steps).filter(|i| i % 8 != 0).flat_map(|i| {
+                        let offset = f64::from(i) / 64.;
+                        [-offset, offset]
+                    });
+                    for t in sites.into_iter().chain(gaps) {
                         let center = add(mul(add(a, b), 0.5), mul(u, t * (len - span - size)));
                         let (lo, hi) = (sub(center, half), add(center, half));
                         if lo[0] < left + size || lo[1] < top + size || hi[0] > right - size || hi[1] > bottom - size {

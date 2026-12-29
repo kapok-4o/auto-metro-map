@@ -415,6 +415,9 @@ impl<'a> Drawing<'a> {
     fn try_at(&self, v: usize, at: Cell, near: &mut Neighbourhood, current: bool) -> Move {
         let row = &self.mesh.junctions[v];
         let n = row.ends.len();
+        // A non-repair trial is accepted only with zero faults. As soon as
+        // both possible folds of one arm fail, no combination can be used.
+        let legal_only = !current && matches!(self.stage, Stage::Cool | Stage::Finish | Stage::Detail);
         let mut paths = [[Path::default(); 2]; 8];
         let mut costs = [[Cost::default(); 2]; 8];
         let mut variants = 0;
@@ -440,18 +443,21 @@ impl<'a> Drawing<'a> {
                 paths[i][1] = q;
                 costs[i][1] = course_cost(q);
             }
+            if legal_only && costs[i][0].faults > 0 && (variants & (1 << i) == 0 || costs[i][1].faults > 0) {
+                return Move { cost: costs[i][0], ..Move::default() };
+            }
         }
         let mut best = Move { at, ..Move::default() };
         let mut best_value = f64::INFINITY;
         let mut choice = variants;
+        let mut winning = 0;
         loop {
             let mut cost = Cost::default();
-            let mut selected = [Path::default(); 8];
+            let selected = |i: usize| paths[i][(choice >> i) & 1];
             let mut dirs = [0; 8];
             for i in 0..n {
                 let j = (choice >> i) & 1;
                 let p = paths[i][j];
-                selected[i] = p;
                 dirs[i] = p.dirs[row.ends[i].side];
                 cost = cost.plus(costs[i][j]);
             }
@@ -459,19 +465,22 @@ impl<'a> Drawing<'a> {
             if cost.score() < best_value {
                 for (i, e) in row.ends.iter().enumerate() {
                     for (j, f) in row.ends[..i].iter().enumerate() {
-                        cost.faults += i32::from(selected[i].beyond(e.side, selected[j], f.side));
+                        cost.faults += i32::from(selected(i).beyond(e.side, selected(j), f.side));
                     }
                 }
                 if cost.score() < best_value {
                     best_value = cost.score();
                     best.cost = cost;
-                    best.paths = selected;
+                    winning = choice;
                 }
             }
             if choice == 0 {
                 break;
             }
             choice = (choice - 1) & variants;
+        }
+        for (i, pair) in paths[..n].iter().enumerate() {
+            best.paths[i] = pair[(winning >> i) & 1];
         }
         let t = self.mesh.targets[v];
         let distance = crate::math::hypot(f64::from(at[0]) / self.scale - t[0], f64::from(at[1]) / self.scale - t[1]);

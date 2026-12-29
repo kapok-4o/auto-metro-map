@@ -26,7 +26,16 @@ pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, ar
         (a.lines.iter().filter(|l| stops(l)).count(), a.lines.len(), diagonal)
     });
     let mut anchor = None;
-    let nominal = if end {
+    let modern = drawing.paper_color.is_some();
+    let nominal = if modern {
+        if transfer {
+            1.0
+        } else if end {
+            0.9
+        } else {
+            0.64
+        }
+    } else if end {
         0.91
     } else if transfer {
         0.78
@@ -40,7 +49,7 @@ pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, ar
         if anchor.is_none_or(|p| distance(center, at) < distance(p, at)) {
             anchor = Some(center);
         }
-        let border = radius.min(2.0 * cap) * 0.34;
+        let border = radius.min(2.0 * cap) * if modern && transfer { 0.27 } else { 0.34 };
         let r = radius - border / 2.0;
         let [x, y] = center.map(Num);
         if transfer {
@@ -85,11 +94,11 @@ pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, ar
             let (x, length) = extent(axis);
             let (y, depth) = extent(arm.dir);
             let center = along(along(at, axis, x), arm.dir, y);
-            let cap = arm.width / 2.0;
+            let cap = if modern { arm.width } else { arm.width / 2.0 };
             let radius = (nominal * arm.width).max(depth / 2.0);
             // Coincident single lanes get a compact rounded square.
-            let span = if arm.lines.len() == 1 {
-                (length.max(2.0 * radius) - arm.width).max(0.0)
+            let span = if modern || arm.lines.len() == 1 {
+                (length.max(2.0 * radius) - 2. * cap).max(0.0)
             } else {
                 (length - arm.width).max(0.0)
             };
@@ -188,7 +197,8 @@ pub(super) fn walks(
     bg: Color,
 ) -> String {
     let mut path = super::Markup(drawing.body.0.is_some().then(String::new));
-    let outer = 0.6 * width;
+    let modern = drawing.paper_color.is_some();
+    let outer = if modern { 0.82 } else { 0.6 } * width;
     for walk in links {
         let mut points = walk.points.iter().map(|&p| pixels(p, scale));
         let Some(mut a) = points.next() else { continue };
@@ -211,6 +221,15 @@ pub(super) fn walks(
         }
     }
     let Some(path) = path.0.filter(|s| !s.is_empty()) else { return String::new() };
+    if modern {
+        return format!(
+            r#"<g id="walks" fill="none" stroke-linejoin="round" stroke-linecap="round"><path stroke="{bg}" stroke-width="{}" d="{path}"/><path stroke="{ink}" stroke-width="{}" stroke-dasharray="{} {}" d="{path}"/></g>"#,
+            Num(outer),
+            Num(0.4 * width),
+            Num(0.32 * width),
+            Num(0.65 * width)
+        );
+    }
     format!(
         r#"<g id="walks" fill="none" stroke-linejoin="round"><path stroke="{ink}" stroke-width="{}" d="{path}"/><path stroke="{bg}" stroke-width="{}" d="{path}"/></g>"#,
         Num(outer),

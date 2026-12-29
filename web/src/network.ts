@@ -19,6 +19,7 @@ type Line = {
 
 export type Network = {
   name: string
+  names?: Record<string, string>
   stations: Station[]
   lines: Line[]
   links?: [string, string][]
@@ -178,5 +179,5 @@ export function parseNetwork(text: string): Network {
   })
   // Omit unrelated properties, including deeply nested metadata, from the Wasm input.
   const background = data.water === undefined ? undefined : list(data.water, 'water').map((item, i) => water(item, `water[${i}]`))
-  return { name, attribution, stations, lines, links, water: background }
+  return { name, names: names(data.names, 'names'), attribution, stations, lines, links, water: background }
 }

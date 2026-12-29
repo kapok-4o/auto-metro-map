@@ -28,8 +28,8 @@ function checksum(bytes) {
   return hash.toString(16).padStart(16, '0')
 }
 
-function layoutChecksums(api, network) {
-  const input = Buffer.from(`{"network":${network}}`)
+function layoutChecksums(api, network, style) {
+  const input = Buffer.from(`{"network":${network},"options":{"style":"${style}"}}`)
   const ptr = api.alloc(input.length)
   assert.ok(ptr)
   new Uint8Array(api.memory.buffer, ptr, input.length).set(input)
@@ -42,7 +42,7 @@ function layoutChecksums(api, network) {
   return { map, svg: checksum(Buffer.from(core.render(drawing, defaults))) }
 }
 
-const cities = ['berlin', 'chengdu', 'guangzhou', 'london', 'paris', 'tokyo', 'vienna']
+const cities = ['berlin', 'chengdu', 'guangzhou', 'london', 'newyork', 'paris', 'tokyo', 'vienna']
 test('all reference cities have native and Wasm checksums', () => {
   assert.deepEqual(Object.keys(checksums).sort(), cities)
 })
@@ -54,11 +54,14 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     const result = draw(core, network, defaults)
     const elapsed = performance.now() - start
     const { map, svg, geoSvg, spread, languages } = result
+    assert.equal(map.name, network.names?.local ?? network.name)
     const expected = checksums[file.slice(0, -5)]
     if (expected) {
       assert.equal(spread, defaults.spread)
       const original = readFileSync(new URL(file, examples), 'utf8')
-      assert.deepEqual(layoutChecksums(instance.exports, original), expected)
+      for (const style of ['classic', 'transit']) {
+        assert.deepEqual(layoutChecksums(instance.exports, original, style), expected[style])
+      }
     }
     const options = { ...defaults, spread }
     assert.deepEqual(map, core.layout(network, options))
@@ -78,7 +81,9 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     assert.match(dark, /font-size="20"/)
     const stations = new Map(network.stations.map(s => [s.id, s]))
     for (const language of languages) {
-      for (const label of core.layout(network, { ...options, language }).labels) {
+      const translated = core.layout(network, { ...options, language })
+      assert.equal(translated.name, network.names?.[language] ?? network.name)
+      for (const label of translated.labels) {
         const station = stations.get(label.station)
         const name = station.names?.[language]?.trim() || station.name
         assert.equal(label.text.join('').replaceAll(/\s/g, ''), name.replaceAll(/\s/g, ''))

@@ -84,7 +84,7 @@ fn render_city_networks() {
             assert!(links.len() < original.len());
         }
         check_legend(&light, &map);
-        let colors = vec![Color([0; 3]); map.lines.len()];
+        let colors = vec![LinePaint::default(); map.lines.len()];
         let mut scene = Drawing::default();
         super::network(
             &map,
@@ -98,7 +98,7 @@ fn render_city_networks() {
         assert_eq!(bounds.min, scene.bounds().min, "{city}");
         assert_eq!(bounds.max, scene.bounds().max, "{city}");
         let mut drawing = Drawing::default();
-        let ends = tracks(&mut drawing, &map, &vec![Color([0; 3]); map.lines.len()], 40.0, 6.4);
+        let ends = tracks(&mut drawing, &map, &vec![LinePaint::default(); map.lines.len()], 40.0, 6.4);
         let mut painted = map.clone();
         painted.labels.clone_from(&scene.painted);
         let report = quality::measure_network(&network, &graph, &painted);
@@ -615,7 +615,7 @@ fn a_blocked_terminus_prefers_the_side_next_to_its_own_name() {
     drawing.occupied.push(Rect::centered([20., 0.], [5., 2.]));
     for (id, y) in [("north", -26.), ("south", 26.)] {
         let name = Label { station: id.into(), at: [10., y + 3.5], text: vec!["Bay".into()], ..Label::default() };
-        label(&mut drawing, &name, 1., 10.);
+        label(&mut drawing, &name, 1., 10., false);
     }
     for (id, sign) in [("north", -1.), ("south", 1.)] {
         let (p, scale) = sign_position(&drawing, [0.; 2], [1., 0.], [20., 12.], 10., Some(id)).unwrap();
@@ -637,10 +637,10 @@ fn branched_services_keep_their_badges_at_the_matching_ends() {
         map.labels.push(Label { station: id.into(), text: vec![id.into()], at: along(at, [0., 1.], 0.65), ..Label::default() });
     }
     let svg = render(&map, &Theme::light());
-    let ends = tracks(&mut Drawing::default(), &map, &[Color([0; 3])], 40., 6.4);
+    let ends = tracks(&mut Drawing::default(), &map, &[LinePaint::default()], 40., 6.4);
     let mut drawing = Drawing::default();
     let ink = Ink { scale: 40., width: 6.4, size: 12., ink: Color([0; 3]), bg: Color([255; 3]) };
-    network(&map, &[Color([0; 3])], ink, &mut drawing, false);
+    network(&map, &[LinePaint::default()], ink, &mut drawing, false);
     check_termini(&map, &svg, &ends, &drawing);
     assert_eq!(svg.matches(">A</text>").count(), 4);
 }
@@ -741,7 +741,7 @@ fn express_lane_continues_across_reversed_edges_and_a_branch() {
         Track { points: vec![[0.0, -4.0], at], lines: vec![2] },
     ];
     let svg = render(&map, &Theme { scale: 10.0, line_width: 0.2, ..Theme::default() });
-    let ends = tracks(&mut Drawing::default(), &map, &[Color([0; 3]); 3], 40.0, 6.4);
+    let ends = tracks(&mut Drawing::default(), &map, &vec![LinePaint::default(); 3], 40.0, 6.4);
     assert_eq!(check_through_lanes(&map, &svg, &ends), 1);
     assert_eq!(svg.matches(r#"data-line="1""#).count(), 1);
     assert!(svg.contains(r#"d="M-40 1L40 1""#));
@@ -764,7 +764,7 @@ fn transfer_spans_the_outer_lane_centres_normal_to_a_diagonal() {
 fn tilted_names_leave_their_empty_corners_free() {
     let mut drawing = Drawing::default();
     let name = Label { angle: 45.0, text: vec!["Long station name".into()], ..Label::default() };
-    label(&mut drawing, &name, 1.0, 12.0);
+    label(&mut drawing, &name, 1.0, 12.0, false);
     let corner = Rect::centered([10.0, 75.0], [20.0, 14.0]);
     assert!(drawing.bounds().overlaps(corner));
     assert!(drawing.clear(corner));
@@ -815,6 +815,7 @@ fn example() -> Map {
                 angle: -42.25,
                 anchor: Anchor::End,
                 font_scale: None,
+                bilingual: false,
             },
             Label { station: "b".into(), at: [5.0, 4.0], text: vec!["Last".into()], anchor: Anchor::Middle, ..Label::default() },
         ],
@@ -844,7 +845,7 @@ fn paired(svg: &str) {
 fn a_single_row_gets_the_width_reserved_for_its_glyphs() {
     let mut drawing = Drawing::default();
     let name = Label { text: vec!["WWWW".into()], ..Label::default() };
-    label(&mut drawing, &name, 40., 12.);
+    label(&mut drawing, &name, 40., 12., false);
     assert!(drawing.body.0.as_ref().unwrap().contains(r#"textLength="45.12" lengthAdjust="spacingAndGlyphs">WWWW</text>"#));
     assert_eq!(drawing.names.len(), 1);
     assert!((drawing.names[0].half[0] - 0.18 * 12. - 45.12 / 2.).abs() < 1e-10);
@@ -926,7 +927,8 @@ fn malformed_input_is_inert() {
     map.lines[0].color = "url(bad)".into();
     map.name = "\0\u{ffff}<script>&\"'".into();
     let theme = Theme { scale: f64::INFINITY, font: "a\" onload=\"bad".into(), ..Theme::default() };
-    for m in [&map, &Map::default()] {
+    let modern = Map { style: crate::Style::Transit, ..map.clone() };
+    for m in [&map, &modern, &Map::default()] {
         let svg = render(m, &theme);
         paired(&svg);
         for bad in ["\0", "<script>", "url(", "NaN", "inf", r#" onload=""#] {
@@ -995,4 +997,199 @@ fn paper_reports_badges_that_cannot_clear_a_terminal_name() {
     let crowded = super::page_details(&map, 0.3, Some(0.72));
     assert!(!crowded.badges.contains(&[0, 0]));
     assert!(crowded.omissions(&map).unwrap().termini.contains(&["a".into(), "0".into()]));
+}
+
+// Test the final typeset rows against painted chords, including the arc
+// allowance and any shifted walking connection. A row's empty corners
+// outside a rotation are available to the adjacent track.
+fn check_transit_ink(map: &Map, case: &str) {
+    let d = page(map, &Theme::light(), map.aspect.map(|a| a.target), true).drawing;
+    assert!(names_clear(&d.names, 0.), "{case}");
+    assert!(d.missing_badges.is_empty(), "{case} {:?}", d.missing_badges);
+    for name in &d.names {
+        for rail in &d.rails {
+            if !name.bounds.overlaps(rail.bounds()) {
+                continue;
+            }
+            let local = |p| {
+                let v = delta(p, name.bounds.center());
+                [dot(v, name.axis), dot(v, right(name.axis))]
+            };
+            let line = Rail { a: local(rail.a), b: local(rail.b), ..*rail };
+            let rect = Rect::centered([0.; 2], name.ink_half.map(|x| x * 2.));
+            if !line.hits(rect) {
+                continue;
+            }
+            let [a, b] = [rect.min, rect.max];
+            let edges = [a, [b[0], a[1]], b, [a[0], b[1]], a];
+            let gap = edges.array_windows().map(|&[p, q]| segment_distance(line.a, line.b, p, q)).fold(f64::INFINITY, f64::min);
+            assert!(
+                gap + 1e-6 >= line.radius && rect.nearest(line.a) != line.a,
+                "{case} {} touches line {}",
+                name.station,
+                rail.line
+            );
+        }
+    }
+}
+
+#[test]
+fn transit_names_fit_both_sides_of_a_transfer() {
+    use crate::{lay_out, Network, Options};
+    for (city, data) in [
+        ("london", include_str!("../../../../examples/london.json")),
+        ("newyork", include_str!("../../../../examples/newyork.json")),
+    ] {
+        let net: Network = serde_json::from_str(data).unwrap();
+        let map = lay_out(&net, &Options::transit()).unwrap();
+        check_transit_ink(&map, city);
+        for theme in [Theme::light(), Theme::dark()] {
+            let drawing = render(&map, &theme);
+            assert!(drawing.contains("data-route=") && drawing.contains("font-weight=\"700\""));
+            assert!(drawing.contains("id=\"water\""));
+            check_route_colors(&net, &drawing);
+        }
+    }
+}
+
+// Check the emitted SVG by service ID. A palette comparison alone misses
+// swapped routes, shared colours and a badge filled with the outline ink.
+fn check_route_colors(net: &crate::Network, svg: &str) {
+    use std::collections::BTreeSet;
+    let expected: BTreeMap<_, _> = net.lines.iter().map(|l| (escape(&l.id), l.color.as_str())).collect();
+    let attr = |name: &str| format!(r#"{name}=""#);
+    let mut tracks = BTreeSet::new();
+    let mut legend = BTreeSet::new();
+    let mut in_key = false;
+    for item in svg.split('<') {
+        if item.starts_with(r#"g id="legend""#) {
+            in_key = true;
+        } else if item.starts_with("/g") {
+            in_key = false;
+        }
+        let read = |name| item.split_once(&attr(name)).unwrap().1.split('"').next().unwrap();
+        if item.starts_with("path data-line=") {
+            let id = read("data-line");
+            assert_eq!(read("stroke"), expected[id], "{} track {id}", net.name);
+            tracks.insert(id);
+        } else if item.starts_with("rect data-badge=") {
+            let id = read("data-badge");
+            assert_eq!(read("fill"), expected[id], "{} badge {id}", net.name);
+            if in_key {
+                assert!(legend.insert(id));
+            }
+        }
+    }
+    assert_eq!(tracks.len(), expected.len(), "{} tracks", net.name);
+    assert_eq!(legend, tracks, "{} legend", net.name);
+}
+
+#[test]
+#[ignore = "requires the 163 extended city fixtures and all eight original examples"]
+fn route_colors_match_171_inputs() {
+    use std::{fs, path::Path};
+    let examples = Path::new("../../examples");
+    let mut inputs: Vec<_> = ["berlin", "chengdu", "guangzhou", "london", "paris", "tiny", "tokyo", "vienna"]
+        .map(|city| examples.join(format!("{city}.json")))
+        .into();
+    let world = std::env::var("METRO_FIXTURES").unwrap();
+    for entry in fs::read_dir(world).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|s| s == "json") {
+            // Include the East and Hudson rivers in the New York case.
+            inputs.push(if path.ends_with("newyork.json") { examples.join("newyork.json") } else { path });
+        }
+    }
+    inputs.sort();
+    assert_eq!(inputs.len(), 171);
+    let mut services = 0;
+    for path in &inputs {
+        let net: crate::Network = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let map = crate::lay_out(&net, &crate::Options::transit()).unwrap();
+        for theme in [Theme::light(), Theme::dark()] {
+            check_route_colors(&net, &render(&map, &theme));
+        }
+        services += net.lines.len();
+    }
+    println!("{} networks, {services} services in each theme", inputs.len());
+}
+
+#[test]
+fn low_contrast_lanes_keep_their_width_and_fill() {
+    let mut map = example();
+    map.style = crate::Style::Transit;
+    map.tracks[0].lines = vec![0, 1];
+    map.lines[0].color = "#FfE000".into();
+    map.lines[1].color = "#000000".into();
+    for (theme, i, letters) in [(Theme::light(), 0, "#000"), (Theme::dark(), 1, "#fff")] {
+        let svg = render(&map, &theme);
+        let track = svg.split_once(r#"id="tracks""#).unwrap().1.split_once("</g>").unwrap().0;
+        let line = &map.lines[i];
+        let (before, lane) = track.split_once(&format!(r#"<path data-line="{}""#, line.id)).unwrap();
+        let edge = before.rsplit_once("<path ").unwrap().1;
+        let outer = attr(edge, "stroke-width");
+        let inner = attr(lane, "stroke-width");
+        assert_eq!(outer, 6.56);
+        assert!(inner < outer && (outer - inner) / 2. <= outer / 8.);
+        let shade = edge.split_once(r#"stroke=""#).unwrap().1.split('"').next().unwrap();
+        let y = Color::parse(shade).unwrap().light();
+        let bg = Color::parse(&theme.background).unwrap().light();
+        assert!(y.max(bg) + 0.05 >= 3. * (y.min(bg) + 0.05));
+        assert!(lane.starts_with(&format!(r#" stroke="{}""#, line.color)));
+        let badge = svg.split_once(&format!(r#"data-badge="{}""#, line.id)).unwrap().1;
+        assert!(badge.split_once("</text>").unwrap().0.contains(&format!(r#"fill="{letters}">"#)));
+    }
+}
+
+#[test]
+fn central_chengdu_interchanges_read_horizontally() {
+    let net: crate::Network = serde_json::from_str(include_str!("../../../../examples/chengdu.json")).unwrap();
+    let map = crate::lay_out(&net, &crate::Options::transit()).unwrap();
+    assert_eq!(map.name, "成都");
+    let drawing = page(&map, &Theme::light(), None, true).drawing;
+    for name in ["天府广场", "人民公园", "华西坝"] {
+        let label = drawing.painted.iter().find(|l| l.text.concat() == name).unwrap();
+        assert_eq!(label.angle, 0., "{name}");
+        assert!(label.text.len() <= 2);
+        assert_eq!(label.font_scale, Some(crate::text::HUB));
+    }
+}
+
+#[test]
+fn bilingual_station_names_keep_the_full_translation() {
+    use crate::{lay_out_detailed, Network, Options};
+    for data in [include_str!("../../../../examples/guangzhou.json"), include_str!("../../../../examples/chengdu.json")] {
+        let net: Network = serde_json::from_str(data).unwrap();
+        let options = Options { bilingual: true, ..Options::transit() };
+        let layout = lay_out_detailed(&net, &options).unwrap();
+        assert_eq!(layout.report.hard_violations, 0);
+        assert_eq!(layout.map.labels.len(), layout.map.stations.len());
+        check_transit_ink(&layout.map, &net.name);
+        assert_eq!(layout.map.name, net.names["local"]);
+        for label in &layout.map.labels {
+            let station = net.stations.iter().find(|s| s.id == label.station).unwrap();
+            let Some(en) = station.names.get("en") else { continue };
+            assert!(label.bilingual, "{}", station.name);
+            assert_eq!(label.text, [station.name.trim(), en.trim()]);
+            assert!(label.row_size(1, 1.) < 1.);
+        }
+    }
+}
+
+#[test]
+#[ignore = "set METRO_MAPS to a directory of computed map JSON files"]
+fn audit_transit() {
+    let dir = std::env::var("METRO_MAPS").unwrap();
+    let mut checked = 0;
+    for file in std::fs::read_dir(dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|s| s != "json") {
+            continue;
+        }
+        let map: Map = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        check_transit_ink(&map, path.file_name().unwrap().to_str().unwrap());
+        checked += 1;
+    }
+    assert!(checked > 0);
+    println!("Checked {checked} maps");
 }

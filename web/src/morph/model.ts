@@ -5,6 +5,7 @@ export type Anchor = 'start' | 'middle' | 'end'
 
 export interface Network {
   name: string
+  names?: Record<string, string>
   stations: Station[]
   lines: Line[]
   links?: [string, string][]
@@ -33,6 +34,7 @@ type WaterName = { name: string; names?: Record<string, string> }
 export type Water = WaterName & ({ kind: 'river'; points: Point[]; width_m?: number } | { kind: 'area'; rings: Point[][] })
 
 export interface Map {
+  style?: 'classic' | 'transit'
   name: string
   attribution: string
   lines: MapLine[]
@@ -63,6 +65,8 @@ export interface Track {
 }
 
 export interface Label {
+  font_scale?: number
+  bilingual?: boolean
   station: string
   text: string[]
   at: Point

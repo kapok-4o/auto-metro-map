@@ -11,7 +11,10 @@ fn touches_are_not_crossings() {
 #[test]
 #[ignore = "release timing and local water fixtures"]
 fn city_report() {
-    for city in ["london", "vienna", "chengdu", "berlin", "guangzhou", "paris", "tokyo"] {
+    let classic = ["london", "vienna", "chengdu", "berlin", "guangzhou", "paris", "tokyo"];
+    let transit = ["guangzhou", "london", "newyork", "vienna"];
+    let cases = classic.into_iter().map(|city| (city, Options::default()));
+    for (city, options) in cases.chain(transit.map(|city| (city, Options::transit()))) {
         let Ok(bytes) = std::fs::read(format!("../../tools/cache/water-test/{city}.json"))
             .or_else(|_| std::fs::read(format!("../../examples/{city}.json")))
         else {
@@ -19,7 +22,6 @@ fn city_report() {
         };
         let mut net: Network = serde_json::from_slice(&bytes).unwrap();
         let input = std::mem::take(&mut net.water);
-        let options = Options::default();
         let mut map = lay_out(&net, &options).unwrap();
         let dry = svg::render(&map, &svg::Theme::light());
         let graph = crate::graph::build(&net).unwrap();

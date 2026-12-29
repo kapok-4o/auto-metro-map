@@ -632,7 +632,7 @@ struct Sign {
 impl Sign {
     fn new(owner: Point, label: &Label, size: f64) -> Self {
         let size = label.size(size);
-        let width = label.text.iter().map(|row| text_width(row, size)).fold(0., f64::max);
+        let width = label.text.iter().enumerate().map(|(i, row)| text_width(row, label.row_size(i, size))).fold(0., f64::max);
         let extra = label.text.len().saturating_sub(1) as f64 * LEADING * size;
         let (sin, cos) = crate::math::sin_cos(label.angle.to_radians());
         let axis = [cos, sin];

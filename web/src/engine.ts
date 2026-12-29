@@ -5,8 +5,8 @@ import type { Network } from './network.ts'
 import { replayLine } from './replay.ts'
 import type { Anchor, Placement } from './replay.ts'
 
-export type Options = { language: string; text_size: number; spread: number; dark: boolean; target_aspect_ratio?: number }
-export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false }
+export type Options = { language: string; text_size: number; spread: number; dark: boolean; style?: 'classic' | 'transit'; bilingual?: boolean; target_aspect_ratio?: number }
+export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false, style: 'transit' }
 export const paperPresets = { city: undefined, poster: 0.72, phone: 0.62, square: 1, landscape: 1.78 } as const
 
 type Exports = {
@@ -40,8 +40,8 @@ export function wrap(instance: WebAssembly.Instance) {
   }
 
   return {
-    layout(network: Network, { language, text_size, spread, target_aspect_ratio }: Options): Drawing {
-      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio } }))
+    layout(network: Network, { language, text_size, spread, target_aspect_ratio, style, bilingual }: Options): Drawing {
+      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio, style, bilingual } }))
       if (map.error || !map.stations?.length) throw { code: 'layout', field: '' }
       return map
     },
@@ -99,12 +99,17 @@ export function renderMap(engine: Engine, network: Network, base: Base, options:
 // Only geometric and language changes need a new layout.
 export function renderer(engine: Engine, network: Network) {
   let base: Base | undefined
+  let previousStyle: Options['style']
+  let previousBilingual: boolean | undefined
   let previousSize = 0
   let previousPaper: number | undefined
   return (options: Options, lines: NewLine[] = []) => {
     if (!base || base.language !== options.language || base.spread !== options.spread ||
+        previousStyle !== options.style || previousBilingual !== options.bilingual ||
         previousSize !== options.text_size || previousPaper !== options.target_aspect_ratio) {
       base = prepare(engine, network, options)
+      previousStyle = options.style
+      previousBilingual = options.bilingual
       previousSize = options.text_size
       previousPaper = options.target_aspect_ratio
     }
