@@ -1,0 +1,67 @@
+<!doctype html><meta charset="utf-8"><body>Rendering<script>
+async function inspect(svg) {
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  const [x, y, w, h] = root.getAttribute('viewBox').split(' ').map(Number)
+  const labels = [...root.querySelector('#labels').children]
+  const font = +root.getAttribute('font-size')
+  const layer = root.cloneNode(false)
+  const copies = layer.appendChild(root.querySelector('#labels').cloneNode(true))
+  const image = new Image()
+  image.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(layer)], { type: 'image/svg+xml' }))
+  await image.decode()
+  URL.revokeObjectURL(image.src)
+  const k = Math.min(1, 4096 / Math.max(w, h))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w * k))
+  canvas.height = Math.max(1, Math.round(h * k))
+  const sx = canvas.width / w, sy = canvas.height / h
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+  function hasInk(box, rotation) {
+    const [left, top, right, bottom] = box
+    const corners = [[left, top], [right, top], [right, bottom], [left, bottom]]
+      .map(([u, v]) => new DOMPoint(u, v).matrixTransform(rotation))
+    const a = Math.max(0, Math.floor((Math.min(...corners.map(p => p.x)) - x) * sx))
+    const b = Math.max(0, Math.floor((Math.min(...corners.map(p => p.y)) - y) * sy))
+    const c = Math.min(canvas.width, Math.ceil((Math.max(...corners.map(p => p.x)) - x) * sx))
+    const d = Math.min(canvas.height, Math.ceil((Math.max(...corners.map(p => p.y)) - y) * sy))
+    if (a >= c || b >= d) return false
+    const inverse = rotation.inverse()
+    const data = ctx.getImageData(a, b, c - a, d - b).data
+    let i = 0
+    for (let v = b; v < d; v++) for (let u = a; u < c; u++, i += 4) {
+      if (data[i + 3] < 48 || Math.max(data[i], data[i + 1], data[i + 2]) >= 210) continue
+      const p = new DOMPoint(x + (u + 0.5) / sx, y + (v + 0.5) / sy).matrixTransform(inverse)
+      if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom) return true
+    }
+    return false
+  }
+  let count = 0
+  const missing = []
+  for (const label of labels) {
+    const anchor = { start: 0, middle: 0.5, end: 1 }[label.getAttribute('text-anchor')]
+    const size = +(label.getAttribute('font-size') || font)
+    const angle = label.getAttribute('transform')?.match(/rotate\(([^)]+)\)/)?.[1].split(' ').map(Number)
+    const rotation = angle ? new DOMMatrix().translate(angle[1], angle[2]).rotate(angle[0]).translate(-angle[1], -angle[2])
+      : new DOMMatrix()
+    for (const row of label.children.length ? label.children : [label]) {
+      const width = +row.getAttribute('textLength')
+      const left = +row.getAttribute('x') - anchor * width
+      const baseline = +row.getAttribute('y')
+      count++
+      if (!hasInk([left, baseline - 0.8 * size, left + width, baseline + 0.2 * size], rotation)) {
+        missing.push([count, row.textContent])
+      }
+    }
+  }
+  copies.remove()
+  return { count, missing }
+}
+
+async function run() {
+  const out = []
+  for (const [name, svg] of CASES) out.push({ name, ...await inspect(svg) })
+  document.body.textContent = JSON.stringify(out)
+}
+run().catch(error => { document.body.textContent = String(error) })
+</script>

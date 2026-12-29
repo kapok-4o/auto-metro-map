@@ -9,6 +9,7 @@ export interface Network {
   lines: Line[]
   links?: [string, string][]
   attribution?: string
+  water?: Water[]
 }
 
 export interface Station {
@@ -28,6 +29,9 @@ export interface Line {
   paths: string[][]
 }
 
+type WaterName = { name: string; names?: Record<string, string> }
+export type Water = WaterName & ({ kind: 'river'; points: Point[]; width_m?: number } | { kind: 'area'; rings: Point[][] })
+
 export interface Map {
   name: string
   attribution: string
@@ -35,6 +39,8 @@ export interface Map {
   stations: MapStation[]
   tracks: Track[]
   labels: Label[]
+  water?: Water[]
+  aspect?: { target: number; actual: number; relative_error: number }
 }
 
 export interface MapLine {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { defaults, type NewLine, type Options, type Result } from './engine.ts'
 import type { Problem } from './network.ts'
+import { rememberLine } from './replay.ts'
 import type { Project, Reply, Request, Source } from './worker.ts'
 
 let worker: Worker | undefined
@@ -29,7 +30,8 @@ export function useDrawing(initial: Source) {
     const timer = window.setTimeout(() => {
       const old = shown?.project.options
       const themeOnly = adjusting && old && old.spread === project.options.spread &&
-        old.language === project.options.language && old.text_size === project.options.text_size
+        old.language === project.options.language && old.text_size === project.options.text_size &&
+        old.target_aspect_ratio === project.options.target_aspect_ratio
       let base
       if (shown && (draft || themeOnly)) {
         const { map, network, language, languages, spread } = shown.result
@@ -90,7 +92,8 @@ export function useDrawing(initial: Source) {
   function confirm() {
     if (!ready || !preview || !shown) return
     history.current.push(shown)
-    const next = { ...project, lines: [...project.lines, preview.draft] }
+    const line = rememberLine(shown.result.map, preview.result.map, preview.draft, preview.result.preview?.level ?? 0)
+    const next = { ...project, lines: [...project.lines, line] }
     setProject(next)
     setShown({ project: next, result: preview.result })
     edit()

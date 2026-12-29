@@ -1,7 +1,7 @@
 //! Draw in screen coordinates. In particular, the right normal of an eastbound
 //! track points down, and a positive turn sweeps clockwise.
 
-use crate::model::{Anchor, Label, Map, MapLine, MapStation, Point, Track};
+use crate::model::{Anchor, Label, Map, MapLine, MapStation, PaperOmissions, Point, Track};
 use crate::text::{text_width, LEADING};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -18,7 +18,7 @@ use signs::signs;
 use stations::{station, terminal, walks};
 use tracks::{key, tracks, Arm, Junctions};
 
-const DEFAULT_SCALE: f64 = 40.;
+pub(crate) const DEFAULT_SCALE: f64 = 40.;
 pub(crate) const MIN_SEGMENT_PX: f64 = 0.001;
 
 // Follow the same two steps as the SVG writer. A point can survive
@@ -336,10 +336,51 @@ impl NameBox {
     }
 }
 
+// Measure collision geometry without constructing markup for every candidate.
+struct Markup(Option<String>);
+
+impl Default for Markup {
+    fn default() -> Self {
+        Self(Some(String::new()))
+    }
+}
+
+impl Markup {
+    fn push_str(&mut self, text: &str) {
+        if let Some(body) = &mut self.0 {
+            body.push_str(text);
+        }
+    }
+
+    fn push(&mut self, ch: char) {
+        if let Some(body) = &mut self.0 {
+            body.push(ch);
+        }
+    }
+}
+
+impl Write for Markup {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.push_str(text);
+        Ok(())
+    }
+
+    fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> fmt::Result {
+        if let Some(body) = &mut self.0 {
+            body.write_fmt(args)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[derive(Default)]
 struct Drawing {
     rails: Vec<Rail>,
-    body: String,
+    body: Markup,
+    badges: Vec<[usize; 2]>,
+    missing_badges: Vec<[usize; 2]>,
+    drawn_walks: Vec<[usize; 2]>,
     occupied: Vec<Rect>,
     names: Vec<NameBox>,
     #[cfg(test)]
@@ -414,6 +455,8 @@ impl Drawing {
 }
 
 fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
+    let base = size;
+    let size = label.size(base);
     let at = pixels(label.at, scale);
     let [x, y] = at.map(Num);
     let angle = if label.angle.is_finite() { label.angle % 360.0 } else { 0.0 };
@@ -424,6 +467,9 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64) {
         Anchor::End => ("end", 1.0),
     };
     let _ = write!(drawing.body, r#"<text x="{x}" y="{y}" text-anchor="{anchor}""#);
+    if size != base {
+        let _ = write!(drawing.body, r#" font-size="{}" stroke-width="{}""#, Num(size), Num(size * 0.25));
+    }
     if angle != 0.0 {
         let _ = write!(drawing.body, r#" transform="rotate({} {x} {y})""#, Num(angle));
     }
@@ -473,7 +519,7 @@ fn badge_text_width(line: &MapLine, size: f64) -> f64 {
     text_width(short(line), size * 1.05)
 }
 
-fn badge(out: &mut String, line: &MapLine, color: Color, [x, y]: Point, size: f64) {
+fn badge(out: &mut impl Write, line: &MapLine, color: Color, [x, y]: Point, size: f64) {
     let [w, h] = badge_size(line, size);
     let _ = write!(
         out,
@@ -492,23 +538,62 @@ fn badge(out: &mut String, line: &MapLine, color: Color, [x, y]: Point, size: f6
     );
 }
 
+fn continuations(drawing: &mut Drawing, map: &Map, colors: &[Color], scale: f64, size: f64) {
+    use crate::{continuation, label::continuation_boxes};
+    if map.continuations.is_empty() {
+        return;
+    }
+    drawing.body.push_str(r#"<g id="continuations">"#);
+    for sign in &map.continuations {
+        let (Some(color), Some(head), Some(boxes)) =
+            (colors.get(sign.line), continuation::head(sign.shaft), continuation_boxes(sign, size / scale))
+        else {
+            continue;
+        };
+        let [[x, y], [u, v]] = sign.shaft.map(|p| pixels(p, scale).map(Num));
+        let [[a, b], [c, d], [e, f]] = head.map(|p| pixels(p, scale).map(Num));
+        let _ = write!(
+            drawing.body,
+            r#"<g data-toward="{}"><path d="M{x} {y}L{u} {v}" stroke="{color}" stroke-width="{}" stroke-linecap="round"/><path d="M{a} {b}L{c} {d}L{e} {f}Z" fill="{color}"/>"#,
+            escape(&sign.toward),
+            Num(2. * continuation::SHAFT_RADIUS * scale),
+        );
+        let size = size * continuation::TEXT_SCALE;
+        let [x, y] = pixels(sign.at, scale);
+        let _ = write!(
+            drawing.body,
+            r#"<text x="{}" y="{}" text-anchor="middle" font-size="{}" textLength="{}" lengthAdjust="spacingAndGlyphs">{}</text></g>"#,
+            Num(x),
+            Num(y + 0.3 * size),
+            Num(size),
+            Num(text_width(&sign.text, size)),
+            escape(&sign.text),
+        );
+        drawing.occupied.extend(boxes.map(|r| {
+            let dimensions = [[1., 0.], [0., 1.]].map(|axis| 2. * scale * r.extent(axis));
+            Rect::centered(pixels(r.center, scale), dimensions)
+        }));
+    }
+    drawing.body.push_str("</g>");
+}
+
 // Finish placing every map feature before looking for room for the legend.
-fn network(map: &Map, colors: &[Color], scale: f64, width: f64, size: f64, ink: Color, bg: Color) -> (Drawing, String) {
-    let mut drawing = Drawing::default();
-    let ends = tracks(&mut drawing, map, colors, scale, width);
+fn network(map: &Map, colors: &[Color], theme: Ink, drawing: &mut Drawing, paper: bool) -> String {
+    let Ink { scale, width, size, ink, bg } = theme;
+    let ends = tracks(drawing, map, colors, scale, width);
     drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
     let mut anchors = Vec::with_capacity(map.stations.len());
     for s in &map.stations {
         let at = pixels(s.at, scale);
         let arms = ends.get(&key(at)).map_or(&[][..], Vec::as_slice);
-        anchors.push(station(&mut drawing, s, at, arms, width));
+        anchors.push(station(drawing, s, at, arms, width));
     }
     let mut links: Vec<_> = stations::visible_walks(map)
         .into_iter()
         .map(|ends| crate::label::Walk { ends, points: ends.map(|i| anchors[i].map(|x| x / scale)).to_vec() })
         .collect();
     let labels = crate::label::avoid_walks(map, &mut links, width / scale, size / scale);
-    let walks = walks(&mut drawing, &links, scale, width, ink, bg);
+    let walks = walks(drawing, &links, scale, width, ink, bg);
     #[cfg(test)]
     drawing.painted.extend_from_slice(&labels);
     let _ = write!(
@@ -517,15 +602,33 @@ fn network(map: &Map, colors: &[Color], scale: f64, width: f64, size: f64, ink: 
         Num(size * 0.25)
     );
     for l in labels.iter() {
-        label(&mut drawing, l, scale, size);
+        label(drawing, l, scale, size);
     }
     drawing.body.push_str("</g>");
-    signs(&mut drawing, &ends, map, colors, size, width, scale);
-    (drawing, walks)
+    continuations(drawing, map, colors, scale, size);
+    signs(drawing, &ends, map, colors, theme, paper);
+    walks
 }
 
-/// Render a self-contained SVG with editable text and no external resources.
-pub fn render(map: &Map, theme: &Theme) -> String {
+#[derive(Clone, Copy)]
+struct Ink {
+    scale: f64,
+    width: f64,
+    size: f64,
+    bg: Color,
+    ink: Color,
+}
+
+struct Page {
+    drawing: Drawing,
+    walks: String,
+    water_bounds: Rect,
+    bounds: Rect,
+    nominal: Rect,
+    ink: Ink,
+}
+
+fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
     let defaults = Theme::default();
     let scale = positive(theme.scale, defaults.scale);
     let width = (positive(theme.line_width, defaults.line_width) * scale).max(0.1);
@@ -533,21 +636,128 @@ pub fn render(map: &Map, theme: &Theme) -> String {
     let bg = Color::parse(&theme.background).unwrap_or(Color([255; 3]));
     let ink = Color::parse(&theme.ink).unwrap_or(Color([28, 28, 30])).on(bg);
     let colors: Vec<_> = map.lines.iter().map(|line| Color::parse(&line.color).unwrap_or(ink).on(bg)).collect();
-    let (mut drawing, walks) = network(map, &colors, scale, width, size, ink, bg);
+    let ink = Ink { scale, width, size, bg, ink };
+    let mut drawing = Drawing { body: if emit { Markup::default() } else { Markup(None) }, ..Drawing::default() };
+    let walks = network(map, &colors, ink, &mut drawing, target.is_some());
+    let margin = size.max(width) * 1.7;
     // Water ends at the network margin even if the legend needs more space.
-    let water_bounds = drawing.bounds().grow(size.max(width) * 1.7);
-    legend(&mut drawing, map, &colors, size);
-    let Rect { min: [x, y], max: [x2, y2] } = drawing.bounds().grow(size.max(width) * 1.7);
+    let foreground = drawing.bounds();
+    let water_bounds = foreground.grow(margin);
+    let ordinary_legend = legend(&mut drawing, map, &colors, size, target.map(|ratio| (ratio, margin)));
+    let nominal = ordinary_legend.map_or(foreground, |rect| foreground.union(rect)).grow(margin);
+    let bounds = drawing.bounds().grow(margin);
+    Page { drawing, walks, water_bounds, bounds, nominal, ink }
+}
+
+// The layout does the stretching. Use a small margin adjustment for the
+// final difference caused by typesetting and placing the legend.
+fn paper(mut bounds: Rect, target: Option<f64>) -> Rect {
+    let [w, h] = delta(bounds.max, bounds.min);
+    if let Some(target) = target.filter(|r| r.is_finite() && *r > 0.) {
+        let factor = w / h / target;
+        if (1. / 1.015..=1.015).contains(&factor) {
+            let (axis, extra) = if factor < 1. { (0, h * target - w) } else { (1, w / target - h) };
+            bounds.min[axis] -= 0.5 * extra;
+            bounds.max[axis] += 0.5 * extra;
+        }
+    }
+    bounds
+}
+
+pub(crate) struct PageDetails {
+    pub size: Point,
+    pub nominal_size: Point,
+    pub badges: Vec<[usize; 2]>,
+    pub walks: Vec<[usize; 2]>,
+    pub missing_badges: Vec<[usize; 2]>,
+}
+
+impl PageDetails {
+    pub(crate) fn omissions(&self, map: &Map) -> Option<PaperOmissions> {
+        let termini = self
+            .missing_badges
+            .iter()
+            .map(|&[station, line]| [map.stations[station].id.clone(), map.lines[line].id.clone()])
+            .collect::<Vec<_>>();
+        let walks = map
+            .protected_walks
+            .iter()
+            .filter(|pair| !self.walks.contains(pair))
+            .filter_map(|&[a, b]| Some([map.stations.get(a)?.id.clone(), map.stations.get(b)?.id.clone()]))
+            .collect::<Vec<_>>();
+        (!termini.is_empty() || !walks.is_empty()).then_some(PaperOmissions { termini, walks })
+    }
+}
+
+pub(crate) fn page_details(map: &Map, text_size: f64, target: Option<f64>) -> PageDetails {
+    let (local, _) = local_map(map, DEFAULT_SCALE);
+    let page = page(&local, &Theme { text_size, ..Theme::default() }, target, false);
+    PageDetails {
+        size: delta(page.bounds.max, page.bounds.min),
+        nominal_size: delta(page.nominal.max, page.nominal.min),
+        badges: page.drawing.badges,
+        walks: page.drawing.drawn_walks,
+        missing_badges: page.drawing.missing_badges,
+    }
+}
+
+pub(crate) fn fitted_aspect([w, h]: Point, target: f64) -> f64 {
+    let [w, h] = page_size([w, h], Some(target));
+    w / h
+}
+
+pub(crate) fn page_size(size: Point, target: Option<f64>) -> Point {
+    let bounds = paper(Rect::between([0.; 2], size), target);
+    delta(bounds.max, bounds.min).map(|n| hundredths(n) as f64 / 100.)
+}
+
+// Keep painted coordinates below a range where browsers can lose subpixel
+// precision. An integral shift preserves grid and pixel rounding.
+fn local_map(map: &Map, scale: f64) -> (std::borrow::Cow<'_, Map>, Point) {
+    let at = map.stations.iter().map(|s| &s.at).chain(map.tracks.iter().flat_map(|t| &t.points));
+    let origin = at.into_iter().find(|p| p.iter().all(|v| v.is_finite())).copied().unwrap_or([0.; 2]);
+    let origin = origin.map(|v| if (v * scale).abs() > 65_536. { v.round() } else { 0. });
+    if origin == [0.; 2] {
+        return (std::borrow::Cow::Borrowed(map), origin);
+    }
+    let mut map = map.clone();
+    let shift = |point: &mut Point| *point = delta(*point, origin);
+    map.stations.iter_mut().for_each(|s| shift(&mut s.at));
+    map.tracks.iter_mut().flat_map(|t| &mut t.points).for_each(shift);
+    map.labels.iter_mut().for_each(|l| shift(&mut l.at));
+    for sign in &mut map.continuations {
+        sign.shaft.iter_mut().for_each(shift);
+        shift(&mut sign.at);
+    }
+    for water in &mut map.water {
+        use crate::water::Geometry;
+        match &mut water.geometry {
+            Geometry::River { points, .. } => points.iter_mut().for_each(shift),
+            Geometry::Area { rings } => rings.iter_mut().flatten().for_each(shift),
+        }
+    }
+    (std::borrow::Cow::Owned(map), origin)
+}
+
+/// Render a self-contained SVG with editable text and no external resources.
+pub fn render(map: &Map, theme: &Theme) -> String {
+    let (map, [ox, oy]) = local_map(map, positive(theme.scale, DEFAULT_SCALE));
+    let target = map.aspect.map(|fit| fit.target);
+    let Page { drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
+        page(&map, theme, target, true);
+    let Rect { min: [x, y], max: [x2, y2] } = paper(bounds, target);
     let clear = |a, b| drawing.clear(Rect::between(a, b));
     let Rect { min: [left, top], max: [right, bottom] } = water_bounds;
-    let water = crate::water::render(map, [scale, width, size, left, top, right, bottom], bg.light() < 0.18, escape, clear);
+    let water = crate::water::render(&map, [scale, width, size, left, top, right, bottom], bg.light() < 0.18, escape, clear);
     let (w, h) = (Num(x2 - x), Num(y2 - y));
     let [x, y] = [x, y].map(Num);
+    let origin = if ox != 0. || oy != 0. { format!(r#" data-origin="{ox} {oy}""#) } else { String::new() };
+    let cell = if scale != DEFAULT_SCALE { format!(r#" data-cell="{scale}""#) } else { String::new() };
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"{origin}{cell}><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
         escape(&theme.font),
         Num(size),
-        drawing.body
+        drawing.body.0.unwrap_or_default()
     )
 }
 

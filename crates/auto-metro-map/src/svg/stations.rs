@@ -157,6 +157,16 @@ pub(super) fn visible_walks(map: &Map) -> Vec<[usize; 2]> {
     edges.sort_unstable_by(|(d, p), (e, q)| d.total_cmp(e).then(p.cmp(q)));
     let mut parent: Vec<_> = (0..map.stations.len()).collect();
     let mut tree = Vec::new();
+    for &[a, b] in &map.protected_walks {
+        if a != b && a.max(b) < parent.len() {
+            let left = root(&mut parent, a);
+            let right = root(&mut parent, b);
+            parent[right] = left;
+            tree.push([a.min(b), a.max(b)]);
+        }
+    }
+    tree.sort_unstable();
+    tree.dedup();
     for (squared, [a, b]) in edges {
         let left = root(&mut parent, a);
         let right = root(&mut parent, b);
@@ -177,7 +187,7 @@ pub(super) fn walks(
     ink: Color,
     bg: Color,
 ) -> String {
-    let mut path = String::new();
+    let mut path = super::Markup(drawing.body.0.is_some().then(String::new));
     let outer = 0.6 * width;
     for walk in links {
         let mut points = walk.points.iter().map(|&p| pixels(p, scale));
@@ -188,6 +198,7 @@ pub(super) fn walks(
                 continue;
             }
             if !started {
+                drawing.drawn_walks.push(walk.ends);
                 let [x, y] = a.map(Num);
                 let _ = write!(path, "M{x} {y}");
                 started = true;
@@ -199,9 +210,7 @@ pub(super) fn walks(
             a = b;
         }
     }
-    if path.is_empty() {
-        return path;
-    }
+    let Some(path) = path.0.filter(|s| !s.is_empty()) else { return String::new() };
     format!(
         r#"<g id="walks" fill="none" stroke-linejoin="round"><path stroke="{ink}" stroke-width="{}" d="{path}"/><path stroke="{bg}" stroke-width="{}" d="{path}"/></g>"#,
         Num(outer),

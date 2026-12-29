@@ -1,3 +1,5 @@
+import type { Point, Water } from './morph/model.ts'
+
 export type Station = {
   id: string
   name: string
@@ -21,11 +23,12 @@ export type Network = {
   lines: Line[]
   links?: [string, string][]
   attribution?: string
+  water?: Water[]
 }
 
 export type Problem = {
   code: 'json' | 'object' | 'list' | 'string' | 'duplicate' | 'coordinate' | 'color' |
-    'mode' | 'unknown' | 'pair' | 'empty' | 'read' | 'engine' | 'layout' | 'route' | 'export' | 'single'
+    'mode' | 'water' | 'unknown' | 'pair' | 'empty' | 'read' | 'engine' | 'layout' | 'route' | 'replay' | 'export' | 'single'
   field: string
 }
 
@@ -54,6 +57,42 @@ function string(value: unknown, field: string): string {
 function coordinate(value: unknown, field: string, limit: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) fail('coordinate', field)
   return value
+}
+
+function names(value: unknown, field: string) {
+  if (value === undefined) return
+  return Object.fromEntries(Object.entries(object(value, field)).map(([key, text]) => [
+    string(key, field), string(text, field + '.' + key.slice(0, 32)),
+  ]))
+}
+
+function water(item: unknown, field: string): Water {
+  const value = object(item, field)
+  const name = string(value.name, field + '.name')
+  const translated = names(value.names, field + '.names')
+  function points(raw: unknown, path: string, minimum: number) {
+    const points = list(raw, path)
+    if (points.length < minimum) fail('water', path)
+    return points.map((pair, i): Point => {
+      const at = `${path}[${i}]`
+      const p = list(pair, at)
+      if (p.length !== 2) fail('water', at)
+      return [coordinate(p[0], at + '[0]', 180), coordinate(p[1], at + '[1]', 90)]
+    })
+  }
+  if (value.kind === 'river') {
+    const width_m = value.width_m
+    if (width_m !== undefined && (typeof width_m !== 'number' || !Number.isFinite(width_m) || width_m <= 0)) {
+      fail('water', field + '.width_m')
+    }
+    return { kind: 'river', name, names: translated, points: points(value.points, field + '.points', 2), width_m }
+  }
+  if (value.kind === 'area') {
+    const rings = list(value.rings, field + '.rings')
+    if (!rings.length) fail('water', field + '.rings')
+    return { kind: 'area', name, names: translated, rings: rings.map((r, i) => points(r, `${field}.rings[${i}]`, 3)) }
+  }
+  return fail('water', field + '.kind')
 }
 
 function unique(value: unknown, field: string, ids: Set<string>) {
@@ -92,17 +131,12 @@ export function parseNetwork(text: string): Network {
   const stations = list(data.stations, 'stations').map((item, i) => {
     const path = `stations[${i}]`
     const s = object(item, path)
-    const names = s.names === undefined ? undefined : Object.fromEntries(
-      Object.entries(object(s.names, path + '.names')).map(([code, value]) => [
-        string(code, path + '.names'), string(value, path + '.names.' + code.slice(0, 32)),
-      ]),
-    )
     return {
       id: unique(s.id, path + '.id', stationIds),
       name: string(s.name, path + '.name'),
       lon: coordinate(s.lon, path + '.lon', 180),
       lat: coordinate(s.lat, path + '.lat', 90),
-      names,
+      names: names(s.names, path + '.names'),
     }
   })
 
@@ -143,5 +177,6 @@ export function parseNetwork(text: string): Network {
     return [station(pair[0], path + '[0]'), station(pair[1], path + '[1]')]
   })
   // Omit unrelated properties, including deeply nested metadata, from the Wasm input.
-  return { name, attribution, stations, lines, links }
+  const background = data.water === undefined ? undefined : list(data.water, 'water').map((item, i) => water(item, `water[${i}]`))
+  return { name, attribution, stations, lines, links, water: background }
 }

@@ -1,8 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { defaults, draw, renderMap, wrap } from '../src/engine.ts'
+import { defaults, draw, paperPresets, renderer, renderMap, wrap } from '../src/engine.ts'
 import { appendStop, newLine } from '../src/editor.ts'
+import { rememberLine, replayLine } from '../src/replay.ts'
+import { bounds } from '../src/view.ts'
+import { pngSize } from '../src/export.ts'
 import { createMorph } from '../src/morph/index.ts'
 import { parseNetwork } from '../src/network.ts'
 
@@ -111,6 +114,23 @@ test('spread is applied by the core and rendering leaves the original colours in
   assert.deepEqual(a.map.lines.map(l => l.color), network.lines.map(l => l.color))
 })
 
+test('paper presets lay out the map again and set the SVG export dimensions', () => {
+  const render = renderer(core, load('vienna.json'))
+  const original = render(defaults)
+  for (const target_aspect_ratio of [paperPresets.poster, paperPresets.phone, paperPresets.square, paperPresets.landscape]) {
+    const result = render({ ...defaults, target_aspect_ratio })
+    assert.equal(result.map.aspect.target, target_aspect_ratio)
+    assert.notDeepEqual(result.map.stations, original.map.stations)
+    const [, , w, h] = result.svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number)
+    assert.ok(Math.abs(w / h / target_aspect_ratio - 1) <= 0.03)
+    assert.ok(Math.abs(w / h - result.map.aspect.actual) < 1e-9)
+    const { width, height } = pngSize(Math.round(w), Math.round(h), 2)
+    // The image dimensions are whole pixels before the 2x export.
+    assert.ok(Math.abs(width - height * result.map.aspect.actual) <= 1 + result.map.aspect.actual)
+  }
+  assert.equal(render(defaults).svg, original.svg)
+})
+
 test('a line can reuse a station and stop at a specific blank point without moving the map', () => {
   const map = core.layout(load('tiny.json'), defaults)
   const old = structuredClone(map)
@@ -128,6 +148,84 @@ test('a line can reuse a station and stop at a specific blank point without movi
   assert.match(core.render(next), /&lt;New&gt;/)
   assert.throws(() => core.addLine(next, line, defaults), { code: 'route' })
   assert.throws(() => core.addLine(map, { ...line, stops: [] }, defaults), { code: 'route' })
+})
+
+test('confirming a new station stores its anchor and preview level', () => {
+  const draw = renderer(core, load('tiny.json'))
+  const options = { ...defaults, target_aspect_ratio: 0.72 }
+  const base = draw(options)
+  const anchor = base.map.stations.reduce((a, b) => a.at[0] < b.at[0] ? a : b)
+  const route = appendStop(base.map, newLine(base.map, 'en'), 'en', anchor.id, anchor.at)
+  const draft = appendStop(base.map, route, 'en', undefined, [anchor.at[0] - 3, anchor.at[1]])
+  const preview = core.addLine(base.map, draft, options)
+  const saved = rememberLine(base.map, preview, draft, preview.level)
+  assert.equal(saved.placement.level, preview.level)
+  assert.equal(saved.stops[1].anchors[0].station, anchor.id)
+  assert.deepEqual(core.render(replayLine(core, base.map, saved, options), options), core.render(preview, options))
+})
+
+function savedBranch() {
+  const draw = renderer(core, load('vienna.json'))
+  const before = { ...defaults, target_aspect_ratio: 0.72 }
+  const after = { ...defaults, target_aspect_ratio: 1.78 }
+  const first = draw(before)
+  const anchor = first.map.stations.reduce((a, b) => a.at[0] < b.at[0] ? a : b)
+  const start = appendStop(first.map, newLine(first.map, 'en'), 'en', anchor.id, anchor.at)
+  const branch = appendStop(first.map, start, 'en', undefined, [anchor.at[0] - 3, anchor.at[1]])
+  const preview = core.addLine(first.map, branch, before)
+  return { draw, after, anchor, line: rememberLine(first.map, preview, branch, preview.level) }
+}
+
+test('changing paper replays the confirmed stop and keeps its local distance', () => {
+  const { draw, after, anchor, line } = savedBranch()
+  const result = draw(after, [line])
+  const a = result.map.stations.find(s => s.id === anchor.id)
+  const b = result.map.stations.find(s => s.id === line.stops[1].id)
+  assert.ok(Math.abs(Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) - 3) < 0.5)
+  assert.equal(result.map.aspect.target, 1.78)
+})
+
+test('undo after changing paper keeps the accepted paper setting', () => {
+  const { draw, after, line } = savedBranch()
+  const withBranch = draw(after, [line])
+  const undone = draw(after, [line].slice(0, -1))
+  assert.equal(undone.map.aspect.target, 1.78)
+  assert.equal(undone.map.stations.length + 1, withBranch.map.stations.length)
+  assert.ok(!undone.map.lines.some(x => x.id === line.id))
+})
+
+test('export uses the replayed drawing and a bounded canvas', () => {
+  const { draw, after, line } = savedBranch()
+  const result = draw(after, [line])
+  const { width, height } = bounds(result.svg)
+  const png = pngSize(Math.round(width), Math.round(height), 'fit')
+  assert.match(result.svg, new RegExp(`data-line="${line.id}"`))
+  assert.ok(Math.abs(png.width / png.height - result.map.aspect.actual) < 0.002)
+  assert.ok(width * height < 80_000_000)
+})
+
+test('an invalid replay leaves the previous drawing available', () => {
+  const { draw, after, line } = savedBranch()
+  const before = draw(after)
+  const first = line.stops[1].anchors[0]
+  const broken = { ...line, stops: [line.stops[0], { ...line.stops[1], anchors: [{ ...first, station: 'missing' }] }] }
+  assert.throws(() => draw(after, [broken]), problem => problem.code === 'replay')
+  assert.deepEqual(draw(after), before)
+})
+
+test('water survives import and uses geographical coordinates in the geographic view', () => {
+  for (const city of ['london', 'vienna', 'chengdu']) {
+    const network = load(city + '.json')
+    assert.ok(network.water.length)
+    const options = { ...defaults, target_aspect_ratio: 0.72 }
+    const result = draw(core, network, options)
+    const geographic = createMorph(network, result.map).frame(0)
+    assert.ok(result.map.water.length)
+    assert.match(result.svg, /id="water"/)
+    assert.match(result.geoSvg, /id="water"/)
+    assert.notDeepEqual(geographic.water, result.map.water)
+    assert.equal(geographic.water[0].name, network.water[0].name)
+  }
 })
 
 test('a blocked last exit still draws a line and warns about the compromise', () => {

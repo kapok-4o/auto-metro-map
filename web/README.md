@@ -38,6 +38,11 @@ during editing and the last added line afterwards. Switching networks or
 reloading clears the edits. SVG and PNG export the full current view,
 including confirmed lines, regardless of pan and zoom.
 
+Use **Paper** in **Map settings** to fit the diagram to a portrait poster,
+phone, square or landscape page. SVG and PNG use the fitted diagram's
+dimensions when that view is selected. The setting shows the closest
+ratio when the network cannot fill the requested page.
+
 The worker sends spacing, text size and language to the layout engine.
 If the default 60% spacing cannot be routed it retries at 50% and returns
 that value to the slider. The light and dark themes come from the SVG

@@ -15,7 +15,10 @@ export interface Morph {
 
 /** Scrub in either direction. Each instance owns one reusable set of coordinates. */
 export function createMorph(network: Network, map: MetroMap): Morph {
-  const nodes = fit(network, map)
+  const { nodes, project } = fit(network, map)
+  const geographicWater = network.water?.map(w => w.kind === 'river'
+    ? { ...w, points: w.points.map(project) }
+    : { ...w, rings: w.rings.map(ring => ring.map(project)) })
   const byId = new Map(map.stations.map((s, i) => [s.id, nodes[i]]))
   const ends = endpoints(network, map, nodes, byId)
   const move = motion(network, byId, nodes)
@@ -54,6 +57,9 @@ export function createMorph(network: Network, map: MetroMap): Morph {
       const opacity = ease(1 - p / 0.14) + ease((p - 0.86) / 0.14)
       place(t)
       adjustSpurs(t)
+      const water = t === 0 ? geographicWater : map.water
+      if (water) result.water = water
+      else delete result.water
       for (let i = 0; i < labels.length; i++) {
         const at = labels[i].at, target = map.labels[i].at, node = anchors[i]
         labels[i].opacity = opacity

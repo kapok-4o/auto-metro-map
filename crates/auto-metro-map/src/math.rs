@@ -126,7 +126,8 @@ pub(crate) fn exp(x: f64) -> f64 {
     sum * scale(n as i32 - high) * scale(high)
 }
 
-// Only used for the positive channel values in the colour transform.
+// Positive finite bases are used for paper proportions, projection scales,
+// and colour channels. Keep the same rounding in native and Wasm layouts.
 pub(crate) fn powf(x: f64, exponent: f64) -> f64 {
     exp(ln(x) * exponent)
 }

@@ -13,6 +13,9 @@ use crate::{
 };
 use std::{collections::BTreeMap, f64::consts::SQRT_2};
 
+mod packing;
+pub(crate) mod paper;
+
 /// Space stops for the requested language and text height.
 pub fn fit(network: &Network, graph: &Graph, routed: &Routed, options: &Options) -> Routed {
     adjust(network, graph, routed, &[], options, routed, &[]).unwrap_or_else(|| routed.clone())
@@ -457,6 +460,7 @@ impl Mesh {
 #[derive(Default, Clone)]
 struct Stop {
     width: f64,
+    size: f64,
     transfer: bool,
     extra: f64,
 }
@@ -466,11 +470,12 @@ fn stops(network: &Network, graph: &Graph, options: &Options, crowded: &[usize])
         .nodes
         .iter()
         .map(|node| {
+            let size = options.text_size * options.label_scale(node.lines.len());
             let width = node
                 .station
                 .and_then(|s| network.stations.get(s))
-                .map_or(0., |s| label::text_width(label::name(s, &options.language).trim(), options.text_size));
-            Stop { width, transfer: node.lines.len() > 1, extra: 0. }
+                .map_or(0., |s| label::text_width(label::name(s, &options.language).trim(), size));
+            Stop { width, size, transfer: node.lines.len() > 1, extra: 0. }
         })
         .collect();
     for &i in graph.links.iter().flatten() {
@@ -489,7 +494,7 @@ fn stops(network: &Network, graph: &Graph, options: &Options, crowded: &[usize])
     // Repeated requests refer to the same starting geometry.
     for &i in crowded {
         if let Some(stop) = stops.get_mut(i).filter(|s| s.width > 0.) {
-            stop.extra += (stop.width * 0.22 + options.text_size).clamp(0.52, 0.9) * if arms[i] >= 7 { 1.5 } else { 0.6 };
+            stop.extra += (stop.width * 0.22 + stop.size).clamp(0.52, 0.9) * if arms[i] >= 7 { 1.5 } else { 0.6 };
         }
     }
     stops
@@ -535,6 +540,7 @@ fn lengths(mesh: &Mesh, graph: &Graph, stops: &[Stop], size: f64, retry: bool, p
         let hop = combine(parts);
         let dir = bearing(mesh.points[a], mesh.points[ids[1]])?;
         let [left, right] = [&stops[a], &stops[b]];
+        let size = left.size.max(right.size);
         let shared = edge.lines.len().saturating_sub(1) as f64 * 0.08;
         let extra = left.extra.max(right.extra);
         let transfer = (usize::from(left.transfer) + usize::from(right.transfer)) as f64 * 0.04;

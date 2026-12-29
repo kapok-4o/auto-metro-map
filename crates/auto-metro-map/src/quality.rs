@@ -23,6 +23,11 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod paper;
+
+pub use paper::{measure_paper, PaperMetrics};
+pub(crate) use paper::{median, Centre};
+
 const EPS: f64 = 1e-8;
 const MARKER: f64 = 0.2;
 const LINE_WIDTH: f64 = 0.16;
@@ -68,6 +73,9 @@ pub struct Report {
     /// centreline intervenes between the owner marker and that nearest row.
     #[serde(default)]
     pub ambiguous_labels: usize,
+    /// A continuation arrow whose tail does not clearly belong to its station.
+    #[serde(default)]
+    pub ambiguous_continuations: usize,
     /// Interior angles below 90 degrees, including reversals.
     pub acute_angles: usize,
     pub wrong_station_order: usize,
@@ -139,6 +147,9 @@ pub struct Report {
     pub parallel_crossings: usize,
     /// Higher is better. A perfect drawing scores 100.
     pub score: f64,
+    /// Page diagnostics, present on a layout requested with a paper ratio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<PaperMetrics>,
 }
 
 // Following a route matters most, then recognizing
@@ -177,6 +188,7 @@ impl Report {
             ("label_marker_overlaps", self.label_marker_overlaps),
             ("label_label_overlaps", self.label_label_overlaps),
             ("ambiguous_labels", self.ambiguous_labels),
+            ("ambiguous_continuations", self.ambiguous_continuations),
             ("acute_angles", self.acute_angles),
             ("wrong_station_order", self.wrong_station_order),
         ]
@@ -241,7 +253,7 @@ pub fn measure_preview(network: &Network, graph: &Graph, map: &Map, text_size: f
     evaluate(Some(network), graph, map, text_size, &added)
 }
 
-/// The map stores label baselines but does not store the chosen font size.
+/// Apply the chosen base text size and the multipliers stored with labels.
 pub fn measure_with_text_size(network: &Network, graph: &Graph, map: &Map, text_size: f64) -> Report {
     evaluate(Some(network), graph, map, text_size, &Lines::new())
 }
@@ -783,6 +795,17 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
     collisions(&r, map, &runs, &segments, &mut report);
     let names = labels(&r, &placed, map, &runs, &segments, text_size, &mut report);
     name_patterns(&r, &by_hop, &names, &mut report);
+    report.ambiguous_continuations = map
+        .continuations
+        .iter()
+        .filter(|arrow| {
+            let other = map.stations.iter().filter(|s| s.id != arrow.station).map(|s| s.at);
+            !map.stations
+                .iter()
+                .find(|s| s.id == arrow.station)
+                .is_some_and(|s| crate::continuation::owns_tail(s.at, arrow.shaft[0], other))
+        })
+        .count();
     report.finish();
     report
 }
@@ -1583,7 +1606,7 @@ fn labels(
                 .is_some_and(|s| spells(&l.text, &s.name) || s.names.values().any(|name| spells(&l.text, name)));
             report.wrong_labels += usize::from(!correct);
         }
-        let text: Vec<_> = l.text.iter().enumerate().filter_map(|(i, s)| Row::new(l, i, s, size)).collect();
+        let text: Vec<_> = l.text.iter().enumerate().filter_map(|(i, s)| Row::new(l, i, s, l.size(size))).collect();
         if text.is_empty() {
             continue;
         }

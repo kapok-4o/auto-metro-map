@@ -852,7 +852,7 @@ pub fn place(network: &Network, graph: &Graph, map: &Map, options: &Options) -> 
 // Keep full reaches for bank and crossing checks. Only the painted river
 // and its name are clipped. A straight run needs at most one interval:
 // a gap along the same straight line already takes the shortest course.
-fn visible_reaches(line: &[Point], stations: &[MapStation]) -> Vec<Vec<Point>> {
+fn visible_reaches(line: &[Point], stations: &[MapStation], [min, max]: [Point; 2]) -> Vec<Vec<Point>> {
     const MARGIN: f64 = 2.75;
     const MAX_GAP: f64 = 6.;
     let mut result = Vec::new();
@@ -891,13 +891,16 @@ fn visible_reaches(line: &[Point], stations: &[MapStation]) -> Vec<Vec<Point>> {
         let start = if lo == 0. { a } else { add(a, mul(u, lo)) };
         let end = if hi == len { b } else { add(a, mul(u, hi)) };
         if let Some(&last) = current.last() {
-            // Break a remote bend instead of drawing a chord that could
-            // put stations on the other bank or introduce new crossings.
-            if gap + lo > MAX_GAP && gap + lo > distance(last, start) + 0.5 {
+            let inside = |p: Point| (0..2).all(|k| (min[k]..=max[k]).contains(&p[k]));
+            let intermediate = &line[previous + 1..=i];
+            // Keep original bends between two approaches inside the page.
+            // A distant excursion can remain split at the station margin.
+            let on_page = inside(last) && inside(start) && intermediate.iter().copied().all(inside);
+            if !on_page && gap + lo > MAX_GAP && gap + lo > distance(last, start) + 0.5 {
                 result.push(std::mem::take(&mut current));
             } else {
                 current.pop();
-                current.extend_from_slice(&line[previous + 1..=i]);
+                current.extend_from_slice(intermediate);
             }
         }
         if current.is_empty() {
@@ -977,7 +980,8 @@ pub(crate) fn render(
                 let _ = write!(out, r#"<path fill="{color}" fill-rule="evenodd" d="{d}"/>"#);
             }
             Geometry::River { points, .. } => {
-                let visible = visible_reaches(points, &map.stations);
+                let clip = [[left / scale, top / scale], [right / scale, bottom / scale]];
+                let visible = visible_reaches(points, &map.stations, clip);
                 for reach in &visible {
                     draw_path(&mut d, reach, scale, false);
                 }
@@ -1080,17 +1084,37 @@ mod boundary_tests {
     }
 
     #[test]
+    fn portrait_rivers_stay_connected_inside_the_page() {
+        for file in [include_str!("../../../examples/london.json"), include_str!("../../../examples/vienna.json")] {
+            let network: Network = serde_json::from_str(file).unwrap();
+            for target in [0.62, 0.72] {
+                let map = crate::lay_out(&network, &Options { target_aspect_ratio: Some(target), ..Options::default() }).unwrap();
+                let svg = crate::svg::render(&map, &Default::default());
+                let layer = svg.split_once("id=\"water\"").unwrap().1.split_once("</g>").unwrap().0;
+                let courses: Vec<_> = layer
+                    .split("<path fill=\"none\"")
+                    .skip(1)
+                    .map(|path| path.split_once(" d=\"").unwrap().1.split('"').next().unwrap())
+                    .collect();
+                assert_eq!(courses.len(), map.water.iter().filter(|w| matches!(w.geometry, Geometry::River { .. })).count());
+                assert!(courses.iter().all(|course| course.matches('M').count() == 1), "{} {target}", network.name);
+            }
+        }
+    }
+
+    #[test]
     fn crop_far_ends_and_break_a_detour_between_sparse_stations() {
         let stations = [[0., 0.], [10., 0.]].map(|at| MapStation { at, ..MapStation::default() });
         let line = [[-100., 0.], [100., 0.]];
-        assert_eq!(visible_reaches(&line, &stations), [vec![[-2.75, 0.], [12.75, 0.]]]);
+        let clip = [[-3., -2.], [13., 4.]];
+        assert_eq!(visible_reaches(&line, &stations, clip), [vec![[-2.75, 0.], [12.75, 0.]]]);
         let detour = [[-20., 1.], [0., 1.], [0., 18.], [10., 18.], [10., 1.], [25., 1.]];
-        let reaches = visible_reaches(&detour, &stations);
+        let reaches = visible_reaches(&detour, &stations, clip);
         assert_eq!(reaches.len(), 2);
         for (reach, station) in reaches.iter().zip(stations) {
             assert_eq!(reach.len(), 3);
             assert!(reach.iter().all(|&p| distance(p, station.at) <= 2.75 + 1e-8));
         }
-        assert!(visible_reaches(&line, &[]).is_empty());
+        assert!(visible_reaches(&line, &[], clip).is_empty());
     }
 }

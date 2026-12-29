@@ -10,6 +10,7 @@
 //! 6. [`label::place`] finds room for the station names.
 //! 7. [`svg::render`] draws the result.
 
+mod continuation;
 pub mod graph;
 pub mod grow;
 pub mod label;
@@ -24,7 +25,7 @@ pub mod svg;
 mod text;
 pub mod water;
 
-pub use model::{Error, Map, Network, Options};
+pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options};
 
 /// A stable map and the indices needed to join it to the original input.
 /// Permuting the input only permutes the two lookup tables.
@@ -73,29 +74,58 @@ pub fn lay_out(network: &Network, options: &Options) -> Result<Map, Error> {
 
 /// No candidate with a hard violation can be returned as a finished map.
 pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, LayoutError> {
-    let mut sorted = network.clone();
-    sorted.stations.sort_by(|a, b| a.id.cmp(&b.id));
-    sorted.lines.sort_by(|a, b| a.id.cmp(&b.id));
-    let graph = graph::build(&sorted)?;
+    if options.target_aspect_ratio.is_some_and(|r| !r.is_finite() || r <= 0.) {
+        return Err(Error::InvalidAspectRatio.into());
+    }
+    options.check_label_scales()?;
+    let mut sorted = canonical_network(network.clone());
+    let coordinates = graph::Coordinates::new(&sorted);
+    let tails = continuation::trim(&mut sorted, &options.cuts, &options.language, coordinates)?;
+    let graph = graph::build_with(&sorted, coordinates)?;
+    let requests = continuation::requests(&sorted, &graph, tails)?;
     // The water projection also reads the geographic origin directly.
     for s in &mut sorted.stations {
-        s.lon = graph::snap(s.lon % 360.);
-        s.lat = graph::snap(s.lat);
+        [s.lon, s.lat] = coordinates.station(s);
     }
-    let targets = shape::plan(&graph, options);
-    let routed = route::lay_out(&graph, &targets, options)?;
-    let mut map = finish(&sorted, &graph, &routed, options);
-    let report = quality::measure_with_text_size(&sorted, &graph, &map, options.text_size);
-    if report.hard_violations != 0 {
-        return Err(LayoutError::Invalid(Box::new(report)));
+    let natural = options.target_aspect_ratio.map(|_| Options { target_aspect_ratio: None, ..options.clone() });
+    let natural_options = natural.as_ref().unwrap_or(options);
+    let targets = shape::plan(&graph, natural_options);
+    let routed = route::lay_out(&graph, &targets, natural_options)?;
+    let mut candidate = finish(&sorted, &graph, &routed, natural_options, &requests);
+    if candidate.report.hard_violations != 0 {
+        return Err(LayoutError::Invalid(Box::new(candidate.report)));
     }
+    let stop = |id: &str| {
+        let index = sorted.stations.binary_search_by(|s| s.id.as_str().cmp(id)).ok()?;
+        graph.node_of[index]
+    };
+    candidate.map.protected_walks = options
+        .important_links
+        .iter()
+        .filter_map(|[a, b]| {
+            let [a, b] = [stop(a)?, stop(b)?];
+            let pair = [a.min(b), a.max(b)];
+            candidate.map.links.iter().any(|&[u, v]| pair == [u.min(v), u.max(v)]).then_some(pair)
+        })
+        .collect();
+    candidate.map.protected_walks.sort_unstable();
+    candidate.map.protected_walks.dedup();
+    if let Some(target) = options.target_aspect_ratio {
+        candidate = space::paper::fit(&sorted, &graph, options, &requests, candidate, target);
+    }
+    let Candidate { mut map, report, .. } = candidate;
+    if map.continuations.len() != requests.len() {
+        return Err(Error::NoLayout.into());
+    }
+    map.label_coverage = (report.labelled < report.stations)
+        .then_some(model::LabelCoverage { labelled: report.labelled, stations: report.stations });
     map.water = water::place(&sorted, &graph, &map, options);
 
     // All station nodes precede crossing nodes in a graph built from input.
     let mut station_of = Vec::with_capacity(sorted.stations.len());
     for s in &network.stations {
-        let index = sorted.stations.binary_search_by(|x| x.id.cmp(&s.id)).map_err(|_| Error::NoLayout)?;
-        station_of.push(graph.node_of[index]);
+        let index = sorted.stations.binary_search_by(|x| x.id.cmp(&s.id)).ok();
+        station_of.push(index.and_then(|i| graph.node_of[i]));
     }
     let line_of = network
         .lines
@@ -103,6 +133,19 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
         .map(|l| sorted.lines.binary_search_by(|x| x.id.cmp(&l.id)).map_err(|_| Error::NoLayout))
         .collect::<Result<_, _>>()?;
     Ok(Layout { map, report, station_of, line_of })
+}
+
+fn canonical_network(mut network: Network) -> Network {
+    network.stations.sort_by(|a, b| a.id.cmp(&b.id));
+    network.lines.sort_by(|a, b| a.id.cmp(&b.id));
+    for line in &mut network.lines {
+        line.paths.sort_by(|a, b| graph::path_order(a, b));
+    }
+    for link in &mut network.links {
+        link.sort();
+    }
+    network.links.sort();
+    network
 }
 
 // Keep feedback from a rejected drawing separate from the map we return.
@@ -114,11 +157,19 @@ struct Candidate {
 }
 
 impl Candidate {
-    fn measure(network: &Network, graph: &graph::Graph, geometry: &route::Routed, options: &Options) -> Self {
+    fn measure(
+        network: &Network,
+        graph: &graph::Graph,
+        geometry: &route::Routed,
+        options: &Options,
+        requests: &[continuation::Request],
+    ) -> Self {
         let order = order::bundle(graph, geometry);
         let mut mixed = Vec::new();
-        let (labels, mut crowded) = label::place_with_feedback(network, graph, geometry, &order, options, |n| mixed.push(n));
-        let map = Map::assemble(network, graph, geometry, &order, labels);
+        let (labels, signs, mut crowded) =
+            label::place_with_continuations(network, graph, geometry, &order, options, requests, |n| mixed.push(n));
+        let mut map = Map::assemble(network, graph, geometry, &order, labels);
+        map.continuations = signs;
         let report = quality::measure_with_text_size(network, graph, &map, options.text_size);
         // Lexicographic comparison protects the busiest interchange
         // even against several less important omissions.
@@ -140,7 +191,7 @@ impl Candidate {
         use std::cmp::Reverse;
         let key = |c: &Self| {
             let r = &c.report;
-            (r.hard_violations, Reverse(r.labelled))
+            (r.hard_violations, Reverse(c.map.continuations.len()), Reverse(r.labelled))
         };
         let a = &self.report;
         let b = &other.report;
@@ -166,8 +217,14 @@ impl Candidate {
     }
 }
 
-fn choose_spacing(network: &Network, graph: &graph::Graph, routed: &route::Routed, options: &Options) -> Candidate {
-    let measure = |geometry: &route::Routed| Candidate::measure(network, graph, geometry, options);
+fn choose_spacing(
+    network: &Network,
+    graph: &graph::Graph,
+    routed: &route::Routed,
+    options: &Options,
+    requests: &[continuation::Request],
+) -> Candidate {
+    let measure = |geometry: &route::Routed| Candidate::measure(network, graph, geometry, options, requests);
     // Spacing is a geometric optimization. A well spaced drawing can
     // hide names that already fit beside the original track.
     let mut best = measure(routed);
@@ -228,15 +285,25 @@ fn choose_spacing(network: &Network, graph: &graph::Graph, routed: &route::Route
     best
 }
 
-fn finish(network: &Network, graph: &graph::Graph, routed: &route::Routed, options: &Options) -> Map {
+fn finish(
+    network: &Network,
+    graph: &graph::Graph,
+    routed: &route::Routed,
+    options: &Options,
+    requests: &[continuation::Request],
+) -> Candidate {
     // The topological fallback has long detours and is independent of
     // the targets. Postpone labels until the other starts have failed.
     let expanded = |route: &route::Routed| route.paths.iter().any(|path| path.len() > 3);
-    let mut best = (!expanded(routed)).then(|| choose_spacing(network, graph, routed, options));
+    let mut best = (!expanded(routed)).then(|| choose_spacing(network, graph, routed, options, requests));
     for (spread, seed) in [(5. / 6., 1), (0.75, 7)] {
         if best.as_ref().is_some_and(|c| {
             let r = &c.report;
-            r.hard_violations == 0 && r.labelled == r.stations && r.bends <= r.hops && r.score >= 75.
+            r.hard_violations == 0
+                && c.map.continuations.len() == requests.len()
+                && r.labelled == r.stations
+                && r.bends <= r.hops
+                && r.score >= 75.
         }) {
             break;
         }
@@ -246,31 +313,32 @@ fn finish(network: &Network, graph: &graph::Graph, routed: &route::Routed, optio
         if expanded(&another) || another.paths == routed.paths {
             continue;
         }
-        let candidate = choose_spacing(network, graph, &another, options);
+        let candidate = choose_spacing(network, graph, &another, options, requests);
         if let Some(current) = &mut best {
             current.consider(candidate);
         } else {
             best = Some(candidate);
         }
     }
-    let Some(mut best) = best else { return choose_spacing(network, graph, routed, options).map };
+    let Some(mut best) = best else { return choose_spacing(network, graph, routed, options, requests) };
     if expanded(routed) && best.report.hard_violations > 0 {
-        best.consider(choose_spacing(network, graph, routed, options));
+        best.consider(choose_spacing(network, graph, routed, options, requests));
     }
     if best.report.hard_violations == 0 {
         if let Some(open) = route::open_folds(graph, &best.map) {
-            let revised = Candidate::measure(network, graph, &open, options);
+            let revised = Candidate::measure(network, graph, &open, options, requests);
             if revised.report.hard_violations == 0
+                && revised.map.continuations.len() >= best.map.continuations.len()
                 && revised.report.labelled >= best.report.labelled
                 && revised.report.bends <= best.report.bends
                 && revised.report.label_flips <= best.report.label_flips
                 && revised.lost <= best.lost
             {
-                return revised.map;
+                return revised;
             }
         }
     }
-    best.map
+    best
 }
 
 #[cfg(test)]

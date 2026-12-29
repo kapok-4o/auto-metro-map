@@ -2,9 +2,12 @@ import { createMorph } from './morph/index.ts'
 import { stationLanguages } from './language.ts'
 import type { Map as Drawing, Point } from './morph/index.ts'
 import type { Network } from './network.ts'
+import { replayLine } from './replay.ts'
+import type { Anchor, Placement } from './replay.ts'
 
-export type Options = { language: string; text_size: number; spread: number; dark: boolean }
+export type Options = { language: string; text_size: number; spread: number; dark: boolean; target_aspect_ratio?: number }
 export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false }
+export const paperPresets = { city: undefined, poster: 0.72, phone: 0.62, square: 1, landscape: 1.78 } as const
 
 type Exports = {
   memory: WebAssembly.Memory
@@ -15,8 +18,8 @@ type Exports = {
   result_len(): number
 }
 
-export type Stop = { id: string; name?: string; at?: Point }
-export type NewLine = { id: string; name: string; short: string; color: string; stops: Stop[] }
+export type Stop = { id: string; name?: string; at?: Point; anchors?: Anchor[] }
+export type NewLine = { id: string; name: string; short: string; color: string; stops: Stop[]; placement?: Placement }
 
 type Preview = { level: number; compromised: boolean }
 type Addition = Drawing & Preview & { blockages: { from: number; to: number; obstacle: string }[] }
@@ -37,8 +40,8 @@ export function wrap(instance: WebAssembly.Instance) {
   }
 
   return {
-    layout(network: Network, { language, text_size, spread }: Options): Drawing {
-      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread } }))
+    layout(network: Network, { language, text_size, spread, target_aspect_ratio }: Options): Drawing {
+      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio } }))
       if (map.error || !map.stations?.length) throw { code: 'layout', field: '' }
       return map
     },
@@ -97,13 +100,15 @@ export function renderMap(engine: Engine, network: Network, base: Base, options:
 export function renderer(engine: Engine, network: Network) {
   let base: Base | undefined
   let previousSize = 0
+  let previousPaper: number | undefined
   return (options: Options, lines: NewLine[] = []) => {
     if (!base || base.language !== options.language || base.spread !== options.spread ||
-        previousSize !== options.text_size) {
+        previousSize !== options.text_size || previousPaper !== options.target_aspect_ratio) {
       base = prepare(engine, network, options)
       previousSize = options.text_size
+      previousPaper = options.target_aspect_ratio
     }
-    const map = lines.reduce((map, line) => engine.addLine(map, line, options), base.map)
+    const map = lines.reduce((map, line) => replayLine(engine, map, line, options), base.map)
     return renderMap(engine, network, { ...base, map }, options)
   }
 }

@@ -26,6 +26,7 @@ fn regular_map() -> Map {
             at: [0.3, 0.2],
             angle: 0.0,
             anchor: Anchor::Start,
+            font_scale: None,
         }],
         ..Map::default()
     }

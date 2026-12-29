@@ -1,6 +1,6 @@
-use auto_metro_map::{lay_out, lay_out_detailed, svg, Network, Options};
+use auto_metro_map::{graph, lay_out, lay_out_detailed, quality, svg, Network, Options};
 use serde_json::{json, Value};
-use std::{fs, io::ErrorKind, sync::Barrier, thread};
+use std::{fs, io::ErrorKind, sync::Barrier, thread, time::Instant};
 
 const CITIES: [&str; 7] = ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"];
 
@@ -16,6 +16,25 @@ fn network(city: &str) -> Option<Network> {
 fn draw(net: &Network) -> (Vec<u8>, String) {
     let map = lay_out(net, &Options::default()).unwrap();
     (serde_json::to_vec(&map).unwrap(), svg::render(&map, &svg::Theme::default()))
+}
+
+fn painted_aspect(svg: &str) -> f64 {
+    let view = svg.split_once("viewBox=\"").unwrap().1.split('"').next().unwrap();
+    let mut size = view.split_ascii_whitespace().skip(2).map(|n| n.parse::<f64>().unwrap());
+    size.next().unwrap() / size.next().unwrap()
+}
+
+fn measures(report: &quality::Report, ratio: f64) -> [f64; 3] {
+    [report.score, report.bends as f64, ratio]
+}
+
+fn relative_change(before: [f64; 3], after: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| (after[i] - before[i]).abs() / if i == 2 { before[i] } else { before[i].abs().max(1.) })
+}
+
+fn same_targets(base: &graph::Graph, shifted: &Network) -> bool {
+    let shifted = graph::build(shifted).unwrap();
+    base.nodes.iter().map(|n| n.at).eq(shifted.nodes.iter().map(|n| n.at))
 }
 
 fn checksum(bytes: &[u8]) -> String {
@@ -103,20 +122,13 @@ fn small_coordinate_changes() {
         let expected = serde_json::to_vec(&base.map).unwrap();
         let theme = svg::Theme::default();
         let drawing = svg::render(&base.map, &theme);
+        let graph = graph::build(&original).unwrap();
+        let before = measures(&base.report, painted_aspect(&drawing));
         let mut bends = Vec::new();
         let mut scores = Vec::new();
         let mut times = Vec::new();
-        for mut state in seeds {
-            let seed = state;
-            let mut net = original.clone();
-            for station in &mut net.stations {
-                for value in [&mut station.lon, &mut station.lat] {
-                    state ^= state << 13;
-                    state ^= state >> 17;
-                    state ^= state << 5;
-                    *value += (2. * f64::from(state) / f64::from(u32::MAX) - 1.) * 1e-7;
-                }
-            }
+        for seed in seeds {
+            let net = jitter(&original, seed);
             let start = std::time::Instant::now();
             let result = lay_out_detailed(&net, &options).unwrap();
             times.push(start.elapsed());
@@ -124,8 +136,13 @@ fn small_coordinate_changes() {
             assert_eq!((q.hard_violations, q.labelled), (0, q.stations), "{city} {seed:#x}");
             bends.push(q.bends as f64);
             scores.push(q.score);
-            assert!(serde_json::to_vec(&result.map).unwrap() == expected, "{city} map {seed:#x}");
-            assert!(svg::render(&result.map, &theme) == drawing, "{city} svg {seed:#x}");
+            let rendered = svg::render(&result.map, &theme);
+            if same_targets(&graph, &net) {
+                assert!(serde_json::to_vec(&result.map).unwrap() == expected, "{city} map {seed:#x}");
+                assert!(rendered == drawing, "{city} svg {seed:#x}");
+            }
+            let change = relative_change(before, measures(&q, painted_aspect(&rendered)));
+            assert!(change.iter().all(|&r| r <= 0.05), "{city} {seed:#x} {change:?}");
         }
         bends.sort_by(f64::total_cmp);
         scores.sort_by(f64::total_cmp);
@@ -146,6 +163,101 @@ fn small_coordinate_changes() {
         assert!(bends[15] <= 1.2 * median(&bends) && scores[0] >= 0.8 * median(&scores));
     }
     println!("Total {total:.1?}");
+}
+
+#[test]
+#[ignore = "release matrix with five paper sizes and eight simultaneous layouts"]
+fn paper_layouts() {
+    let mut total_base = 0.;
+    let mut total_paper = 0.;
+    let mut slowest = 0_f64;
+    let mut misses = Vec::new();
+    for city in CITIES {
+        let net = network(city).expect("reference network");
+        let mut shuffled = net.clone();
+        shuffle(&mut shuffled.stations, 47);
+        shuffle(&mut shuffled.lines, 1701);
+        for line in &mut shuffled.lines {
+            shuffle(&mut line.paths, 127);
+        }
+        shuffle(&mut shuffled.links, 71);
+        let jittered = jitter(&net, 0xf13a69cd);
+        let theme = svg::Theme::default();
+        let sample = |options: &Options| {
+            let mut times = [0.; 5];
+            let mut last = None;
+            for time in &mut times {
+                let start = Instant::now();
+                let result = lay_out_detailed(&net, options).unwrap();
+                let rendered = svg::render(&result.map, &theme);
+                *time = start.elapsed().as_secs_f64();
+                last = Some((result, rendered));
+            }
+            times.sort_by(f64::total_cmp);
+            (last.unwrap(), times[2])
+        };
+        let default = Options::default();
+        let ((base, _), baseline) = sample(&default);
+        let graph = graph::build(&net).unwrap();
+        let before = quality::measure_paper(&net, &graph, &base.map, default.text_size);
+        let mut cases = Vec::new();
+        for target in [0.62, 0.72, 1., 1.4, 1.78] {
+            let options = Options { target_aspect_ratio: Some(target), ..Options::default() };
+            let ((result, rendered), time) = sample(&options);
+            let q = &result.report;
+            let fit = result.map.aspect.unwrap();
+            let ratio = time / baseline;
+            slowest = slowest.max(ratio);
+            total_base += baseline;
+            total_paper += time;
+            let paper = q.paper.unwrap();
+            println!(
+                "{city} {target:.2} actual={:.5} error={:.4}% names={}/{} hard={} bends={}/{} ring={:.7}/{:.7} tail={:.3}/{:.3} centre={:.2}/{:.2}% {:.1}/{:.1} ms ({ratio:.3}x)",
+                fit.actual, fit.relative_error.abs() * 100., q.labelled, q.stations, q.hard_violations, q.bends, base.report.bends,
+                q.ring_error, base.report.ring_error, paper.long_hop_ratio, before.long_hop_ratio,
+                100. * paper.centre_area, 100. * before.centre_area, time * 1000., baseline * 1000.
+            );
+            assert_eq!((q.hard_violations, q.labelled), (0, q.stations), "{city} {target}");
+            assert!(q.bends * 10 <= base.report.bends * 11, "{city} {target}");
+            assert!(q.ring_error <= base.report.ring_error + 1e-7, "{city} {target}");
+            if target < 1. {
+                assert!(paper.long_hop_ratio <= 1.2 * before.long_hop_ratio, "{city} {target} long hops");
+                assert!(paper.centre_area >= 0.8 * before.centre_area, "{city} {target} centre area");
+            }
+            if fit.relative_error.abs() > 0.03 || ratio > 4. || (city == "london" && time > 1.5) {
+                misses.push(format!("{city} {target:.2} error={:.2}% {time:.3}s ({ratio:.2}x)", fit.relative_error * 100.));
+            }
+            let jittered_result = lay_out_detailed(&jittered, &options).unwrap();
+            let jittered_draw = svg::render(&jittered_result.map, &theme);
+            let change =
+                relative_change(measures(q, fit.actual), measures(&jittered_result.report, painted_aspect(&jittered_draw)));
+            assert!(change.iter().all(|&r| r <= 0.05), "{city} {target} {change:?}");
+            if same_targets(&graph, &jittered) {
+                assert_eq!(serde_json::to_vec(&jittered_result.map).unwrap(), serde_json::to_vec(&result.map).unwrap());
+                assert_eq!(jittered_draw, rendered);
+            }
+            cases.push((options, serde_json::to_vec(&result.map).unwrap(), rendered));
+        }
+        let same = |network: &Network| {
+            for (options, expected, drawing) in &cases {
+                let map = lay_out(network, options).unwrap();
+                assert!(serde_json::to_vec(&map).unwrap() == *expected, "{city} {:?} map", options.target_aspect_ratio);
+                assert!(svg::render(&map, &theme) == *drawing, "{city} {:?} SVG", options.target_aspect_ratio);
+            }
+        };
+        same(&shuffled);
+        let ready = Barrier::new(8);
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    ready.wait();
+                    same(&net);
+                });
+            }
+        });
+    }
+    println!("Layout and SVG over 35 cases: {total_paper:.3}/{total_base:.3} s; slowest {slowest:.3}x");
+    assert!(misses.is_empty(), "Paper targets missed:\n{}", misses.join("\n"));
 }
 
 #[test]
@@ -197,4 +309,93 @@ fn short_crossing_approaches() {
             }
         }
     }
+}
+
+#[test]
+fn branch_and_walking_link_order_is_canonical() {
+    for city in ["london", "chengdu", "vienna"] {
+        let net = network(city).unwrap();
+        let mut reverse = net.clone();
+        for line in &mut reverse.lines {
+            line.paths.reverse();
+        }
+        reverse.links.reverse();
+        for pair in &mut reverse.links {
+            pair.swap(0, 1);
+        }
+        for target_aspect_ratio in [None, Some(0.72), Some(1.78)] {
+            let options = Options { target_aspect_ratio, ..Options::default() };
+            let map = lay_out(&net, &options).unwrap();
+            let reversed = lay_out(&reverse, &options).unwrap();
+            assert_eq!(
+                serde_json::to_vec(&map).unwrap(),
+                serde_json::to_vec(&reversed).unwrap(),
+                "{city} {target_aspect_ratio:?}"
+            );
+            assert_eq!(svg::render(&map, &Default::default()), svg::render(&reversed, &Default::default()));
+        }
+    }
+}
+
+fn jitter(net: &Network, mut seed: u32) -> Network {
+    let mut result = net.clone();
+    for s in &mut result.stations {
+        for value in [&mut s.lon, &mut s.lat] {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            *value += (2. * f64::from(seed) / f64::from(u32::MAX) - 1.) * 1e-7;
+        }
+    }
+    result
+}
+
+#[test]
+#[ignore = "requires the extended city fixtures in METRO_FIXTURES"]
+fn rounding_boundary_quality() {
+    let root = std::path::PathBuf::from(std::env::var_os("METRO_FIXTURES").expect("set METRO_FIXTURES"));
+    let mut cases: Vec<(&str, u32, &[u32])> = vec![
+        ("chongqing", 72, &[0x19bc3ab7, 0x2b3f19ea, 0x3f857dc2, 0x854cb6f9, 0xaff294c0, 0xf13a69cd]),
+        ("newtaipei", 62, &[0x60758ed3]),
+        ("newtaipei", 72, &[0x1c20ae71, 0x2b3f19ea, 0x613ae8d7, 0x854cb6f9, 0xdb71f634]),
+        ("newyork", 72, &[0x12ef7658, 0xaff294c0]),
+        ("newyork", 100, &[0x12ef7658, 0xabb7c2cd, 0xaff294c0]),
+        ("newyork", 140, &[0x12ef7658, 0xabb7c2cd, 0xaff294c0]),
+        ("newyork", 178, &[0x12ef7658, 0xabb7c2cd, 0xaff294c0]),
+    ];
+    let singapore = [0x12ef7658, 0x60758ed3, 0x657a1937, 0x6fd03485, 0x854cb6f9, 0xaff294c0, 0xf13a69cd];
+    cases.extend([62, 72, 100, 140, 178].map(|target| ("singapore", target, singapore.as_slice())));
+    let mut misses = Vec::new();
+    let mut largest_change = [0_f64; 3];
+    for (city, target, seeds) in cases {
+        let net: Network = serde_json::from_slice(&fs::read(root.join(format!("{city}.json"))).unwrap()).unwrap();
+        let mut changed: Vec<_> = seeds.iter().map(|&seed| (format!("{seed:08x}"), jitter(&net, seed))).collect();
+        if let Some((id, lat)) = match (city, target) {
+            ("chongqing", 72) => Some(("s129", 29.58314121791091)),
+            ("singapore", 72) => Some(("a198", 1.3800412820805448)),
+            _ => None,
+        } {
+            let mut single = net.clone();
+            single.stations.iter_mut().find(|s| s.id == id).unwrap().lat = lat;
+            changed.push((id.into(), single));
+        }
+        let measure = |net: &Network| {
+            let options = Options { target_aspect_ratio: Some(f64::from(target) / 100.), ..Default::default() };
+            let layout = lay_out_detailed(net, &options).unwrap();
+            let q = layout.report;
+            assert_eq!((q.hard_violations, q.labelled), (0, q.stations), "{city}");
+            measures(&q, layout.map.aspect.unwrap().actual)
+        };
+        let before = measure(&net);
+        for (seed, changed) in changed {
+            let after = measure(&changed);
+            let changes = relative_change(before, after);
+            largest_change = [0, 1, 2].map(|i| largest_change[i].max(changes[i]));
+            if changes.iter().any(|&r| r > 0.05) {
+                misses.push(format!("{city} {target} {seed} {before:.5?} → {after:.5?} {changes:.3?}"));
+            }
+        }
+    }
+    println!("Maximum relative change (score, bends, aspect): {largest_change:.5?}");
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

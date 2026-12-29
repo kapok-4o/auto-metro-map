@@ -97,6 +97,8 @@ struct Preview {
     level: u8,
     compromised: bool,
     blockages: Vec<grow::Blockage>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pending_label_tiers: Vec<String>,
 }
 
 fn grow_map(request: Addition) -> Result<Vec<u8>, String> {
@@ -125,8 +127,9 @@ fn grow_map(request: Addition) -> Result<Vec<u8>, String> {
     }
     let new = NewLine { id: line.id, name: line.name, short: line.short, color: line.color, stops };
     match grow::preview_line(&map, &new, &options) {
-        Ok(grow::Addition { map, level, blockages, .. }) => {
-            serde_json::to_vec(&Preview { map, level, compromised: level == 5, blockages }).map_err(|e| e.to_string())
+        Ok(grow::Addition { map, level, blockages, pending_label_tiers, .. }) => {
+            serde_json::to_vec(&Preview { map, level, compromised: level == 5, blockages, pending_label_tiers })
+                .map_err(|e| e.to_string())
         }
         Err(grow::PreviewError::Input(e)) => Err(e.to_string()),
         Err(grow::PreviewError::InvisibleHop { from }) => Ok(serde_json::json!({

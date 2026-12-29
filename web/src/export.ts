@@ -1,19 +1,44 @@
+import { bounds } from './view.ts'
+
+const limit = 16384
+const area = 80_000_000
+export type PngScale = 1 | 2 | 3 | 'fit'
+export const pngScales = [1, 2, 3] as const
+
 export function svgBlob(svg: string) {
   return new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
 }
 
-export function pngSize(sourceWidth: number, sourceHeight: number, scale: number) {
-  const width = sourceWidth * scale
-  const height = sourceHeight * scale
+export function pngSize(sourceWidth: number, sourceHeight: number, scale: PngScale) {
+  if (scale === 'fit' && [sourceWidth, sourceHeight].every(n => Number.isFinite(n) && n > 0)) {
+    const factor = Math.min(1, limit / sourceWidth, limit / sourceHeight, Math.sqrt(area / sourceWidth / sourceHeight))
+    const width = Math.max(1, Math.floor(sourceWidth * factor))
+    const height = Math.max(1, Math.floor(sourceHeight * factor))
+    if (width <= limit && height <= limit && width * height <= area) return { width, height }
+  }
+  const factor = typeof scale === 'number' ? scale : 0
+  const width = sourceWidth * factor
+  const height = sourceHeight * factor
   // Reject unusual coordinate scales before allocating the canvas.
-  if (![1, 2, 3].includes(scale) || !Number.isInteger(width) || !Number.isInteger(height) ||
-    width < 1 || height < 1 || width > 16384 || height > 16384 || width * height > 80_000_000) {
+  if (![1, 2, 3].includes(factor) || !Number.isInteger(width) || !Number.isInteger(height) ||
+    width < 1 || height < 1 || width > limit || height > limit || width * height > area) {
     throw new RangeError('Unsupported PNG dimensions')
   }
   return { width, height }
 }
 
-async function rasterize(svg: Blob, scale: number) {
+export function pngOptions(svg: string) {
+  const { width, height } = bounds(svg)
+  const scales = pngScales.filter(scale => {
+    try {
+      pngSize(Math.ceil(width), Math.ceil(height), scale)
+      return true
+    } catch { return false }
+  })
+  return scales
+}
+
+async function rasterize(svg: Blob, scale: PngScale) {
   const url = URL.createObjectURL(svg)
   try {
     const image = new Image()
@@ -33,7 +58,7 @@ async function rasterize(svg: Blob, scale: number) {
   }
 }
 
-export async function download(svg: string, title: string, format: 'svg' | 'png', scale: number) {
+export async function download(svg: string, title: string, format: 'svg' | 'png', scale: PngScale) {
   const source = svgBlob(svg)
   const blob = format === 'svg' ? source : await rasterize(source, scale)
   const link = document.createElement('a')

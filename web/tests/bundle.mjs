@@ -8,7 +8,11 @@ test('the published worker loads sibling assets and previews a line without chan
   const assets = new URL('assets/', dist)
   const files = readdirSync(assets)
   const asset = name => new URL(files.find(f => f.startsWith(name + '-')), assets)
-  assert.match(readFileSync(new URL('index.html', dist), 'utf8'), /src="\.\/assets\//)
+  const html = readFileSync(new URL('index.html', dist), 'utf8')
+  assert.match(html, /src="\.\/assets\//)
+  const thumbnail = /<img id="startup-map" src="([^"]+)"/.exec(html)
+  assert.ok(thumbnail)
+  assert.deepEqual(readFileSync(new URL(thumbnail[1], dist)), readFileSync(new URL('../../docs/vienna.svg', import.meta.url)))
   const replies = []
   const original = globalThis.fetch
   t.after(() => {

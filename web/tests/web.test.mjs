@@ -1,16 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { bounds, fit, gesture, pan, projection, toGrid, zoomAt } from '../src/view.ts'
+import { bounds, fit, fromGrid, gesture, pan, projection, reframe, toGrid, zoomAt } from '../src/view.ts'
 import { parseNetwork } from '../src/network.ts'
 import { chooseLocale, languageName, stationLanguages } from '../src/language.ts'
-import { pngSize } from '../src/export.ts'
+import { pngOptions, pngSize } from '../src/export.ts'
 import { newLine, appendStop, stationName } from '../src/editor.ts'
 import { advance, camera, transition } from '../src/transition.ts'
-import { explain } from '../src/copy.ts'
+import { copy, explain } from '../src/copy.ts'
 
 const examples = new URL('../../examples/', import.meta.url)
 const tiny = () => JSON.parse(readFileSync(new URL('tiny.json', examples)))
+
+test('the paper shortfall shows both width-to-height ratios', () => {
+  assert.match(copy.en.paperFit(0.72, 1.077), /Requested 0\.72:1\. Actual 1\.08:1/)
+  assert.match(copy.zh.paperFit(0.72, 1.077), /目标 0\.72∶1，实际 1\.08∶1/)
+})
 
 test('pan and zoom keep the selected map point under the cursor', () => {
   const view = pan(fit, 10, -5)
@@ -124,6 +129,34 @@ test('PNG resolution depends on the full image, with bounded allocation', () => 
   assert.throws(() => pngSize(6000, 30, 3), RangeError)
 })
 
+test('export offers only possible PNG scales and fits large drawings', () => {
+  const large = '<svg viewBox="0 0 9889 12568">'
+  assert.deepEqual(pngOptions(large), [])
+  const fitted = pngSize(9889, 12568, 'fit')
+  assert.ok(fitted.width * fitted.height <= 80_000_000)
+  assert.ok(Math.abs(fitted.width / fitted.height - 9889 / 12568) < 1 / fitted.height)
+  assert.deepEqual(pngOptions('<svg viewBox="0 0 5000 4500">'), [1])
+})
+
+test('import validates river coordinates and preserves multilingual areas', () => {
+  const data = tiny()
+  data.water = [
+    { kind: 'river', name: 'River', points: [[0, 0], [1, 2]], width_m: 38 },
+    { kind: 'area', name: 'Lake', names: { fr: 'Lac' }, rings: [[[0, 0], [0, 1], [1, 1], [0, 0]]] },
+  ]
+  const network = parseNetwork(JSON.stringify(data))
+  assert.deepEqual(JSON.parse(JSON.stringify(network.water)), data.water)
+  for (const [field, code, change] of [
+    ['water[0].points[1][1]', 'coordinate', w => { w[0].points[1][1] = 91 }],
+    ['water[0].width_m', 'water', w => { w[0].width_m = -1 }],
+    ['water[1].rings[0]', 'water', w => { w[1].rings[0] = [[0, 0]] }],
+  ]) {
+    const wrong = structuredClone(data)
+    change(wrong.water)
+    assert.throws(() => parseNetwork(JSON.stringify(wrong)), err => err.field === field && err.code === code)
+  }
+})
+
 test('syntax errors include a location when available and do not echo the file', () => {
   assert.throws(() => parseNetwork('{"name":"private",\n"lines":[]}+'), problem => {
     assert.equal(problem.code, 'json')
@@ -139,6 +172,16 @@ test('clicks account for a negative SVG origin, letterboxing, pan and pinch', ()
   const mapping = projection(box, 800, 200, { x: 50, y: -30, zoom: 2 })
   assert.deepEqual(toGrid({ x: -110, y: -70 }, mapping), [0, 0])
   assert.deepEqual(toGrid({ x: 130, y: 10 }, mapping), [3, 1])
+})
+
+test('a localized SVG round-trips clicks, guides and a fixed view box', () => {
+  const a = bounds('<svg viewBox="-100 -80 400 200" data-origin="400000 -900000" data-cell="40">')
+  const b = bounds('<svg viewBox="-100 -80 400 200" data-origin="400004 -899997" data-cell="80">')
+  const transform = projection(a, 800, 600, { x: 21, y: -38, zoom: 2 })
+  const point = [400003, -900002.25]
+  assert.deepEqual(toGrid(fromGrid(point, transform), transform), point)
+  const fixed = projection(reframe(a, b), 800, 600, { x: 21, y: -38, zoom: 2 })
+  assert.deepEqual(fromGrid(point, fixed), fromGrid(point, transform))
 })
 
 test('a draft has stable ids and can close a ring without duplicating adjacent stops', () => {

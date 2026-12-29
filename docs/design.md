@@ -75,6 +75,75 @@ estimates in grid cells. Each station name row in the SVG has a
 `textLength` matching that width, rounded to a hundredth of a pixel.
 Glyph outlines still depend on the installed font.
 
+### Paper and station names
+
+`Options::target_aspect_ratio` is the requested width divided by height.
+The natural drawing provides a reference for geometry and spacing. Paper
+layouts try new projected station targets before choosing bearings on the
+45-degree lattice. When narrowing the drawing for portrait paper, the
+projection gives the interchange district more room and compacts
+single-service branches beyond it. The graph keeps its crossings and the
+order of its incident tracks. Further candidates use the measured
+proportions to refine the projection and the spacing solve. A diagonal
+terminal run can turn to follow a tall page edge. A quarter turn of the
+whole drawing is also tried when the proportions favor it, with new
+label placement.
+
+For small corrections, axial track can lengthen while diagonal pieces
+translate. Each affected stop interval has a budget based on 1.5 times its
+service median. A split at a bend or crossing shares that budget, and a
+shared track uses the most restrictive service. Cycles and close parallel
+tracks move together, and reflections share the correction on both sides.
+
+The painted bounds include placed labels, continuation signs and the
+legend. The legend can move to another side of the page. A small margin
+adjustment can absorb the remaining difference from typesetting. The
+optional `Map::aspect` gives the target, actual SVG ratio and signed
+relative error. A rigid layout can fall short. Use the layout's base
+`text_size` in the rendering theme when measuring the fitted page.
+
+Paper layouts keep the walking transfers visible in the natural drawing.
+`Options::important_links` can protect additional pairs from `Network::links`.
+They favor preserving terminal badges and can give a badge a short leader.
+`Map::paper_omissions` lists the terminal badges and protected transfers
+that could not be placed.
+
+The detailed report includes two paper measurements. The long-hop ratio
+is the mean of the longest tenth of distinct adjacent-station courses
+divided by the median. The centre area is the fraction of the painted
+page inside the convex hull of the stops in the densest geographic
+interchange cluster. The same stops define the cluster across layouts.
+A portrait candidate is limited to a 20 percent increase in the long-hop
+ratio and a 20 percent decrease in centre area relative to the natural
+layout. `quality::measure_paper` also measures a natural drawing.
+
+`Options::label_scales` specifies font multipliers for one, two, and more
+stopping lines. For example, `[1.0, 1.15, 1.3]` gives three sizes, with
+the final tier applying to stops on three or more lines. Multipliers
+must be positive, finite and nondecreasing. An empty list gives all
+stations the base text size. A configured tier must render between 1 and
+256 pixels at the default grid scale. `Map::label_coverage` records placed
+and total station name counts when coverage is incomplete.
+
+### Service continuations
+
+Each entry in `Options::cuts` names a `line`, a retained `station`, and
+an omitted terminus `toward`, using input IDs. Matching paths keep the
+retained station and omit the calls between it and that terminus. A
+path can be cut at both ends. Other paths and services can still use
+the same tracks and stations. A cut that matches no boundary returns
+`Error::InvalidCut`.
+
+The visible network is routed and checked as usual. The arrow and its
+destination use a clear space near the retained station, with the arrow
+tail visibly closer to that station than to neighboring stops. Name
+placement reserves that space. The destination uses the selected language.
+An originally unserved station remains subject to validation. A
+retained stop can have only a continuation if the network still has
+drawable tracks elsewhere.
+`lay_out_detailed` measures the visible network and returns `None` in
+`station_of` for omitted stations.
+
 ### Layout results and previews
 
 `lay_out` returns a `Result<Map, Error>`. An empty service, a repeated
@@ -104,13 +173,31 @@ original service, still need a real crossing with each other. Self-crossings,
 tangencies and overlaps retain their usual checks. Adding a line should
 leave the original drawing in place. `grow::add_line_with_report` returns
 the preview level and blockages. Level 5 can include conflicts.
+New names use their configured tiers. The growth report lists existing
+stations in `pending_label_tiers` when their font changes at the next
+full layout.
 
 ### Checking changes
 
 The native and browser tests compare the complete serialized map and
 the default SVG for the seven reference cities, including water and
 walking links. Repeated and concurrent layouts must produce identical
-bytes. Determinism is checked across runs, outside the single-map score.
+bytes, as must reordering the station, line, path and walking-link
+lists. The sequence of stops within each path is significant.
+
+A position change within the same quantization cell leaves the drawing
+unchanged. Across cell boundaries the drawing may change. The survey
+noise regressions perturb each coordinate by at most 10⁻⁷ degrees and
+limit changes in score, bend count and painted aspect ratio to 5% of the
+unperturbed result. The tolerance for bends uses one as the denominator
+for a drawing with zero bends.
+
+Run `cargo test --release --locked -p auto-metro-map --test determinism paper_layouts -- --ignored --nocapture`
+for the paper matrix. It measures layout and SVG rendering, and checks
+the serialized map and SVG after small coordinate changes, input
+reordering and concurrent layout. The boundary cases for the extended
+city fixtures run in the ignored `rounding_boundary_quality` test with
+`METRO_FIXTURES` pointing to their directory.
 
 `report` records spread, text size and language. Only matching settings
 enter the regression ranking. A missing setting remains unknown, including
@@ -166,7 +253,10 @@ Supply main rivers first. Up to six reaches or rings are drawn. A known
 `width_m` below eight metres, short reaches and small slivers are filtered.
 River names use the station language and are placed on straight runs clear
 of track, stops, signs and station names. The SVG background layer uses
-rounded corners and a stroke 2.6 times the line width. The search considers
+rounded corners and a stroke 2.6 times the line width. It keeps the bends
+between approaches to stations while the river stays inside the foreground
+margin. Remote ends and reaches that detour outside that margin can be
+clipped. The search considers
 the first 32 features, at most 12 rings per area and up to 512 input points
 per line or ring. Simplify longer surveys before layout.
 

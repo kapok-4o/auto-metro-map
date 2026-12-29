@@ -59,9 +59,16 @@ fn render_city_networks() {
         }
         check_legend(&light, &map);
         let colors = vec![Color([0; 3]); map.lines.len()];
-        let (mut scene, _) = super::network(&map, &colors, 40., 6.4, 12., Color([0; 3]), Color([255; 3]));
+        let mut scene = Drawing::default();
+        super::network(
+            &map,
+            &colors,
+            Ink { scale: 40., width: 6.4, size: 12., ink: Color([0; 3]), bg: Color([255; 3]) },
+            &mut scene,
+            false,
+        );
         let bounds = scene.bounds();
-        legend(&mut scene, &map, &colors, 12.);
+        legend(&mut scene, &map, &colors, 12., None);
         assert_eq!(bounds.min, scene.bounds().min, "{city}");
         assert_eq!(bounds.max, scene.bounds().max, "{city}");
         let mut drawing = Drawing::default();
@@ -123,6 +130,59 @@ fn render_city_networks() {
             light.len(),
             serde_json::to_string(&report).unwrap()
         );
+    }
+}
+
+#[test]
+fn distant_drawings_use_one_local_frame_for_all_layers() {
+    use crate::{
+        water::{Geometry, Water},
+        Continuation,
+    };
+    let input: crate::Network = serde_json::from_str(include_str!("../../../../examples/tiny.json")).unwrap();
+    let mut map = crate::lay_out(&input, &Default::default()).unwrap();
+    let a = map.stations[0].at;
+    let b = [a[0] - 2., a[1]];
+    map.links.push([0, 1]);
+    map.continuations.push(Continuation {
+        station: map.stations[0].id.clone(),
+        line: 0,
+        toward: "terminal".into(),
+        text: "Toward the terminal".into(),
+        shaft: [[b[0], b[1]], [b[0] - 0.5, b[1]]],
+        at: [b[0], b[1] - 0.75],
+    });
+    map.water.push(Water {
+        name: "River".into(),
+        names: BTreeMap::new(),
+        geometry: Geometry::River { points: vec![[a[0] - 5., a[1] - 1.], a, [a[0] + 5., a[1] + 2.]], width_m: None },
+    });
+    let origin = a.map(f64::round);
+    let shift = [400_000., -900_000.];
+    let moved = |[x, y]: Point| [x + shift[0], y + shift[1]];
+    for station in &mut map.stations {
+        station.at = moved(station.at);
+    }
+    for label in &mut map.labels {
+        label.at = moved(label.at);
+    }
+    for point in map.tracks.iter_mut().flat_map(|t| &mut t.points) {
+        *point = moved(*point);
+    }
+    let sign = &mut map.continuations[0];
+    sign.at = moved(sign.at);
+    sign.shaft = sign.shaft.map(moved);
+    let Geometry::River { points, .. } = &mut map.water[0].geometry else { unreachable!() };
+    points.iter_mut().for_each(|point| *point = moved(*point));
+    let (local, offset) = local_map(&map, DEFAULT_SCALE);
+    assert_eq!(offset, [shift[0] + origin[0], shift[1] + origin[1]]);
+    let local_svg = render(&local, &Theme::light());
+    let svg = render(&map, &Theme::light());
+    let attr = format!(" data-origin=\"{} {}\"", offset[0], offset[1]);
+    assert!(svg.contains(&attr));
+    assert_eq!(local_svg, svg.replace(&attr, ""));
+    for layer in ["tracks", "labels", "walks", "water", "continuations", "termini", "legend"] {
+        assert!(svg.contains(&format!("id=\"{layer}\"")), "{layer}");
     }
 }
 
@@ -189,7 +249,7 @@ fn check_legend(svg: &str, map: &Map) {
     let first = legend.split_once("<rect ").unwrap().1;
     let top = attr(first, "y") - (attr(title, "y") + 0.15 * attr(title, "font-size"));
     let mut source = String::new();
-    let limit = right.max(attr(title, "x") + attr(title, "textLength"));
+    let limit = right.max(attr(title, "x") + attr(title, "textLength").max(26.0 * 9.6));
     for row in legend.split("<text ").skip(1).filter(|row| attr(row, "font-size") < 12.0) {
         if source.is_empty() {
             let gap = attr(row, "y") - 0.85 * attr(row, "font-size") - bottom;
@@ -248,6 +308,54 @@ fn legend_balances_three_columns_and_wraps_a_long_credit() {
     check_legend(&svg, &map);
     assert!(svg.matches("font-size=\"9.6\"").count() > 1);
     assert_eq!(svg.matches(">1 airport express</text>").count(), 1);
+}
+
+#[test]
+fn paper_legends_keep_full_words_and_clear_tracks_and_names() {
+    let files = match std::fs::read_dir("../../examples") {
+        Ok(files) => files,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("{e}"),
+    };
+    for file in files {
+        let path = file.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let network: crate::Network = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let credit = escape(&network.attribution);
+        for target in [0.62, 0.72, 1.0, 1.4, 1.78] {
+            let case = format!("{} at {target}", network.name);
+            let options = crate::Options { target_aspect_ratio: Some(target), ..Default::default() };
+            let layout = crate::lay_out_detailed(&network, &options).unwrap_or_else(|err| panic!("{case}: {err}"));
+            assert_eq!(layout.report.hard_violations, 0, "{case}");
+            assert_eq!(layout.report.labelled, layout.report.stations, "{case}");
+            let theme = Theme::default();
+            let svg = render(&layout.map, &theme);
+            let legend = svg.split_once(r#"id="legend""#).unwrap().1.split_once("</g>").unwrap().0;
+            let rows = legend
+                .split("<text ")
+                .skip(1)
+                .filter(|row| row.contains(r#"font-size="9.6""#))
+                .map(|row| row.split_once('>').unwrap().1.split_once("</text>").unwrap().0);
+            let mut words = Vec::new();
+            for row in rows {
+                assert_ne!(row.split_whitespace().last(), Some("©"), "{case}: {row}");
+                words.extend(row.split_whitespace());
+            }
+            assert!(words.iter().copied().eq(credit.split_whitespace()), "{case}: {words:?}");
+
+            let (local, _) = local_map(&layout.map, theme.scale);
+            let mut page = super::page(&local, &theme, Some(target), false);
+            let panel = page.drawing.occupied.pop().unwrap();
+            assert!(page.drawing.clear(panel.grow(page.ink.size)), "{case}: legend overlaps the drawing");
+
+            let head = svg.split_once('>').unwrap().0;
+            let actual = attr(head, "width") / attr(head, "height");
+            assert!((actual - layout.map.aspect.unwrap().actual).abs() < 1e-9, "{case}: {actual}");
+            assert!((actual / target - 1.0).abs() <= 0.03, "{case}: {actual}");
+        }
+    }
 }
 
 #[test]
@@ -504,7 +612,9 @@ fn branched_services_keep_their_badges_at_the_matching_ends() {
     }
     let svg = render(&map, &Theme::light());
     let ends = tracks(&mut Drawing::default(), &map, &[Color([0; 3])], 40., 6.4);
-    let (drawing, _) = network(&map, &[Color([0; 3])], 40., 6.4, 12., Color([0; 3]), Color([255; 3]));
+    let mut drawing = Drawing::default();
+    let ink = Ink { scale: 40., width: 6.4, size: 12., ink: Color([0; 3]), bg: Color([255; 3]) };
+    network(&map, &[Color([0; 3])], ink, &mut drawing, false);
     check_termini(&map, &svg, &ends, &drawing);
     assert_eq!(svg.matches(">A</text>").count(), 4);
 }
@@ -678,6 +788,7 @@ fn example() -> Map {
                 text: vec!["A & B".into(), "C < D".into()],
                 angle: -42.25,
                 anchor: Anchor::End,
+                font_scale: None,
             },
             Label { station: "b".into(), at: [5.0, 4.0], text: vec!["Last".into()], anchor: Anchor::Middle, ..Label::default() },
         ],
@@ -708,7 +819,7 @@ fn a_single_row_gets_the_width_reserved_for_its_glyphs() {
     let mut drawing = Drawing::default();
     let name = Label { text: vec!["WWWW".into()], ..Label::default() };
     label(&mut drawing, &name, 40., 12.);
-    assert!(drawing.body.contains(r#"textLength="45.12" lengthAdjust="spacingAndGlyphs">WWWW</text>"#));
+    assert!(drawing.body.0.as_ref().unwrap().contains(r#"textLength="45.12" lengthAdjust="spacingAndGlyphs">WWWW</text>"#));
     assert_eq!(drawing.names.len(), 1);
     assert!((drawing.names[0].half[0] - 0.18 * 12. - 45.12 / 2.).abs() < 1e-10);
 }
@@ -796,4 +907,66 @@ fn malformed_input_is_inert() {
             assert!(!svg.contains(bad));
         }
     }
+}
+
+#[test]
+fn paper_can_move_the_legend_to_spend_space_on_one_axis() {
+    let mut drawing = Drawing::default();
+    drawing.occupied.push(Rect::between([0., 0.], [300., 100.]));
+    let legend = |target| super::legend::paper_box(&drawing, [40., 30.], 10., target)[1];
+    let extent = |legend| drawing.bounds().union(legend);
+    let original = extent(legend(None));
+    let repositioned = extent(legend(Some((300. / 140., 0.))));
+    assert_eq!(repositioned.max[0] - repositioned.min[0], 300.);
+    assert_eq!(repositioned.max[1] - repositioned.min[1], 140.);
+    assert_ne!(original.max[0] - original.min[0], repositioned.max[0] - repositioned.min[0]);
+}
+
+#[test]
+fn measuring_a_paper_candidate_uses_the_same_bounds_without_markup() {
+    let map = example();
+    let theme = Theme::default();
+    let painted = super::page(&map, &theme, Some(0.72), true);
+    let measured = super::page(&map, &theme, Some(0.72), false);
+    assert_eq!(painted.bounds.min, measured.bounds.min);
+    assert_eq!(painted.bounds.max, measured.bounds.max);
+    assert_eq!(painted.drawing.badges, measured.drawing.badges);
+    assert_eq!(painted.drawing.drawn_walks, measured.drawing.drawn_walks);
+    assert!(measured.drawing.body.0.is_none() && measured.walks.is_empty());
+}
+
+#[test]
+fn protected_walks_win_over_the_shortest_tree_and_missing_ink_is_reported() {
+    let stops = [[0., 0.], [0., 2.], [0., 4.]]
+        .into_iter()
+        .enumerate()
+        .map(|(i, at)| MapStation { at, id: i.to_string(), ..Default::default() })
+        .collect();
+    let mut map = Map { stations: stops, links: vec![[0, 1], [1, 2], [0, 2]], ..Default::default() };
+    assert!(!visible_walks(&map).contains(&[0, 2]));
+    map.protected_walks.push([0, 2]);
+    assert!(visible_walks(&map).contains(&[0, 2]));
+    let page = super::page_details(&map, 0.3, Some(0.72));
+    assert!(page.walks.contains(&[0, 2]));
+    assert!(page.omissions(&map).is_none());
+    map.stations[2].at = map.stations[0].at;
+    let page = super::page_details(&map, 0.3, Some(0.72));
+    assert_eq!(page.omissions(&map).unwrap().walks, [["0".to_owned(), "2".to_owned()]]);
+}
+
+#[test]
+fn paper_reports_badges_that_cannot_clear_a_terminal_name() {
+    let mut map = example();
+    let free = super::page_details(&map, 0.3, Some(0.72));
+    assert!(free.badges.contains(&[0, 0]));
+    map.labels[0] = Label {
+        station: "a".into(),
+        at: [0., -3.],
+        anchor: Anchor::Middle,
+        text: vec!["Wide terminal name ".repeat(4); 19],
+        ..Label::default()
+    };
+    let crowded = super::page_details(&map, 0.3, Some(0.72));
+    assert!(!crowded.badges.contains(&[0, 0]));
+    assert!(crowded.omissions(&map).unwrap().termini.contains(&["a".into(), "0".into()]));
 }

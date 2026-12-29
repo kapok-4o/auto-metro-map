@@ -20,7 +20,7 @@ fn cities() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             result => result.unwrap(),
         };
-        let net: Network = serde_json::from_slice(&data).unwrap();
+        let net = crate::canonical_network(serde_json::from_slice(&data).unwrap());
         let opts = Options::default();
         let start = Instant::now();
         let graph = graph::build(&net).unwrap();
@@ -237,7 +237,7 @@ fn a_name_can_take_priority_over_an_impossibly_short_walk() {
     let (mut net, mut graph, routed) = chain(&[[0., 0.], [0.1, 0.]], false);
     net.lines.push(crate::model::Line { id: "0".into(), paths: vec![vec!["0".into(), "1".into()]], ..Default::default() });
     graph.links.push([0, 1]);
-    let map = crate::finish(&net, &graph, &routed, &Options::default());
+    let map = crate::finish(&net, &graph, &routed, &Options::default(), &[]).map;
     assert_eq!(map.labels.len(), 2);
     assert!(length(&[map.stations[0].at, map.stations[1].at]) > 0.1);
 }

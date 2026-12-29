@@ -1,5 +1,6 @@
 use super::{
-    along, badge, badge_size, direction, distance, dot, key, pixels, right, terminal, Color, Drawing, Junctions, Map, Point, Rect,
+    along, badge, badge_size, direction, distance, dot, key, pixels, right, terminal, Color, Drawing, Ink, Junctions, Map, Num,
+    Point, Rect,
 };
 use std::collections::BTreeMap;
 
@@ -102,22 +103,71 @@ pub(super) fn sign_position(
     best
 }
 
-pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: &[Color], size: f64, width: f64, scale: f64) {
+// Reserve a short connector when a normal badge slot is crowded.
+fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64, [Point; 2])> {
+    let factor = 0.82;
+    let dims = dims.map(|v| v * factor);
+    let side = right(dir);
+    for u in [
+        dir,
+        along(dir, side, 1.).map(|v| v * std::f64::consts::FRAC_1_SQRT_2),
+        along(dir, side, -1.).map(|v| v * std::f64::consts::FRAC_1_SQRT_2),
+    ] {
+        let reach = (dims[0] / u[0].abs().max(1e-9)).min(dims[1] / u[1].abs().max(1e-9)) * 0.5;
+        for extra in [0.8, 1.3, 2.0] {
+            let start = along(at, u, gap);
+            let end = along(at, u, gap + extra * dims[1]);
+            let p = along(end, u, reach);
+            if drawing.clear(Rect::centered(p, dims).grow(1.)) && drawing.clear(Rect::between(start, end).grow(0.4)) {
+                return Some((p, factor, [start, end]));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: &[Color], theme: Ink, paper: bool) {
+    use std::fmt::Write;
+    let Ink { size, width, scale, .. } = theme;
     drawing.body.push_str(r#"<g id="termini">"#);
-    let stations: BTreeMap<_, _> = map.stations.iter().map(|s| (key(pixels(s.at, scale)), s)).collect();
+    let stations: BTreeMap<_, _> = map.stations.iter().enumerate().map(|(i, s)| (key(pixels(s.at, scale)), (i, s))).collect();
     for (point, arms) in ends {
         for arm in arms {
             for (i, &index) in arm.lines.iter().enumerate() {
                 if !terminal(arms, index) {
                     continue;
                 }
-                let owner = stations.get(point).filter(|s| s.lines.contains(&index)).map(|s| s.id.as_str());
+                let owner = stations.get(point).filter(|(_, s)| s.lines.contains(&index));
+                let id = owner.map(|(_, s)| s.id.as_str());
+                if map.continuations.iter().any(|c| c.line == index && Some(c.station.as_str()) == id) {
+                    continue;
+                }
                 let line = &map.lines[index];
                 let dir = arm.dir.map(|v| -v);
                 let gap = width + size * 0.35;
-                if let Some((p, factor)) = sign_position(drawing, arm.lane(i), dir, badge_size(line, size), gap, owner) {
+                let dimensions = badge_size(line, size);
+                let at = arm.lane(i);
+                let mut placed = sign_position(drawing, at, dir, dimensions, gap, id);
+                if placed.is_none() && paper && owner.is_some() {
+                    if let Some((p, factor, [a, b])) = with_leader(drawing, at, dir, dimensions, gap) {
+                        let [[x, y], [u, v]] = [a, b].map(|point| point.map(Num));
+                        let _ =
+                            write!(drawing.body, r#"<path d="M{x} {y}L{u} {v}" stroke="{}" stroke-width="1"/>"#, colors[index]);
+                        drawing.occupied.push(Rect::between(a, b).grow(0.5));
+                        placed = Some((p, factor));
+                    }
+                }
+                if let Some((p, factor)) = placed {
                     badge(&mut drawing.body, line, colors[index], p, size * factor);
                     drawing.occupied.push(Rect::centered(p, badge_size(line, size * factor)));
+                }
+                if let Some(&(o, _)) = owner {
+                    let ids = [o, index];
+                    if placed.is_some() {
+                        drawing.badges.push(ids);
+                    } else {
+                        drawing.missing_badges.push(ids);
+                    }
                 }
             }
         }

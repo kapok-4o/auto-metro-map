@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { newLine, appendStop, stationName } from './editor.ts'
 import { useDrawing } from './useDrawing.ts'
@@ -6,7 +6,9 @@ import { fit, zoomAt } from './view.ts'
 import type { Source } from './worker.ts'
 import { chooseLocale, cityName, languageName } from './language.ts'
 import { copy, explain } from './copy.ts'
-import { download } from './export.ts'
+import { download, pngOptions, pngScales } from './export.ts'
+import type { PngScale } from './export.ts'
+import { paperPresets } from './engine.ts'
 import { Icon, Logo } from './Icon.tsx'
 import { Viewport } from './Viewport.tsx'
 import './styles.css'
@@ -16,6 +18,7 @@ const cities = new Map(Object.entries(examples).map(([file, url]) => [
   file.split('/').pop()!.slice(0, -5), new URL(url, document.baseURI).href,
 ]))
 const initial: Source = { city: 'vienna', input: cities.get('vienna')!, key: 0 }
+const papers = Object.keys(paperPresets) as (keyof typeof paperPresets)[]
 
 function Slider({ label, value, min, max, unit, change }: {
   label: string; value: number; min: number; max: number; unit: string; change: (value: number) => void
@@ -38,9 +41,10 @@ function App() {
   const [selected, setSelected] = useState<string>()
   const [panel, setPanel] = useState<'options' | 'save' | null>(null)
   const [saving, setSaving] = useState(false)
-  const [scale, setScale] = useState(1)
+  const [scale, setScale] = useState<PngScale>(1)
   const [dropping, setDropping] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const stage = useRef<HTMLElement>(null)
   const settingsToggle = useRef<HTMLButtonElement>(null)
   const exportToggle = useRef<HTMLButtonElement>(null)
   const city = shown?.project.source.city
@@ -48,6 +52,17 @@ function App() {
   const disabled = pending || saving || !result
   const station = result?.map.stations.find(s => s.id === selected)
   const original = result?.network.stations.find(s => s.id === selected)
+  const selectedPaper = papers.find(key => paperPresets[key] === options.target_aspect_ratio) ?? 'city'
+  const aspect = result?.map.aspect
+  const exportSvg = geo ? result?.geoSvg : result?.svg
+  const exportScales = exportSvg ? pngOptions(exportSvg) : []
+  const exportScale = scale !== 'fit' && exportScales.some(n => n === scale) ? scale : exportScales[0] ?? 'fit'
+
+  useLayoutEffect(() => {
+    const image = document.getElementById('startup-map')
+    if (shown) image?.remove()
+    else if (image && stage.current) image.style.height = `${stage.current.clientHeight}px`
+  }, [shown])
 
   useEffect(() => {
     document.title = t.title
@@ -59,6 +74,11 @@ function App() {
     setSelected(undefined)
   }, [shown?.project.source.key])
 
+  useEffect(() => {
+    setGeo(false)
+    setView(fit)
+  }, [shown?.project.options.target_aspect_ratio])
+
   function open(files: FileList | null) {
     if (!files?.length) return
     if (files.length > 1) return setProblem({ code: 'single', field: '' })
@@ -67,11 +87,11 @@ function App() {
   }
 
   async function save(format: 'svg' | 'png') {
-    if (!result || disabled) return
+    if (!exportSvg || disabled) return
     setProblem(undefined)
     setSaving(true)
     try {
-      await download(geo ? result.geoSvg : result.svg, title, format, scale)
+      await download(exportSvg, title, format, exportScale)
       exportToggle.current?.focus()
       setPanel(null)
     } catch {
@@ -118,7 +138,7 @@ function App() {
       setDropping(false)
       open(event.dataTransfer.files)
     }}>
-    <main onPointerDown={() => setPanel(null)}>
+    <main ref={stage} onPointerDown={() => setPanel(null)}>
       {shown && result && <Viewport key={shown.project.source.key} {...{ result, geo, draft, ready, locale, title, view, setView, pick }}
         fixed={draft && shown.result.svg} />}
       {station && result && <section className="station" aria-live="polite">
@@ -203,6 +223,19 @@ function App() {
           </button>
         </div>
         <label>
+          <span>{t.paper}</span>
+          <span className="select">
+            <select value={selectedPaper} onChange={event => {
+              const target_aspect_ratio = paperPresets[event.target.value as keyof typeof paperPresets]
+              change({ target_aspect_ratio })
+            }}>
+              {papers.map(key => <option key={key} value={key}>{t.paperSizes[key]}</option>)}
+            </select>
+            <Icon name="chevron" />
+          </span>
+        </label>
+        {aspect && !pending && Math.abs(aspect.relative_error) > 0.03 && <output className="paper-fit">{t.paperFit(aspect.target, aspect.actual)}</output>}
+        <label>
           <span>{t.names}</span>
           <span className="select">
             <select value={options.language} disabled={!result?.languages.length} onChange={event => change({ language: event.target.value })}>
@@ -226,7 +259,9 @@ function App() {
         <div className="scale" role="group" aria-label={t.scale}>
           <span>{t.scale}</span>
           <div className="segments">
-            {[1, 2, 3].map(n => <button key={n} aria-pressed={scale === n} onClick={() => setScale(n)}>{n}×</button>)}
+            {pngScales.map(n => <button key={n} aria-pressed={exportScale === n} disabled={!exportScales.includes(n)}
+              title={exportScales.includes(n) ? undefined : t.sizeLimit} onClick={() => setScale(n)}>{n}×</button>)}
+            {exportSvg && !exportScales.length && <span className="value">{t.fitPng}</span>}
           </div>
         </div>
         <div className="actions">

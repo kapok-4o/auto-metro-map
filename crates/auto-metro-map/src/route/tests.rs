@@ -492,7 +492,7 @@ fn cities() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             result => result.unwrap(),
         };
-        let network: Network = serde_json::from_slice(&bytes).unwrap();
+        let network = crate::canonical_network(serde_json::from_slice(&bytes).unwrap());
         let g = graph::build(&network).unwrap();
         let options = Options::default();
         let targets = shape::plan(&g, &options);

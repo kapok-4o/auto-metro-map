@@ -49,6 +49,9 @@ pub struct Addition {
     pub map: Map,
     /// Retained for callers of the old API. Existing names never move.
     pub moved_labels: Vec<String>,
+    /// Existing names whose transfer tier will change in a full layout.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pending_label_tiers: Vec<String>,
     /// Highest relaxation used. Each level includes the previous ones.
     /// 0: two bends, 1.35 times the shortest octilinear distance.
     /// 1: up to four bends and 1.8 times the distance. Leave at least
@@ -86,6 +89,7 @@ pub enum PreviewError {
 
 /// The last level can relax clearance, but every hop must still be visible.
 pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addition, PreviewError> {
+    options.check_label_scales().map_err(PreviewError::Input)?;
     let (mut plan, mut result) = Plan::prepare(map, line, options).map_err(PreviewError::Input)?;
     for level in 0..=5 {
         if level == 4 && plan.drafts.is_empty() {
@@ -94,7 +98,34 @@ pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addi
         plan.scene.level = level;
         if plan.attempt(&mut result) {
             plan.check_hops(&result)?;
-            return Ok(Addition { map: result, moved_labels: Vec::new(), level, blockages: plan.blockages });
+            if let Some(fit) = result.aspect {
+                let page = crate::svg::page_details(&result, options.text_size, Some(fit.target));
+                let actual = crate::svg::fitted_aspect(page.size, fit.target);
+                result.aspect = Some(crate::AspectFit::new(fit.target, actual));
+                result.paper_omissions = page.omissions(&result);
+            }
+            let pending_label_tiers = if options.label_scales.is_empty() {
+                Vec::new()
+            } else {
+                let names: BTreeMap<_, _> = map.labels.iter().map(|l| (&l.station, l.font_scale.unwrap_or(1.))).collect();
+                map.stations
+                    .iter()
+                    .zip(&result.stations)
+                    .filter_map(|(old, new)| {
+                        let tier = names.get(&old.id)?;
+                        (!old.lines.is_empty()
+                            && new.lines.len() != old.lines.len()
+                            && *tier != options.label_scale(new.lines.len()))
+                        .then(|| old.id.clone())
+                    })
+                    .collect()
+            };
+            if result.label_coverage.is_some() || result.labels.len() < result.stations.len() {
+                let present = result.labels.iter().filter(|l| l.text.iter().any(|s| !s.trim().is_empty())).count();
+                result.label_coverage = (present < result.stations.len())
+                    .then_some(crate::model::LabelCoverage { labelled: present, stations: result.stations.len() });
+            }
+            return Ok(Addition { map: result, moved_labels: Vec::new(), pending_label_tiers, level, blockages: plan.blockages });
         }
     }
     Err(PreviewError::Input(Error::NoLayout))
@@ -167,6 +198,11 @@ impl<'a> Plan<'a> {
         });
         let drafts = Self::placeholders(map, &pinned, options.text_size);
         let mut scene = Scene::new(map, &indices, options.text_size)?;
+        let scale = options.label_scale(1);
+        scene.new_font_scale = (scale != 1.).then_some(scale);
+        for &(i, _) in &drafts {
+            result.labels[i].font_scale = scene.new_font_scale;
+        }
         for &(i, _) in drafts.iter().rev() {
             scene.signs.remove(i);
         }
@@ -591,6 +627,7 @@ struct Sign {
 }
 impl Sign {
     fn new(owner: Point, label: &Label, size: f64) -> Self {
+        let size = label.size(size);
         let width = label.text.iter().map(|row| text_width(row, size)).fold(0., f64::max);
         let extra = label.text.len().saturating_sub(1) as f64 * LEADING * size;
         let (sin, cos) = crate::math::sin_cos(label.angle.to_radians());
@@ -754,6 +791,7 @@ struct Scene {
     tracks: Vec<Stroke>,
     signs: Vec<Sign>,
     size: f64,
+    new_font_scale: Option<f64>,
 }
 impl Scene {
     fn new(map: &Map, indices: &BTreeMap<&String, usize>, size: f64) -> Result<Self, Error> {
@@ -785,7 +823,11 @@ impl Scene {
             }
             signs.push(sign);
         }
-        Ok(Self { level: 0, markers: map.stations.iter().map(|s| s.at).collect(), tracks, signs, size })
+        for continuation in &map.continuations {
+            let Some(boxes) = crate::label::continuation_boxes(continuation, size) else { return Err(Error::NoLayout) };
+            signs.extend(boxes.map(|r| Sign::at(r.center, r.center, r.axis, r.half)));
+        }
+        Ok(Self { level: 0, markers: map.stations.iter().map(|s| s.at).collect(), tracks, signs, size, new_font_scale: None })
     }
 
     fn center(&self) -> Point {
@@ -808,6 +850,7 @@ impl Scene {
             tracks: self.tracks.iter().copied().filter(|s| area.intersects(s.area)).collect(),
             signs: self.signs.iter().copied().filter(|l| area.intersects(l.area)).collect(),
             size: self.size,
+            new_font_scale: self.new_font_scale,
         }
     }
 

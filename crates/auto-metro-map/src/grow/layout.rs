@@ -169,7 +169,8 @@ impl Scene {
                 cuts.push((target, if i == 0 { c.path[0] } else { *c.path.last()? }));
                 continue;
             };
-            let mut label = Label { station: id.clone(), text: vec![name.clone()], ..Label::default() };
+            let mut label =
+                Label { station: id.clone(), text: vec![name.clone()], font_scale: self.new_font_scale, ..Label::default() };
             let samples = if i == 0 || i == last {
                 0
             } else if self.level == 5 {
@@ -257,9 +258,10 @@ impl Scene {
 
     // Slide the baseline along each edge before moving it away.
     fn position(&self, p: Point, label: &mut Label, gaps: &[f64]) -> Option<Sign> {
-        let width = label.text.iter().map(|row| text_width(row, self.size)).fold(0., f64::max);
-        let extra = label.text.len().saturating_sub(1) as f64 * LEADING * self.size;
-        let [w, h] = [width / 2., (extra + self.size) / 2.];
+        let size = label.size(self.size);
+        let width = label.text.iter().map(|row| text_width(row, size)).fold(0., f64::max);
+        let extra = label.text.len().saturating_sub(1) as f64 * LEADING * size;
+        let [w, h] = [width / 2., (extra + size) / 2.];
         let area = Area::new(p, p, width + 2. * h + gaps.last().copied().unwrap_or(0.) + MARKER + 0.1);
         let tracks: Vec<_> = self.tracks.iter().filter(|s| area.intersects(s.area)).collect();
         let markers: Vec<_> = self.markers.iter().copied().filter(|&m| m != p && area.contains(m)).collect();
@@ -281,7 +283,7 @@ impl Scene {
                                 continue;
                             }
                             let shift = if anchor == Anchor::Middle { 0. } else { -side * w };
-                            label.at = add(center, add(scale(axis, shift), scale(normal(axis), 0.3 * self.size - extra / 2.)));
+                            label.at = add(center, add(scale(axis, shift), scale(normal(axis), 0.3 * size - extra / 2.)));
                             label.anchor = anchor;
                             label.angle = angle;
                             return Some(sign);

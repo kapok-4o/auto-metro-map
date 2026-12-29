@@ -127,14 +127,85 @@ pub(super) fn legend_box(drawing: &Drawing, [w, h]: Point, gap: f64) -> Rect {
     best
 }
 
-fn wrap(source: &str, width: f64, size: f64) -> Vec<String> {
+pub(super) fn paper_box(drawing: &Drawing, dims: Point, gap: f64, paper: Option<(f64, f64)>) -> [Rect; 2] {
+    let ordinary = legend_box(drawing, dims, gap);
+    let mut best = ordinary;
+    let Some((target, margin)) = paper else { return [ordinary, best] };
+    let network = drawing.bounds();
+    let ratio = |legend| {
+        let extent = network.union(legend).grow(margin);
+        let [w, h] = delta(extent.max, extent.min);
+        w / h
+    };
+    let mut error = (crate::math::ln(ratio(best)) - crate::math::ln(target)).abs();
+    if (ratio(best) / target - 1.).abs() <= 0.03 {
+        return [ordinary, best];
+    }
+    let [left, top] = network.min;
+    let [right, bottom] = network.max;
+    let [w, h] = dims;
+    for origin in [[right + gap, top], [left - gap - w, top], [left, bottom + gap], [left, top - gap - h]] {
+        let rect = Rect::between(origin, along(origin, dims, 1.));
+        let next = (crate::math::ln(ratio(rect)) - crate::math::ln(target)).abs();
+        if next + 1e-6 < error && drawing.clear(rect.grow(gap)) {
+            best = rect;
+            error = next;
+        }
+    }
+    [ordinary, best]
+}
+
+fn is_address(word: &str) -> bool {
+    let address = word.trim_matches(['(', ')', '<', '>', '[', ']', ',', '.', ';']);
+    if address.starts_with("https://") || address.starts_with("http://") {
+        return true;
+    }
+    let host = address.split(['/', '?', '#']).next().unwrap_or_default();
+    host.rsplit_once('.').is_some_and(|(name, suffix)| {
+        suffix.len() >= 2
+            && suffix.bytes().all(|c| c.is_ascii_alphabetic())
+            && name.split('.').all(|label| !label.is_empty() && label.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
+    })
+}
+
+fn attribution(source: &str, width: f64, size: f64) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut pending = String::new();
+    for word in source.split_whitespace() {
+        if !pending.is_empty() {
+            pending.push(' ');
+        }
+        pending.push_str(word);
+        if word != "©" {
+            // A copyright mark and its following word share a row.
+            words.push((std::mem::take(&mut pending), is_address(word)));
+        }
+    }
+    if !pending.is_empty() {
+        if let Some((word, address)) = words.last_mut() {
+            word.push(' ');
+            word.push_str(&pending);
+            *address = false;
+        } else {
+            words.push((pending, false));
+        }
+    }
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let width = words
+        .iter()
+        .filter(|(_, address)| !address)
+        .map(|(word, _)| text_width(word, size))
+        .fold(width.max(26.0 * size), f64::max);
+
     let mut rows = Vec::new();
     let mut row = String::new();
     let mut used = 0.0;
-    for word in source.split_whitespace() {
-        let advance = text_width(word, size);
+    let space = text_width(" ", size);
+    for (word, _) in words {
+        let advance = text_width(&word, size);
         if !row.is_empty() {
-            let space = text_width(" ", size);
             if used + space + advance > width {
                 rows.push(std::mem::take(&mut row));
                 used = 0.0;
@@ -144,11 +215,11 @@ fn wrap(source: &str, width: f64, size: f64) -> Vec<String> {
             }
         }
         if advance <= width {
-            row.push_str(word);
+            row.push_str(&word);
             used += advance;
             continue;
         }
-        // Long URLs and scripts without spaces still have to fit.
+        // Only a web address wider than a whole row reaches this split.
         for ch in word.chars() {
             let advance = text_width(ch.encode_utf8(&mut [0; 4]), size);
             if !row.is_empty() && used + advance > width {
@@ -167,7 +238,7 @@ fn wrap(source: &str, width: f64, size: f64) -> Vec<String> {
 
 // Use the same advances for layout and SVG. A fallback font on another
 // machine must not move a word into the next column.
-fn text(out: &mut String, content: &str, [x, y]: Point, size: f64, bold: bool) {
+fn text(out: &mut impl Write, content: &str, [x, y]: Point, size: f64, bold: bool) {
     let weight = if bold { r#" font-weight="700""# } else { "" };
     let _ = write!(
         out,
@@ -180,9 +251,9 @@ fn text(out: &mut String, content: &str, [x, y]: Point, size: f64, bold: bool) {
     );
 }
 
-pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f64) {
+pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f64, paper: Option<(f64, f64)>) -> Option<Rect> {
     if map.name.is_empty() && map.lines.is_empty() && map.attribution.trim().is_empty() {
-        return;
+        return None;
     }
     let title_size = 1.8 * size;
     let small = 0.8 * size;
@@ -214,16 +285,15 @@ pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f
             .fold(0.0, f64::max);
     }
     width = width.max(text_width(&map.name, title_size));
-    if width == 0.0 {
-        width = text_width(&map.attribution, small).min(24.0 * small);
-    }
-    let source = wrap(&map.attribution, width, small);
+    let source = attribution(&map.attribution, width, small);
+    // Wrap on the wider measure and reserve the space the resulting text uses.
+    width = source.iter().map(|row| text_width(row, small)).fold(width, f64::max);
     let title_height = if map.name.is_empty() { 0.0 } else { title_size };
     let top = title_height + if title_height > 0.0 && rows > 0 { gap } else { 0.0 };
     let body = if rows == 0 { 0.0 } else { (2.0 * rows as f64 - 0.45) * size };
     let footer = top + body + if !source.is_empty() && top + body > 0.0 { gap } else { 0.0 };
     let height = footer + source.len() as f64 * 1.25 * small;
-    let area = legend_box(drawing, [width, height], size);
+    let [ordinary, area] = paper_box(drawing, [width, height], size, paper);
     let [x, y] = area.min;
     drawing.body.push_str(r#"<g id="legend">"#);
     if !map.name.is_empty() {
@@ -247,4 +317,31 @@ pub(super) fn legend(drawing: &mut Drawing, map: &Map, colors: &[Color], size: f
     }
     drawing.body.push_str("</g>");
     drawing.occupied.push(area);
+    Some(ordinary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credits_keep_words_and_fit_long_addresses() {
+        let address = "data.wien.gv.at";
+        let rows = attribution(&format!("Contributors and data © {address}"), 0.0, 1.0);
+        assert_eq!(rows, [format!("Contributors and data © {address}")]);
+
+        let lead = "W".repeat(23);
+        let rows = attribution(&format!("{lead} © {address}"), 0.0, 1.0);
+        assert_eq!(rows, [lead, format!("© {address}")]);
+
+        let long_word = "Cartography".repeat(6);
+        let rows = attribution(&format!("© {long_word}"), 30.0, 1.0);
+        assert_eq!(rows, [format!("© {long_word}")]);
+
+        let long_url = format!("https://{address}/{}", "dataset/".repeat(12));
+        let rows = attribution(&long_url, 30.0, 1.0);
+        assert!(rows.len() > 1);
+        assert!(rows.iter().all(|row| text_width(row, 1.0) <= 30.0));
+        assert_eq!(rows.concat(), long_url);
+    }
 }

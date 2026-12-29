@@ -15,7 +15,7 @@ export function vertex(from: Point, to: Point): Vertex {
 
 // Match the projection in graph.rs, including unused stations in the mean latitude.
 // Only corresponding stations take part in the fit. Intersections must not bias it.
-export function fit(network: Network, map: MetroMap): Vertex[] {
+export function fit(network: Network, map: MetroMap) {
   const source = new Map(network.stations.map(s => [s.id, s]))
   let lat = 0, count = 0
   for (const s of network.stations) {
@@ -26,10 +26,15 @@ export function fit(network: Network, map: MetroMap): Vertex[] {
   // Subtract in degrees first. Computing two very large metre coordinates
   // and then taking their difference loses precision on nearby stops.
   const origin = network.stations.find(s => Number.isFinite(s.lon) && Number.isFinite(s.lat))
+  function metres(lon: number, lat: number): Point {
+    const dx = lon - (origin?.lon ?? 0)
+    const wrapped = dx > 180 ? dx - 360 : dx < -180 ? dx + 360 : dx
+    return [wrapped * east, (lat - (origin?.lat ?? 0)) * south]
+  }
   const positions = map.stations.map(s => {
     const p = source.get(s.id)
     if (!origin || !p || !Number.isFinite(p.lon) || !Number.isFinite(p.lat)) return
-    return vertex([(p.lon - origin.lon) * east, (p.lat - origin.lat) * south], s.at)
+    return vertex(metres(p.lon, p.lat), s.at)
   })
 
   let x = 0, y = 0, u = 0, v = 0, n = 0
@@ -57,12 +62,14 @@ export function fit(network: Network, map: MetroMap): Vertex[] {
   // Match rms radii in that case to avoid collapsing all the stations.
   const scale = variance === 0 ? 0 : dot > 1e-12 * Math.sqrt(target * variance)
     ? dot / variance : Math.sqrt(target / variance)
-  return positions.map((p, i) => {
+  const screen = ([a, b]: Point): Point => [u + scale * (a - x), v + scale * (b - y)]
+  const nodes = positions.map((p, i) => {
     if (!p) return vertex(map.stations[i].at, map.stations[i].at)
-    p.from[0] = u + scale * (p.from[0] - x)
-    p.from[1] = v + scale * (p.from[1] - y)
+    p.from = screen(p.from)
     return p
   })
+  const project = ([lon, lat]: Point) => screen(metres(lon, lat))
+  return { nodes, project }
 }
 
 export function ease(t: number): number {
@@ -178,7 +185,9 @@ export function motion(network: Network, byId: Map<string, Vertex>, nodes: Verte
       }
       return
     }
-    const w = travel(t / 0.86)
+    // Finish rotating and scaling with the local displacements.
+    // Settling the transform early can sweep nearby tracks across one another.
+    const w = travel(t)
     const c = Math.cos(city.angle * w), d = Math.sin(city.angle * w)
     for (let i = 0; i < moves.length; i++) moves[i](t, w, c, d)
   }

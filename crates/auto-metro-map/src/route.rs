@@ -42,6 +42,15 @@ pub fn lay_out(graph: &Graph, targets: &[Point], options: &Options) -> Result<Ro
 }
 
 pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u64) -> Result<Routed, Error> {
+    search(graph, targets, options, seed, false)
+}
+
+// Several projected candidates compete, so use a bounded lattice search.
+pub(crate) fn for_paper(graph: &Graph, targets: &[Point], options: &Options) -> Result<Routed, Error> {
+    search(graph, targets, options, 0, true)
+}
+
+fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper: bool) -> Result<Routed, Error> {
     let rotation = rotation(graph, targets)?;
     let mut rings = Vec::new();
     for mut ring in circuits(graph) {
@@ -124,7 +133,7 @@ pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u
             6
         };
         rng = Random(start ^ order);
-        for &scale in scales.iter().take(if intersecting { 2 } else { scales.len() }) {
+        for &scale in scales.iter().take(if paper || intersecting { 2 } else { scales.len() }) {
             let mut mesh = Mesh::new(graph, targets, &rotation, &rings, scale);
             for row in &mut mesh.junctions {
                 row.align_first = align_first;
@@ -166,7 +175,7 @@ pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u
         }
     }
     let mesh = Mesh::new(graph, targets, &rotation, &[], 1.);
-    for scale in [1., 2., 1.5, 3., 4.] {
+    for scale in [1., 2., 1.5, 3., 4.].into_iter().take(if paper { 3 } else { 5 }) {
         // Start the finer lattice independently of the number of
         // failed attempts to fix a perimeter on the coarse lattice.
         if scale == 2. && !rings.is_empty() && !intersecting {
@@ -233,6 +242,9 @@ pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u
             return Ok(routed);
         }
     }
+    if paper {
+        return Err(Error::NoLayout);
+    }
     Ok(unfold(graph, &rotation))
 }
 
@@ -240,6 +252,10 @@ pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u
 // the original lattice. Reconstruct the crossing positions from the
 // winning tracks, since they have no station markers in the map.
 pub(crate) fn open_folds(g: &Graph, map: &crate::Map) -> Option<Routed> {
+    repair_folds(g, &from_map(g, map)?, false)
+}
+
+pub(crate) fn from_map(g: &Graph, map: &crate::Map) -> Option<Routed> {
     let mut at = vec![[0.; 2]; g.nodes.len()];
     for (point, station) in at.iter_mut().zip(&map.stations) {
         *point = station.at;
@@ -250,7 +266,7 @@ pub(crate) fn open_folds(g: &Graph, map: &crate::Map) -> Option<Routed> {
         at[edge.ends[1]] = *track.points.last()?;
         paths.push(track.points.clone());
     }
-    repair_folds(g, &Routed { at, paths }, false)
+    Some(Routed { at, paths })
 }
 
 #[cfg(test)]

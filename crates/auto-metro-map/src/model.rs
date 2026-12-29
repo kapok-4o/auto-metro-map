@@ -68,11 +68,57 @@ pub struct Options {
     pub language: String,
     /// How far dense areas are opened up, from 0 (true distances) to 1 (even spacing).
     pub spread: f64,
+    /// Target width divided by height, including names and the legend.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_aspect_ratio: Option<f64>,
+    /// Nondecreasing font multipliers for stops serving one, two, and more
+    /// lines. Stops beyond the last tier use that tier. Empty means 1.0.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub label_scales: Vec<f64>,
+    /// Trim service paths and mark the directions of the omitted termini.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<Cut>,
+    /// Walking transfers to retain in the drawing by station ID.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub important_links: Vec<[String; 2]>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { text_size: 0.3, language: String::new(), spread: 0.6 }
+        Self {
+            text_size: 0.3,
+            language: String::new(),
+            spread: 0.6,
+            target_aspect_ratio: None,
+            label_scales: Vec::new(),
+            cuts: Vec::new(),
+            important_links: Vec::new(),
+        }
+    }
+}
+
+/// Keep `station` on `line`, omitting calls from there to the terminus
+/// `toward` on each matching path. The fields are IDs from the input network.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Cut {
+    pub line: String,
+    pub station: String,
+    pub toward: String,
+}
+
+impl Options {
+    pub(crate) fn check_label_scales(&self) -> Result<(), Error> {
+        let base = self.text_size * crate::svg::DEFAULT_SCALE;
+        if self.label_scales.iter().any(|&scale| !(1. ..=256.).contains(&(base * scale)) || scale <= 0.)
+            || self.label_scales.array_windows().any(|&[a, b]| a > b)
+        {
+            return Err(Error::InvalidLabelScales);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn label_scale(&self, lines: usize) -> f64 {
+        self.label_scales.get(lines.saturating_sub(1)).or(self.label_scales.last()).copied().unwrap_or(1.)
     }
 }
 
@@ -90,6 +136,63 @@ pub struct Map {
     pub links: Vec<[usize; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water: Vec<crate::water::Water>,
+    /// The fit of the SVG at the requested text size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<AspectFit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub continuations: Vec<Continuation>,
+    /// Present when some stations could not be labelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_coverage: Option<LabelCoverage>,
+    /// Visible walking transfers to retain through a change of paper shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected_walks: Vec<[usize; 2]>,
+    /// Paper decorations that could not be painted at the requested size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_omissions: Option<PaperOmissions>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct LabelCoverage {
+    pub labelled: usize,
+    pub stations: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PaperOmissions {
+    /// Station and service IDs for each missing terminal badge.
+    pub termini: Vec<[String; 2]>,
+    /// Station IDs for each protected walking transfer that could not be drawn.
+    pub walks: Vec<[String; 2]>,
+}
+
+/// The request and the attained aspect ratio.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct AspectFit {
+    pub target: f64,
+    pub actual: f64,
+    /// Difference relative to the request, positive if the map is too wide.
+    pub relative_error: f64,
+}
+
+impl AspectFit {
+    pub(crate) fn new(target: f64, actual: f64) -> Self {
+        Self { target, actual, relative_error: (actual / target - 1.).min(f64::MAX) }
+    }
+}
+
+/// An arrow and its destination at the end of a shortened service path.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Continuation {
+    pub station: String,
+    /// Index into the map's line table.
+    pub line: usize,
+    pub toward: String,
+    pub text: String,
+    /// Start and tip, in grid cells.
+    pub shaft: [Point; 2],
+    /// Centre of the destination text, in grid cells.
+    pub at: Point,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -138,6 +241,15 @@ pub struct Label {
     /// Degrees, clockwise.
     pub angle: f64,
     pub anchor: Anchor,
+    /// Multiplier of the layout and drawing text size. Omitted at 1.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_scale: Option<f64>,
+}
+
+impl Label {
+    pub(crate) fn size(&self, base: f64) -> f64 {
+        self.font_scale.map(|scale| scale * base).filter(|s| s.is_finite() && *s > 0.).unwrap_or(base)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +260,12 @@ pub enum Error {
     DuplicateId(String),
     /// Nothing to draw.
     Empty,
+    /// A target width-to-height ratio must be positive and finite.
+    InvalidAspectRatio,
+    /// Font tiers must be positive, finite and nondecreasing.
+    InvalidLabelScales,
+    /// The retained station and omitted terminus do not define a cut.
+    InvalidCut(Cut),
     /// No layout keeps the network's topology on this grid.
     NoLayout,
 }
@@ -160,6 +278,9 @@ impl fmt::Display for Error {
             }
             Self::DuplicateId(id) => write!(f, "the id {id} is used twice"),
             Self::Empty => write!(f, "the network has no line with at least two stations"),
+            Self::InvalidAspectRatio => write!(f, "the target aspect ratio must be positive and finite"),
+            Self::InvalidLabelScales => write!(f, "label scales must be positive, nondecreasing and yield 1 to 256 pixels"),
+            Self::InvalidCut(cut) => write!(f, "line {} cannot end at {} toward {}", cut.line, cut.station, cut.toward),
             Self::NoLayout => write!(f, "no layout fits this network"),
         }
     }
@@ -199,6 +320,11 @@ impl Map {
             labels,
             links,
             water: Vec::new(),
+            aspect: None,
+            continuations: Vec::new(),
+            label_coverage: None,
+            protected_walks: Vec::new(),
+            paper_omissions: None,
         }
     }
 }

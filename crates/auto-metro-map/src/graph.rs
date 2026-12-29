@@ -2,7 +2,7 @@
 
 use crate::{
     math,
-    model::{Error, Network, Point, Station},
+    model::{Error, Line, Network, Point, Station},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
-    /// Walking transfers between distinct nodes, in input order.
+    /// Walking transfers between distinct nodes, in canonical order.
     pub links: Vec<[usize; 2]>,
     /// Node for each entry in [`Network::stations`]. Merged platforms share a
     /// node. Stations with no scheduled stops have no node.
@@ -155,34 +155,145 @@ fn cross(a: Point, b: Point) -> f64 {
 /// stations if any service supplies a track. An entirely edgeless network
 /// returns [`Error::Empty`].
 pub fn build(network: &Network) -> Result<Graph, Error> {
-    let mut graph = station_graph(network)?;
+    build_with(network, Coordinates::new(network))
+}
+
+pub(crate) fn build_with(network: &Network, coordinates: Coordinates) -> Result<Graph, Error> {
+    let mut graph = station_graph(network, coordinates)?;
     // A direct hop that follows local tracks must not leave crossings on its old chord.
     split_crossings(&mut graph)?;
     Ok(graph)
 }
 
-// A cell is about 28 cm at the equator. Keep decimal survey points
-// away from half-cell ties and give signed zeros a single representation.
-pub(crate) fn snap(degrees: f64) -> f64 {
-    let cells = (degrees * 400_000.).round();
-    if cells == 0. {
-        0.
-    } else {
-        cells / 400_000.
+#[derive(Clone, Copy)]
+pub(crate) struct Coordinates {
+    cells: f64,
+    phase: f64,
+}
+
+impl Coordinates {
+    pub(crate) fn new(net: &Network) -> Self {
+        const FINE: f64 = 400_000.;
+        const SURVEY_NOISE: f64 = 1e-7;
+        // Keep the fine grid for data rounded to whole microdegrees.
+        // When finer readings are close to a cell boundary, use a
+        // staggered sub-metre grid for the entire projection.
+        let near_boundary = |degrees: f64| {
+            let microdegrees = degrees * 1e6;
+            let fine = degrees * FINE;
+            (microdegrees - microdegrees.round()).abs() > 2. * SURVEY_NOISE * 1e6
+                && (fine.rem_euclid(1.) - 0.5).abs() < 2. * SURVEY_NOISE * FINE
+        };
+        if net.stations.iter().any(|s| near_boundary(s.lon % 360.) || near_boundary(s.lat)) {
+            Self { cells: 120_000., phase: 0.045 }
+        } else {
+            Self { cells: FINE, phase: 0. }
+        }
+    }
+
+    pub(crate) fn station(self, s: &Station) -> Point {
+        let snap = |degrees: f64| {
+            let value = ((degrees * self.cells + self.phase).round() - self.phase) / self.cells;
+            if value == 0. {
+                0.
+            } else {
+                value
+            }
+        };
+        [snap(s.lon % 360.), snap(s.lat)]
     }
 }
 
 // The first scheduled stop in line ID order is a stable local origin.
 // Water uses this same node. Wrap the difference across the date line.
-fn project(s: &Station, origin: &Station) -> Point {
-    let lat = snap(origin.lat);
-    let mut lon = (snap(s.lon % 360.) - snap(origin.lon % 360.)) % 360.;
+fn project([lon, lat]: Point, [origin_lon, origin_lat]: Point) -> Point {
+    let mut lon = (lon - origin_lon) % 360.;
     if lon.abs() > 180.0 {
         lon -= lon.signum() * 360.0;
     }
-    let x = lon * 111_320.0 * math::cos(lat.to_radians());
-    let y = (lat - snap(s.lat)) * 110_574.0;
+    let x = lon * 111_320.0 * math::cos(origin_lat.to_radians());
+    let y = (origin_lat - lat) * 110_574.0;
     [x, y]
+}
+
+fn ordinal(id: &str) -> (&str, Option<u64>) {
+    let prefix = id.trim_end_matches(|c: char| c.is_ascii_digit());
+    (prefix, id[prefix.len()..].parse().ok())
+}
+
+// Establish the full service before shorter branches. For equal service
+// lengths, keep a run of consecutive station numbers in increasing order.
+pub(crate) fn path_order(a: &[String], b: &[String]) -> std::cmp::Ordering {
+    let first = |path: &[String]| path.first().and_then(|id| ordinal(id).1);
+    let consecutive = |path: &[String]| {
+        let [a, b, ..] = path else { return false };
+        let (p, a) = ordinal(a);
+        let (q, b) = ordinal(b);
+        p == q && a.and_then(|n| n.checked_add(1)).is_some_and(|n| Some(n) == b)
+    };
+    b.len()
+        .cmp(&a.len())
+        .then_with(|| consecutive(b).cmp(&consecutive(a)))
+        .then_with(|| first(a).cmp(&first(b)))
+        .then_with(|| a.first().cmp(&b.first()))
+        .then_with(|| a.cmp(b))
+}
+
+fn ordered_paths(line: &Line) -> Vec<&Vec<String>> {
+    let mut ordered: Vec<_> = line.paths.iter().collect();
+    ordered.sort_by(|a, b| path_order(a, b));
+    if ordered.len() <= 2 {
+        return ordered;
+    }
+    let series = ordered
+        .iter()
+        .flat_map(|p| p.iter())
+        .map(|id| {
+            let (prefix, number) = ordinal(id);
+            number.map(|_| prefix)
+        })
+        .collect::<Option<BTreeSet<_>>>();
+    if !series.is_some_and(|s| s.len() > 1) {
+        return ordered;
+    }
+
+    // Through services across numbered inventories can have many
+    // short turns. Establish the main path and an alternate terminus
+    // from each departure before visiting the remaining patterns.
+    let mut group = BTreeMap::new();
+    for path in &ordered {
+        group.entry(path.first()).or_insert_with(|| path.iter().filter_map(|id| ordinal(id).1).max());
+    }
+    ordered.sort_by_key(|p| (group.get(&p.first()).copied().flatten(), p.first()));
+    let mut ends = BTreeSet::new();
+    let mut deferred = Vec::new();
+    let mut main = Vec::with_capacity(ordered.len());
+    for paths in ordered.chunk_by(|a, b| a.first() == b.first()) {
+        main.push(paths[0]);
+        ends.insert(paths[0].last());
+        let mut branches = paths[1..].to_vec();
+        branches.sort_by(|a, b| {
+            ends.contains(&a.last())
+                .cmp(&ends.contains(&b.last()))
+                .then_with(|| b.len().cmp(&a.len()))
+                .then_with(|| b.last().cmp(&a.last()))
+        });
+        if let Some((path, others)) = branches.split_first() {
+            main.push(*path);
+            ends.insert(path.last());
+            deferred.extend_from_slice(others);
+        }
+    }
+    main.extend(deferred);
+    main
+}
+
+pub(crate) fn link_order([a, b]: &[String; 2]) -> [&str; 2] {
+    if a <= b {
+        [a, b]
+    } else {
+        [b, a]
+    }
 }
 
 struct Services {
@@ -193,8 +304,8 @@ struct Services {
     tracks: Tracks,
 }
 
-fn station_graph(network: &Network) -> Result<Graph, Error> {
-    let Services { nodes, links, node_of, paths, mut tracks } = services(network)?;
+fn station_graph(network: &Network, coordinates: Coordinates) -> Result<Graph, Error> {
+    let Services { nodes, links, node_of, paths, mut tracks } = services(network, coordinates)?;
     for (line, line_paths) in paths.iter().enumerate() {
         follow_locals(&nodes, line_paths, line, &mut tracks);
     }
@@ -202,7 +313,7 @@ fn station_graph(network: &Network) -> Result<Graph, Error> {
     Ok(Graph { nodes, links, node_of, edges: edges(tracks) })
 }
 
-fn services(network: &Network) -> Result<Services, Error> {
+fn services(network: &Network, coordinates: Coordinates) -> Result<Services, Error> {
     let mut index = BTreeMap::new();
     for (i, s) in network.stations.iter().enumerate() {
         if index.insert(s.id.as_str(), i).is_some() {
@@ -235,7 +346,7 @@ fn services(network: &Network) -> Result<Services, Error> {
     for &l in services.values() {
         let line = &network.lines[l];
         let mut line_paths = Vec::new();
-        for path in &line.paths {
+        for path in ordered_paths(line) {
             let mut stops = Vec::new();
             for id in path {
                 let &s =
@@ -245,7 +356,8 @@ fn services(network: &Network) -> Result<Services, Error> {
                     return Err(Error::NoLayout);
                 }
                 let n = *node_of[s].get_or_insert_with(|| {
-                    let at = project(station, origin.get_or_insert(station));
+                    let at = coordinates.station(station);
+                    let at = project(at, *origin.get_or_insert(at));
                     // Compare with the first platform, so a chain of close namesakes
                     // cannot pull a distant station into the same group.
                     let candidates = by_name.entry(&station.name).or_default();
@@ -282,10 +394,12 @@ fn services(network: &Network) -> Result<Services, Error> {
     }
 
     let mut links = Vec::new();
-    let node = |id: &String| node_of[*index.get(id.as_str())?];
-    for [from, to] in &network.links {
+    let node = |id: &str| node_of[*index.get(id)?];
+    let mut ordered: Vec<_> = network.links.iter().map(link_order).collect();
+    ordered.sort_unstable();
+    for [from, to] in ordered {
         if let (Some(a), Some(b)) = (node(from), node(to)) {
-            if a != b {
+            if a != b && !links.contains(&[a, b]) && !links.contains(&[b, a]) {
                 links.push([a, b]);
             }
         }
@@ -634,14 +748,14 @@ mod tests {
         let mut net = one_line(&points, &[&[2, 0], &[0, 1, 2]]);
         net.lines.push(Line { id: "1".into(), paths: vec![vec!["0".into(), "2".into()]], ..Line::default() });
         let graph = build(&net).unwrap();
-        assert_eq!(track(&graph, 0, 1), [1]);
-        assert_eq!(track(&graph, 0, 2), [0]);
+        assert_eq!(track(&graph, 0, 2), [1]);
+        assert_eq!(track(&graph, 0, 1), [0]);
         assert_eq!(track(&graph, 1, 2), [0]);
-        assert_eq!(graph.nodes[2].lines, [0]);
+        assert_eq!(graph.nodes[1].lines, [0]);
 
         net.stations[1].lat = 900. / 110_574.;
         let graph = build(&net).unwrap();
-        assert_eq!(track(&graph, 0, 1), [0, 1]);
+        assert_eq!(track(&graph, 0, 2), [0, 1]);
     }
 
     #[test]
@@ -650,7 +764,7 @@ mod tests {
         // succession would put the longer express over the limit.
         let net =
             one_line(&[[0., 0.], [500., 0.], [1000., 0.], [250., 350.], [750., 400.]], &[&[0, 1, 4, 2], &[0, 3, 1], &[0, 2]]);
-        let graph = station_graph(&net).unwrap();
+        let graph = station_graph(&net, Coordinates::new(&net)).unwrap();
         assert!(!graph.edges.iter().any(|e| e.ends == [0, 1]));
         assert_eq!(track(&graph, 0, 3), [0]);
     }
@@ -713,8 +827,8 @@ mod tests {
             assert!(crossing.station.is_none() && crossing.lines.is_empty());
         }
         let (left, right) = if graph.nodes[8].at[0] < graph.nodes[9].at[0] { (8, 9) } else { (9, 8) };
-        assert_eq!(graph.nodes[left].at[0], graph.nodes[4].at[0]);
-        assert_eq!(graph.nodes[right].at[0], graph.nodes[2].at[0]);
+        assert!((graph.nodes[left].at[0] - graph.nodes[4].at[0]).abs() < 1e-12);
+        assert!((graph.nodes[right].at[0] - graph.nodes[2].at[0]).abs() < 1e-12);
         for [a, b] in [[0, left], [left, right], [right, 1]] {
             assert_eq!(track(&graph, a, b), [0, 1]);
         }
@@ -756,7 +870,7 @@ mod tests {
             network(&[[0., 0.], [495., 70.], [1000., 0.], [505., -70.]], &[&[0, 1, 3, 2], &[0, 2]]),
             network(&[[0., 0.], [505., 0.], [1000., 0.], [495., 0.]], &[&[0, 1, 3, 2], &[0, 2]]),
         ] {
-            let graph = station_graph(&net).unwrap();
+            let graph = station_graph(&net, Coordinates::new(&net)).unwrap();
             let end = graph.nodes.iter().position(|n| n.station == Some(2)).unwrap();
             assert_eq!(track(&graph, 0, end), [1]);
         }
@@ -803,7 +917,7 @@ mod tests {
         assert_eq!(graph.nodes[0].lines, [0, 1]);
         assert_eq!(graph.nodes[1].station, Some(2));
         assert_eq!(graph.edges.len(), 2);
-        assert_eq!(graph.links, [[0, 2], [1, 0]]);
+        assert_eq!(graph.links, [[0, 1], [0, 2]]);
         assert_eq!(graph.node_of, [Some(0), Some(0), Some(1), Some(2), None]);
     }
 
@@ -999,11 +1113,11 @@ mod tests {
                 result => result.unwrap(),
             };
             let net: Network = serde_json::from_slice(&data).unwrap();
-            let input = services(&net).unwrap();
+            let input = services(&net, Coordinates::new(&net)).unwrap();
             let served: BTreeSet<_> = net.lines.iter().flat_map(|l| l.paths.iter().flatten()).collect();
             let merged = served.len() - input.nodes.len();
             // Count each undirected direct track once, even for return services.
-            let before = station_graph(&net).unwrap();
+            let before = station_graph(&net, Coordinates::new(&net)).unwrap();
             let rerouted = input.tracks.len() - before.edges.len();
             let remaining = remaining_skips(&net, &input, &before);
             let start = Instant::now();

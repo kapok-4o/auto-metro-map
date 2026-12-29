@@ -1,7 +1,7 @@
 import { createMorph } from './morph/index.ts'
 import type { Frame } from './morph/index.ts'
 import type { Result } from './engine.ts'
-import { bounds, fit, projection } from './view.ts'
+import { bounds, fit, projection, reframe } from './view.ts'
 import type { Box } from './view.ts'
 
 export function advance(from: number, target: number, elapsed: number, reduced: boolean) {
@@ -16,14 +16,15 @@ export function camera(a: Box, b: Box, progress: number): Box {
   const t = Math.min(1, Math.max(0, (progress - 0.14) / 0.72))
   const w = t * t * (3 - 2 * t)
   const mix = (x: number, y: number) => x + w * (y - x)
-  return { x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height) }
+  const from = reframe(a, b)
+  return { ...b, x: mix(from.x, b.x), y: mix(from.y, b.y), width: mix(from.width, b.width), height: mix(from.height, b.height) }
 }
 
 // Use a canvas only during movement. Rebuilding the complete SVG, including
 // label and badge placement, on every frame would block touch gestures.
 function paint(ctx: CanvasRenderingContext2D, frame: Frame, box: Box, colors: string[], paper: string) {
   const { width, height } = ctx.canvas
-  const { x, y, scale } = projection(box, width, height, fit)
+  const { x, y, scale, origin: [ox, oy] } = projection(box, width, height, fit)
   ctx.resetTransform()
   ctx.fillStyle = paper
   ctx.fillRect(0, 0, width, height)
@@ -40,8 +41,8 @@ function paint(ctx: CanvasRenderingContext2D, frame: Frame, box: Box, colors: st
         const dx = offset * (b - d), dy = offset * (c - a)
         ctx.strokeStyle = colors[lines[j]]
         ctx.beginPath()
-        ctx.moveTo(a + dx, b + dy)
-        ctx.lineTo(c + dx, d + dy)
+        ctx.moveTo(a - ox + dx, b - oy + dy)
+        ctx.lineTo(c - ox + dx, d - oy + dy)
         ctx.stroke()
       }
     }
@@ -51,7 +52,7 @@ function paint(ctx: CanvasRenderingContext2D, frame: Frame, box: Box, colors: st
   ctx.strokeStyle = '#192230'
   for (const station of frame.stations) {
     ctx.beginPath()
-    ctx.arc(...station.at, station.lines.length > 1 ? 0.14 : 0.1, 0, Math.PI * 2)
+    ctx.arc(station.at[0] - ox, station.at[1] - oy, station.lines.length > 1 ? 0.14 : 0.1, 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
   }

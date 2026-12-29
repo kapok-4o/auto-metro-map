@@ -4,7 +4,7 @@ import type { Locale } from './language.ts'
 import type { NewLine, Result } from './engine.ts'
 import { copy } from './copy.ts'
 import { transition } from './transition.ts'
-import { bounds, fit, gesture, pan, projection, toGrid, zoomAt } from './view.ts'
+import { bounds, fit, fromGrid, gesture, pan, projection, reframe, toGrid, zoomAt } from './view.ts'
 import type { Point, View } from './view.ts'
 
 function localPoint(element: HTMLElement, event: Point) {
@@ -35,7 +35,10 @@ function drawing(result: Result, geo: boolean, fixed?: string) {
   const text = geo ? result.geoSvg : result.svg
   const xml = new DOMParser().parseFromString(text, 'image/svg+xml')
   const svg = document.importNode(xml.querySelector('svg')!, true)
-  if (fixed) svg.setAttribute('viewBox', /viewBox="([^"]+)"/.exec(fixed)![1])
+  if (fixed) {
+    const { x, y, width, height } = reframe(bounds(fixed), bounds(text))
+    svg.setAttribute('viewBox', `${x} ${y} ${width} ${height}`)
+  }
   svg.querySelectorAll('#labels > text').forEach((label, i) => {
     label.setAttribute('data-station', result.map.labels[i].station)
   })
@@ -166,10 +169,9 @@ export function Viewport({ result, fixed, geo, draft, ready, title, locale, view
 
   const stops = draft?.stops.flatMap(stop => {
     const at = stop.at ?? result.map.stations.find(s => s.id === stop.id)?.at
-    return at ? [{
-      x: size.width / 2 + transform.x + at[0] * transform.scale,
-      y: size.height / 2 + transform.y + at[1] * transform.scale,
-    }] : []
+    if (!at) return []
+    const p = fromGrid(at, transform)
+    return [{ x: size.width / 2 + p.x, y: size.height / 2 + p.y }]
   }) ?? []
   const guide = ready ? stops.slice(-1) : stops.slice()
   if (cursor && guide.length) guide.push({ x: cursor.x + size.width / 2, y: cursor.y + size.height / 2 })

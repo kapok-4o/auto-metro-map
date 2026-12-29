@@ -408,7 +408,12 @@ impl Scene {
                 self.markers.push(at);
                 map.stations.push(MapStation { id: id.clone(), at, lines: vec![service] });
                 if !name.trim().is_empty() {
-                    let mut label = Label { station: id.clone(), text: vec![name.clone()], ..Label::default() };
+                    let mut label = Label {
+                        station: id.clone(),
+                        text: vec![name.clone()],
+                        font_scale: self.new_font_scale,
+                        ..Label::default()
+                    };
                     self.signs.push(self.place_or_offset(at, &mut label));
                     map.labels.push(label);
                 }

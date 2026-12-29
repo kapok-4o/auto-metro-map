@@ -3,13 +3,17 @@
 
 pub use crate::text::text_width;
 use crate::{
+    continuation::Request,
     graph::Graph,
     math,
-    model::{Anchor, Label, Map, Network, Options, Point, Station},
+    model::{Anchor, Continuation, Label, Map, Network, Options, Point, Station},
     route::Routed,
     text::{advance, cjk, em, LEADING},
 };
 use std::{cmp::Reverse, collections::BTreeSet, f64::consts::FRAC_1_SQRT_2};
+
+mod arrows;
+pub(crate) use arrows::boxes as continuation_boxes;
 
 const MARKER: f64 = 0.2;
 const HALF_LINE: f64 = 0.08;
@@ -118,10 +122,10 @@ fn unit([x, y]: Point) -> Option<Point> {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Rect {
-    center: Point,
-    axis: Point,
-    half: Point,
+pub(crate) struct Rect {
+    pub(crate) center: Point,
+    pub(crate) axis: Point,
+    pub(crate) half: Point,
 }
 
 impl Rect {
@@ -132,7 +136,7 @@ impl Rect {
         x * x + y * y
     }
 
-    fn extent(self, dir: Point) -> f64 {
+    pub(crate) fn extent(self, dir: Point) -> f64 {
         self.half[0] * dot(self.axis, dir).abs() + self.half[1] * dot(normal(self.axis), dir).abs()
     }
 
@@ -188,6 +192,7 @@ struct Stroke {
 struct Obstacles {
     markers: Vec<(usize, Point)>,
     tracks: Vec<Stroke>,
+    reserved: Vec<Rect>,
 }
 
 impl Obstacles {
@@ -260,6 +265,7 @@ impl Choice {
             at: self.baseline(size),
             angle: self.angle(),
             anchor: self.anchor,
+            font_scale: None,
         }
     }
 }
@@ -514,12 +520,14 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     if scene.tracks.is_empty() {
         return labels;
     }
-    let layouts: Vec<_> = map.labels.iter().map(|l| Typeset::drawn(l, size)).collect();
+    scene.reserved.extend(map.continuations.iter().filter_map(|sign| arrows::boxes(sign, size)).flatten());
+    let layouts: Vec<_> = map.labels.iter().map(|l| Typeset::drawn(l, l.size(size))).collect();
     let mut boxes: Vec<_> = map
         .labels
         .iter()
         .zip(&layouts)
         .map(|(l, layout)| {
+            let size = l.size(size);
             let (sin, cos) = math::sin_cos((l.angle % 360.).to_radians());
             let axis = [cos, sin];
             let x = match l.anchor {
@@ -536,7 +544,7 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
         .enumerate()
         .filter_map(|(i, &rect)| scene.tracks.iter().any(|s| Blocked::new(rect, s).contains(0., 0.)).then_some(i))
         .collect();
-    if affected.is_empty() {
+    if affected.is_empty() && scene.reserved.is_empty() {
         return labels;
     }
     scene.markers.extend(map.stations.iter().enumerate().map(|(i, s)| (i, s.at)));
@@ -558,10 +566,14 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     for i in affected {
         let Some(n) = map.stations.iter().position(|s| s.id == map.labels[i].station) else { continue };
         let layout = layouts[i];
+        let size = map.labels[i].size(size);
         if !(1..=3).contains(&layout.rows) {
             continue;
         }
-        let fits = |c: &Choice| boxes.iter().enumerate().all(|(j, &b)| j == i || !c.rect.overlaps(b));
+        let fits = |c: &Choice| {
+            boxes.iter().enumerate().all(|(j, &b)| j == i || !c.rect.overlaps(b))
+                && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
+        };
         let original = &map.labels[i].text;
         let choice = walk_position(n, original, layout, size, &scene, fits);
         if let Some(c) = choice {
@@ -582,8 +594,19 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
             boxes[i] = c.rect;
         }
     }
+    boxes.extend(scene.reserved);
     for walk in walks {
-        walk.around(&boxes, &scene.markers, 0.3 * width);
+        let radius = 0.3 * width;
+        walk.around(&boxes, &scene.markers, radius);
+        if map.protected_walks.contains(&walk.ends)
+            && walk.points.array_windows().any(|&[a, b]| {
+                let Some(axis) = unit(sub(b, a)) else { return false };
+                let stroke = Stroke { a, b, normal: normal(axis), radius, ends: walk.ends.map(Some) };
+                boxes.iter().any(|&rect| Blocked::new(rect, &stroke).contains(0., 0.))
+            })
+        {
+            walk.points.clear();
+        }
     }
     labels
 }
@@ -720,6 +743,9 @@ fn choices_for(n: usize, at: Point, size: f64, scene: &Obstacles, rescue: bool, 
                     return 0;
                 }
                 let rect = Rect { center: offset(at, axis, dx, dy), axis, half: layout.half };
+                if scene.reserved.iter().any(|&b| rect.overlaps(b)) {
+                    return 0;
+                }
                 let mut c = Choice { rect, anchor, rows: layout.rows, cost: penalty };
                 let gap2 = layout.gap2(c, at, size);
                 let stage = nearby.check(n, at, c, gap2);
@@ -1061,14 +1087,15 @@ fn layout(
     routed: &Routed,
     order: &[Vec<usize>],
     options: &Options,
-    mut missed: impl FnMut(usize, Stage),
+    (requests, mut missed): (&[Request], impl FnMut(usize, Stage)),
     mut uneven: impl FnMut(usize),
-) -> Vec<Label> {
+) -> (Vec<Label>, Vec<Continuation>) {
     let size = options.text_size;
     if size <= 0. || !size.is_finite() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    let scene = Obstacles::new(graph, routed, order);
+    let mut scene = Obstacles::new(graph, routed, order);
+    let continuations = arrows::place(requests, network, graph, routed, &mut scene, size, |n| missed(n, Stage::Clearance));
     let count = graph.nodes.len().min(routed.at.len());
     let walks: BTreeSet<_> = network.links.iter().flatten().collect();
     let mut transfer = interchanges(graph, count);
@@ -1079,9 +1106,11 @@ fn layout(
         let Some(station) = node.station.and_then(|s| network.stations.get(s)) else { continue };
         transfer[n] |= walks.contains(&station.id);
         let text = name(station, &options.language).trim();
-        if !text.is_empty() {
-            names[n] = Some((station, text));
-            lists[n] = positions(n, p, text, size, &scene, false);
+        let font_scale = options.label_scale(node.lines.len());
+        let height = size * font_scale;
+        if !text.is_empty() && height.is_finite() && height > 0. {
+            names[n] = Some((station, text, font_scale));
+            lists[n] = positions(n, p, text, height, &scene, false);
         }
     }
     let priority: Vec<_> =
@@ -1102,9 +1131,9 @@ fn layout(
         let first = styles.next();
         let mixed = styles.any(|s| Some(s) != first);
         for &n in &run.nodes {
-            let Some((_, text)) = names[n] else { continue };
+            let Some((_, text, font_scale)) = names[n] else { continue };
             if picked[n].is_none() || mixed && wrap_pair(text).is_some() {
-                let mut list = positions(n, routed.at[n], text, size, &scene, true);
+                let mut list = positions(n, routed.at[n], text, size * font_scale, &scene, true);
                 if list.choices.len() > lists[n].choices.len() {
                     // Planning compares pairs of adjacent choices. Limit
                     // the cost of a row of tightly packed names.
@@ -1124,8 +1153,29 @@ fn layout(
             refit(run, &routed.at, &mut lists, &mut picked, &priority);
         }
     }
-    // A change of side can move along the row as gaps open. Ask for
-    // space along the whole stretch, including its constrained ends.
+    // Use nearby free space for the remaining names on a tighter sheet.
+    if options.target_aspect_ratio.is_some() {
+        let mut missing: Vec<_> = (0..picked.len()).filter(|&n| picked[n].is_none() && names[n].is_some()).collect();
+        missing.sort_by_key(|&n| Reverse(priority[n]));
+        for n in missing {
+            let Some((_, text, font_scale)) = names[n] else { continue };
+            let at = routed.at[n];
+            let size = size * font_scale;
+            let fits = |c: &Choice| {
+                picked.iter().flatten().all(|p| !p.rect.overlaps(c.rect)) && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
+            };
+            let variants = [
+                Some(Typeset::new([text, "", ""], size)),
+                wrap_pair(text).map(|[a, b]| Typeset::new([a, b, ""], size)),
+                wrap_three(text).map(|rows| Typeset::new(rows, size)),
+            ];
+            picked[n] = choices_for(n, at, size, &scene, true, variants)
+                .choices
+                .into_iter()
+                .find(&fits)
+                .or_else(|| variants.into_iter().flatten().find_map(|t| side_position(n, at, &scene, t, size, fits)));
+        }
+    }
     for run in &groups {
         for pair in run.nodes.windows(2) {
             let (a, b) = (pair[0], pair[1]);
@@ -1139,17 +1189,20 @@ fn layout(
             }
         }
     }
-    picked
+    let labels = picked
         .into_iter()
         .enumerate()
         .filter_map(|(n, c)| {
-            let (station, text) = names[n]?;
+            let (station, text, font_scale) = names[n]?;
             if c.is_none() {
                 missed(n, lists[n].stage);
             }
-            Some(c?.label(station, text, size))
+            let mut label = c?.label(station, text, size * font_scale);
+            label.font_scale = (font_scale != 1.).then_some(font_scale);
+            Some(label)
         })
-        .collect()
+        .collect();
+    (labels, continuations)
 }
 
 // Feedback uses graph indices so platform merges and translations do
@@ -1163,8 +1216,22 @@ pub(crate) fn place_with_feedback(
     uneven: impl FnMut(usize),
 ) -> (Vec<Label>, Vec<usize>) {
     let mut missing = Vec::new();
-    let labels = layout(network, graph, routed, order, options, |n, _| missing.push(n), uneven);
+    let (labels, _) = layout(network, graph, routed, order, options, (&[], |n, _| missing.push(n)), uneven);
     (labels, missing)
+}
+
+pub(crate) fn place_with_continuations(
+    network: &Network,
+    graph: &Graph,
+    routed: &Routed,
+    order: &[Vec<usize>],
+    options: &Options,
+    requests: &[Request],
+    uneven: impl FnMut(usize),
+) -> (Vec<Label>, Vec<Continuation>, Vec<usize>) {
+    let mut missing = Vec::new();
+    let (labels, signs) = layout(network, graph, routed, order, options, (requests, |n, _| missing.push(n)), uneven);
+    (labels, signs, missing)
 }
 
 pub(crate) fn place_with_missing(
@@ -1310,7 +1377,7 @@ mod tests {
         let options = Options::default();
         let mut reasons = [0; 5];
         let start = Instant::now();
-        let labels = layout(net, graph, routed, order, &options, |_, stage| reasons[stage as usize] += 1, |_| {});
+        let (labels, _) = layout(net, graph, routed, order, &options, (&[], |_, stage| reasons[stage as usize] += 1), |_| {});
         let elapsed = start.elapsed();
         let map = Map::assemble(net, graph, routed, order, labels);
         let report = quality::measure(graph, &map);
@@ -1334,7 +1401,7 @@ mod tests {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 result => result.unwrap(),
             };
-            let net: Network = serde_json::from_slice(&bytes).unwrap();
+            let net = crate::canonical_network(serde_json::from_slice(&bytes).unwrap());
             let graph = graph::build(&net).unwrap();
             let mut options = Options::default();
             let route = |opts: &Options| route::lay_out(&graph, &shape::plan(&graph, opts), opts);
@@ -1590,7 +1657,7 @@ mod tests {
     #[test]
     fn moving_a_name_for_a_walk_keeps_it_on_the_station_side_of_the_track() {
         let at = [0., 0.];
-        let mut scene = Obstacles { markers: vec![(0, at)], tracks: vec![] };
+        let mut scene = Obstacles { markers: vec![(0, at)], ..Obstacles::default() };
         let layout = Typeset::new(["A", "", ""], 0.3);
         let fits = |c: &Choice| c.rect.center[0] > 0.75;
         assert!(side_position(0, at, &scene, layout, 0.3, fits).is_some());

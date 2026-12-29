@@ -52,7 +52,7 @@ impl Bend {
         (along(center, right(tangent), -self.side * self.radius), tangent)
     }
 
-    fn append(&self, out: &mut String, shift: f64, record: &mut impl FnMut(Point, f64)) {
+    fn append(&self, out: &mut impl Write, shift: f64, record: &mut impl FnMut(Point, f64)) {
         let a = along(self.enter, right(self.incoming), shift);
         let b = along(self.leave, right(self.outgoing), shift);
         let [x, y] = a.map(Num);

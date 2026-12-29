@@ -30,7 +30,7 @@ export function gesture(view: View, before: Point[], after: Point[]): View {
 }
 
 export const pixelsPerCell = 40
-export type Box = { x: number; y: number; width: number; height: number }
+export type Box = { x: number; y: number; width: number; height: number; origin?: [number, number]; cell?: number }
 
 export function bounds(svg: string): Box {
   const values = /viewBox="([^"]+)"/.exec(svg)?.[1].split(' ').map(Number)
@@ -38,7 +38,23 @@ export function bounds(svg: string): Box {
     throw new Error('Invalid view box')
   }
   const [x, y, width, height] = values
-  return { x, y, width, height }
+  const root = svg.slice(0, svg.indexOf('>'))
+  const origin = /data-origin="([^"]+)"/.exec(root)?.[1].split(' ').map(Number)
+  const cell = Number(/data-cell="([^"]+)"/.exec(root)?.[1])
+  return { x, y, width, height,
+    ...(origin?.length === 2 && origin.every(Number.isFinite) && { origin: [origin[0], origin[1]] }),
+    ...(cell > 0 && Number.isFinite(cell) && { cell }),
+  }
+}
+
+// Express a fixed viewBox or a camera endpoint in the current paint frame.
+export function reframe(box: Box, frame: Box): Box {
+  const [x, y] = box.origin ?? [0, 0]
+  const [u, v] = frame.origin ?? [0, 0]
+  const cell = frame.cell ?? pixelsPerCell
+  const factor = cell / (box.cell ?? pixelsPerCell)
+  return { ...frame, x: box.x * factor + (x - u) * cell, y: box.y * factor + (y - v) * cell,
+    width: box.width * factor, height: box.height * factor }
 }
 
 // The SVG uses xMidYMid meet. Include the margins on the short axis,
@@ -47,9 +63,15 @@ export function projection(box: Box, width: number, height: number, view: View) 
   const scale = Math.min(width / box.width, height / box.height) * view.zoom
   const x = view.x - (box.x + box.width / 2) * scale
   const y = view.y - (box.y + box.height / 2) * scale
-  return { x, y, scale: scale * pixelsPerCell }
+  return { x, y, scale: scale * (box.cell ?? pixelsPerCell), origin: box.origin ?? [0, 0] }
 }
 
 export function toGrid(p: Point, transform: ReturnType<typeof projection>): [number, number] {
-  return [(p.x - transform.x) / transform.scale, (p.y - transform.y) / transform.scale]
+  const [x, y] = transform.origin
+  return [x + (p.x - transform.x) / transform.scale, y + (p.y - transform.y) / transform.scale]
+}
+
+export function fromGrid(at: [number, number], transform: ReturnType<typeof projection>): Point {
+  return { x: transform.x + (at[0] - transform.origin[0]) * transform.scale,
+    y: transform.y + (at[1] - transform.origin[1]) * transform.scale }
 }
