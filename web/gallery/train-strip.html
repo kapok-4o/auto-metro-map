@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Line · Northport Metro</title>
+<style>
+  :root {
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #182d42;
+    background: #f1f5f6;
+    --line: #007768;
+    --muted: #51667a;
+  }
+  body { margin: 0 }
+  main { max-width: 58rem; margin: clamp(1.5rem, 7vh, 5rem) auto; padding: 0 1rem }
+  header, .train-info, .train-controls { display: flex; align-items: center; gap: 1rem }
+  header b {
+    color: white; background: var(--line); border-radius: 50%;
+    width: 3.25rem; line-height: 3.25rem; text-align: center; font-size: 1.8rem;
+  }
+  header small { color: var(--line); font-weight: 700; letter-spacing: .08em; text-transform: uppercase }
+  h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.5rem); letter-spacing: -.04em; line-height: 1.1 }
+  p { margin: 1rem 0 1.5rem; color: var(--muted) }
+  section {
+    overflow: hidden; background: white; border: 1px solid #d3dfe3; border-radius: 1rem;
+    box-shadow: 0 .5rem 2rem #182d4209;
+  }
+  #route {
+    display: block; width: 100%; fill: currentColor; font-size: .46px; font-weight: 650;
+    background: radial-gradient(#dfe9eb .7px, transparent .9px) 50% 50% / 20px 20px;
+  }
+  .train-strip { font-variant-numeric: tabular-nums }
+  .train-info, .train-controls { padding: 1.25rem 1.5rem }
+  .train-info { flex-wrap: wrap; background: #182d42; color: white }
+  .train-simulation {
+    padding: .18rem .6rem; border-radius: .35rem; background: #ffcd66;
+    color: #182d42; font-size: .85rem; font-weight: 700;
+  }
+  .train-label, .train-status { color: #cadae6 }
+  .train-next, .train-eta { font-size: 1.25rem }
+  .train-next { margin-left: .3rem }
+  .train-eta { color: #91ecdb }
+  .train-status { margin-left: auto }
+  button {
+    padding: .65rem .9rem; font: 650 1rem system-ui; color: inherit; background: #edf3f4;
+    border: 0; border-radius: .55rem; cursor: pointer;
+  }
+  [data-play] { min-width: 5.5rem; color: white; background: var(--line) }
+  button:hover { filter: brightness(.92) }
+  :focus-visible { outline: 3px solid #2371c6; outline-offset: 3px }
+  input { flex: 1; min-width: 0; height: 2.25rem; margin: 0; accent-color: var(--line); cursor: pointer }
+  @media (max-width: 42rem) {
+    #route { font-size: .72px }
+    .train-info, .train-controls { padding: 1rem; gap: .65rem; flex-wrap: wrap }
+    .train-info > div { order: 2; flex-basis: 70%; flex-grow: 1 }
+    .train-eta { order: 3 }
+    .train-status, .train-time { font-size: .85rem }
+    input { flex-basis: 100%; order: -1 }
+    .train-time { margin-left: auto }
+  }
+  @media (max-width: 23rem) {
+    .train-status { order: 4; flex-basis: 100% }
+  }
+</style>
+<main>
+  <header>
+    <b>H</b>
+    <div><small>Northport Metro</small><h1>Harbor Line</h1></div>
+  </header>
+  <p>Follow the train from Beacon to Park. Press Play or drag the timeline to explore each stop.</p>
+  <section aria-label="Harbor Line simulation">
+    <svg id="route" viewBox="0 0 21 7" role="img" aria-label="Harbor Line route">
+      <path d="M-1 1 Q3 -1 5 1 T9 4 Q11 6 13 5 T16 8" fill="none" stroke="#dff1f9" stroke-width="1.1"/>
+      <polyline fill="none" stroke="var(--line)" stroke-width=".2" stroke-linejoin="round"/>
+      <g id="stations" text-anchor="middle"></g>
+    </svg>
+    <div id="trip"></div>
+  </section>
+</main>
+<script type="module">
+  import { mountTrainStrip } from '../src/widgets/train-strip.js'
+
+  // Fictional route with one straight track between each pair of stops.
+  const stops = [
+    { name: 'Beacon', at: [2, 4.5] },
+    { name: 'Quay', at: [7, 4.5], travelSeconds: 4, dwellSeconds: 3 },
+    { name: 'Market', at: [10, 1.5], travelSeconds: 6, dwellSeconds: 0 },
+    { name: 'Museum', at: [16, 1.5], travelSeconds: 3, dwellSeconds: 2 },
+    { name: 'Park', at: [19, 4.5], travelSeconds: 5 },
+  ]
+  const layer = document.querySelector('#route')
+  const line = layer.querySelector('polyline')
+  const stations = layer.querySelector('#stations')
+  for (const stop of stops) {
+    const [x, y] = stop.at
+    const point = layer.createSVGPoint()
+    point.x = x
+    point.y = y
+    line.points.appendItem(point)
+    stop.distance = line.getTotalLength()
+    const dot = document.createElementNS(layer.namespaceURI, 'circle')
+    dot.setAttribute('cx', x)
+    dot.setAttribute('cy', y)
+    dot.setAttribute('r', .22)
+    dot.setAttribute('fill', 'white')
+    dot.setAttribute('stroke', '#182d42')
+    dot.setAttribute('stroke-width', .09)
+    const label = document.createElementNS(layer.namespaceURI, 'text')
+    label.setAttribute('x', x)
+    label.setAttribute('y', y + 1.1)
+    label.textContent = stop.name
+    stations.append(dot, label)
+  }
+  const length = line.getTotalLength()
+  for (const stop of stops) stop.progress = stop.distance / length
+  function sample(progress) {
+    const { x, y } = line.getPointAtLength(progress * length)
+    const track = Math.min(stops.findLastIndex(s => s.progress <= progress), stops.length - 2)
+    const [x1, y1] = stops[track].at
+    const [x2, y2] = stops[track + 1].at
+    const size = Math.hypot(x2 - x1, y2 - y1)
+    return { at: [x, y], tangent: [(x2 - x1) / size, (y2 - y1) / size], track }
+  }
+  mountTrainStrip(document.querySelector('#trip'), { layer, stops, sample })
+</script>
+</html>

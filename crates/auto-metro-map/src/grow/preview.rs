@@ -28,9 +28,12 @@ impl Scene {
     fn conflicts(&self, c: &Course) -> usize {
         let a = c.path[0];
         let b = c.path[c.path.len() - 1];
-        let strokes: Vec<_> = c.path.array_windows().map(|&[p, q]| Stroke::new(p, q, INK)).collect();
-        let markers =
-            self.markers.iter().filter(|&&m| m != a && m != b && strokes.iter().any(|s| s.gap(m) <= MARKER + INK + EPS)).count();
+        let strokes: Vec<_> = c.path.array_windows().map(|&[p, q]| Stroke::new(p, q, self.ink)).collect();
+        let markers = self
+            .markers
+            .iter()
+            .filter(|&&m| m != a && m != b && strokes.iter().any(|s| s.gap(m) <= self.marker + self.ink + EPS))
+            .count();
         let names = self.signs.iter().filter(|l| strokes.iter().any(|&s| l.hits(s))).count();
         let tracks = self
             .tracks
@@ -228,7 +231,7 @@ impl Scene {
                     continue;
                 }
                 for &[p, q] in t.points.array_windows() {
-                    let other = Stroke::new(p, q, INK);
+                    let other = Stroke::new(p, q, self.ink);
                     other_hops.push(other);
                     local.tracks.push(other);
                 }
@@ -243,7 +246,7 @@ impl Scene {
             for t in adjacent {
                 broken |= awkward(&t.points);
                 for &[p, q] in t.points.array_windows() {
-                    let stroke = Stroke::new(p, q, INK);
+                    let stroke = Stroke::new(p, q, self.ink);
                     broken |= other_hops.iter().any(|&s| crosses(s, stroke));
                     other_hops.push(stroke);
                 }
@@ -254,9 +257,9 @@ impl Scene {
                 && !local.tracks.iter().any(|&t| sign.hits(t))
                 && !local.signs.iter().any(|&s| sign.overlaps(s))
                 && !local.markers.iter().any(|&p| sign.hides(p))
-                && sign.sight.len >= MARKER - EPS
+                && sign.sight.len >= self.marker - EPS
                 && map.tracks[first + lo..first + hi].iter().all(|t| {
-                    local.accepts(&t.points) && t.points.array_windows().all(|&[p, q]| !sign.hits(Stroke::new(p, q, INK)))
+                    local.accepts(&t.points) && t.points.array_windows().all(|&[p, q]| !sign.hits(Stroke::new(p, q, self.ink)))
                 })
             {
                 continue;
@@ -279,7 +282,7 @@ impl Scene {
             });
             let touches_ink = local.tracks.iter().any(|&t| sign.hits(t))
                 || map.tracks[first + lo..first + hi].iter().any(|t| {
-                    !local.accepts(&t.points) || t.points.array_windows().any(|&[a, b]| sign.hits(Stroke::new(a, b, INK)))
+                    !local.accepts(&t.points) || t.points.array_windows().any(|&[a, b]| sign.hits(Stroke::new(a, b, self.ink)))
                 });
             let mut attempts = 0;
             'sites: for r in [0., 0.5, 0.96, 0.75, 0.25, 0.625, 0.875, 0.375, 0.125] {
@@ -362,9 +365,9 @@ impl Scene {
                             }
                             paper.tracks.truncate(old_len);
                             for c in [prev, next] {
-                                paper
-                                    .tracks
-                                    .extend(c.path.array_windows().filter(|[a, b]| a != b).map(|&[a, b]| Stroke::new(a, b, INK)));
+                                paper.tracks.extend(
+                                    c.path.array_windows().filter(|[a, b]| a != b).map(|&[a, b]| Stroke::new(a, b, self.ink)),
+                                );
                             }
                             if paper.tracks[old_len..]
                                 .iter()
@@ -401,13 +404,15 @@ impl Scene {
         let mut finished = self.clone();
         finished
             .tracks
-            .extend(map.tracks[first..].iter().flat_map(|t| t.points.array_windows()).map(|&[a, b]| Stroke::new(a, b, INK)));
+            .extend(map.tracks[first..].iter().flat_map(|t| t.points.array_windows()).map(|&[a, b]| Stroke::new(a, b, self.ink)));
         let old_signs = finished.signs.len();
+        // The draft labels can all fit while a forced hop still cuts
+        // through an old name. Check those hops before accepting the preview.
         let mut clear = true;
         for &(i, j) in drafts {
             let at = self.markers[j];
             let sign = Sign::new(at, &map.labels[i], self.size);
-            if map.labels[i].text[0].trim().is_empty() || !finished.tracks.iter().any(|&t| sign.hits(t)) {
+            if map.labels[i].text[0].trim().is_empty() {
                 continue;
             }
             finished.signs.extend(
@@ -416,10 +421,138 @@ impl Scene {
                     .filter(|&&(k, _)| k != i && !map.labels[k].text[0].trim().is_empty())
                     .map(|&(k, n)| Sign::new(self.markers[n], &map.labels[k], self.size)),
             );
-            clear &= finished.place(at, &mut map.labels[i]).is_some();
+            if finished.tracks.iter().any(|&t| sign.hits(t)) || finished.signs.iter().any(|&other| sign.overlaps(other)) {
+                clear &= finished.place(at, &mut map.labels[i]).is_some();
+            }
             finished.signs.truncate(old_signs);
         }
+        for &(i, j) in drafts {
+            if !map.labels[i].text[0].trim().is_empty() {
+                finished.signs.push(Sign::new(self.markers[j], &map.labels[i], self.size));
+            }
+        }
+        for k in first..map.tracks.len() {
+            let path = &map.tracks[k].points;
+            if self.accepts(path) {
+                continue;
+            }
+            let mut paper = self.clone();
+            paper.signs.clone_from(&finished.signs);
+            let mut others = Vec::new();
+            for (j, t) in map.tracks.iter().enumerate().skip(first) {
+                if j != k {
+                    others.extend(t.points.array_windows().map(|&[p, q]| Stroke::new(p, q, self.ink)));
+                }
+            }
+            paper.tracks.extend_from_slice(&others);
+            let incoming = (k > first).then(|| {
+                let &[p, q] = map.tracks[k - 1].points.last_chunk().unwrap();
+                sub(q, p)
+            });
+            let outgoing = map.tracks.get(k + 1).map(|t| sub(t.points[1], t.points[0]));
+            let a = path[0];
+            let b = *path.last().unwrap();
+            let detour = paper.bypass(a, b, &others, incoming, outgoing).or_else(|| {
+                let mut paths = vec![];
+                paper.walk(&[a], b, 1, &mut paths, incoming, true);
+                let fits = |c: &Course| {
+                    !c.crosses(&others)
+                        && incoming.is_none_or(|d| turn(d, c.first()).is_finite())
+                        && outgoing.is_none_or(|d| turn(c.last(), d).is_finite())
+                };
+                paths.retain(fits);
+                if paths.is_empty() {
+                    paper.walk(&[b], a, 1, &mut paths, outgoing.map(|d| scale(d, -1.)), true);
+                    for c in &mut paths {
+                        c.path.reverse();
+                    }
+                    paths.retain(fits);
+                }
+                paths.into_iter().min_by(|a, b| a.score.total_cmp(&b.score))
+            });
+            if let Some(c) = detour {
+                map.tracks[k].points = c.path;
+            } else {
+                clear = false;
+            }
+        }
         clear
+    }
+
+    // A continuous row of names can be wider than the entire length
+    // budget for a short hop. Try crossing just beyond either end of
+    // that row. The short diagonal legs keep the approaches independent
+    // of the direction of the bypass.
+    fn bypass(&self, a: Point, b: Point, others: &[Stroke], incoming: Option<Point>, outgoing: Option<Point>) -> Option<Course> {
+        let mut best = None;
+        let mut score = f64::INFINITY;
+        for axis in [DIR[0], DIR[2], DIR[1], DIR[7]] {
+            let along = normal(axis);
+            let projection = |p| dot(p, axis);
+            let mut span = [projection(a).min(projection(b)), projection(a).max(projection(b))];
+            let lo = dot(a, along).min(dot(b, along));
+            let hi = dot(a, along).max(dot(b, along));
+            let mut intervals: Vec<_> = self
+                .signs
+                .iter()
+                .filter_map(|l| {
+                    let y = dot(l.center, along);
+                    if y + l.extent(along) < lo || y - l.extent(along) > hi {
+                        return None;
+                    }
+                    let x = projection(l.center);
+                    let r = l.extent(axis) + self.ink + 0.01;
+                    Some([x - r, x + r])
+                })
+                .collect();
+            intervals.sort_by(|l, r| l[0].total_cmp(&r[0]));
+            for &[x, y] in &intervals {
+                if x <= span[1] && y > span[1] {
+                    span[1] = y;
+                }
+            }
+            for &[x, y] in intervals.iter().rev() {
+                if y >= span[0] && x < span[0] {
+                    span[0] = x;
+                }
+            }
+            for edge in span {
+                let sign = (edge - projection(a)).signum();
+                for pad in [0., 0.25, 0.5, 1.] {
+                    let lane = edge + sign * pad;
+                    let arm = |p, d: f64| {
+                        let length = lane - projection(p);
+                        let q = add(p, scale(axis, length));
+                        let u = add(p, scale(axis, d.abs() * sign));
+                        (add(u, scale(along, d)), add(q, scale(along, d)))
+                    };
+                    for left in [0., 0.35, -0.35, 0.65, -0.65] {
+                        let (p, u) = arm(a, left);
+                        for right in [0., 0.35, -0.35, 0.65, -0.65] {
+                            let (q, v) = arm(b, right);
+                            let mut path = vec![a];
+                            if left != 0. {
+                                path.push(p);
+                            }
+                            path.extend([u, v]);
+                            if right != 0. {
+                                path.push(q);
+                            }
+                            path.push(b);
+                            let c = Course::new(path);
+                            let cost = c.score
+                                + incoming.map_or(0., |d| turn(d, c.first()))
+                                + outgoing.map_or(0., |d| turn(c.last(), d));
+                            if cost < score && !c.crosses(others) && self.accepts(&c.path) {
+                                best = Some(c);
+                                score = cost;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best
     }
 
     fn place_or_offset(&self, p: Point, label: &mut Label) -> Sign {
@@ -451,7 +584,7 @@ impl Scene {
     fn force(&mut self, map: &mut Map, stops: &[Stop], c: &Course) {
         let service = map.lines.len() - 1;
         let first = self.tracks.len();
-        self.tracks.extend(c.path.array_windows().map(|&[a, b]| Stroke::new(a, b, INK)));
+        self.tracks.extend(c.path.array_windows().map(|&[a, b]| Stroke::new(a, b, self.ink)));
         let mut lengths = vec![0.];
         let mut total = 0.;
         for t in &self.tracks[first..] {

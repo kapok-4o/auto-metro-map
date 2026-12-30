@@ -4,11 +4,12 @@
 
 use auto_metro_map::{
     grow::{self, NewLine, Stop},
-    lay_out,
+    lay_out_detailed,
     model::{Label, MapStation, Point},
-    svg, Map, Network, Options,
+    svg, Error, LayoutError, Map, Network, Options,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::cell::RefCell;
 
 thread_local! {
@@ -33,24 +34,52 @@ pub extern "C" fn result_len() -> usize {
     RESULT.with_borrow(Vec::len)
 }
 
-fn call<T: for<'de> Deserialize<'de>>(input: *mut u8, len: usize, run: impl FnOnce(T) -> Result<Vec<u8>, String>) -> *const u8 {
+fn message(error: impl ToString) -> Value {
+    json!({ "error": error.to_string() })
+}
+
+fn call<T: for<'de> Deserialize<'de>>(input: *mut u8, len: usize, run: impl FnOnce(T) -> Result<Vec<u8>, Value>) -> *const u8 {
     // Compare the handle instead of reconstructing a Vec from a caller's pointer.
     let result = INPUT.with_borrow(|bytes| {
         if input.cast_const() != bytes.as_ptr() || len != bytes.len() {
-            return Err("Invalid input buffer".into());
+            return Err(message("Invalid input buffer"));
         }
-        serde_json::from_slice(bytes).map_err(|e| e.to_string()).and_then(run)
+        serde_json::from_slice(bytes).map_err(message).and_then(run)
     });
     RESULT.with_borrow_mut(|bytes| {
-        *bytes = result.unwrap_or_else(|error| serde_json::json!({ "error": error }).to_string().into_bytes());
+        *bytes = result.unwrap_or_else(|error| error.to_string().into_bytes());
         bytes.as_ptr()
     })
 }
 
-fn encode(map: Map) -> Result<Vec<u8>, String> {
-    serde_json::to_vec(&map).map_err(|e| e.to_string())
+fn layout_error(error: LayoutError) -> Value {
+    match error {
+        LayoutError::Input(error) => {
+            let code = match error {
+                Error::UnknownStation { .. } => "unknown_station",
+                Error::DuplicateId(_) => "duplicate_id",
+                Error::Empty => "empty_network",
+                Error::InvalidAspectRatio => "invalid_aspect_ratio",
+                Error::InvalidLabelScales => "invalid_label_scales",
+                Error::InvalidCut(_) => "invalid_cut",
+                Error::HubLayout { ref station, directions } => {
+                    return json!({ "error": error.to_string(), "code": "hub_layout", "station": station, "directions": directions });
+                }
+                Error::SplitStationEdit => "split_station_edit",
+                Error::NoLayout => "no_layout",
+            };
+            json!({ "error": error.to_string(), "code": code })
+        }
+        LayoutError::Invalid(report) => {
+            // Keep the original lay_out message without exposing the full report.
+            let hard_errors: Value = report.hard_errors().collect();
+            json!({ "error": Error::NoLayout.to_string(), "code": "invalid_layout", "hard_errors": hard_errors })
+        }
+    }
 }
 
+/// Layout failures include a stable code alongside the human-readable error.
+/// Only rejected drawings include nonzero counts by rule in hard_errors.
 #[no_mangle]
 pub extern "C" fn layout(input: *mut u8, len: usize) -> *const u8 {
     #[derive(Deserialize)]
@@ -59,7 +88,10 @@ pub extern "C" fn layout(input: *mut u8, len: usize) -> *const u8 {
         #[serde(default)]
         options: Options,
     }
-    call(input, len, |r: Request| encode(lay_out(&r.network, &r.options).map_err(|e| e.to_string())?))
+    call(input, len, |r: Request| {
+        let layout = lay_out_detailed(&r.network, &r.options).map_err(layout_error)?;
+        serde_json::to_vec(&layout.map).map_err(message)
+    })
 }
 
 #[derive(Deserialize)]
@@ -131,6 +163,7 @@ fn grow_map(request: Addition) -> Result<Vec<u8>, String> {
             serde_json::to_vec(&Preview { map, level, compromised: level == 5, blockages, pending_label_tiers })
                 .map_err(|e| e.to_string())
         }
+        Err(grow::PreviewError::Input(e @ Error::SplitStationEdit)) => Ok(layout_error(e.into()).to_string().into_bytes()),
         Err(grow::PreviewError::Input(e)) => Err(e.to_string()),
         Err(grow::PreviewError::InvisibleHop { from }) => Ok(serde_json::json!({
             "error": "No visible track between stops", "from": from, "to": from + 1
@@ -144,7 +177,7 @@ fn grow_map(request: Addition) -> Result<Vec<u8>, String> {
 /// and optionally an exact grid position for one placed by hand.
 #[no_mangle]
 pub extern "C" fn add_line(input: *mut u8, len: usize) -> *const u8 {
-    call(input, len, grow_map)
+    call(input, len, |request| grow_map(request).map_err(message))
 }
 
 /// Accept a plain map as before, with optional theme and text size fields.
@@ -165,4 +198,97 @@ pub extern "C" fn render(input: *mut u8, len: usize) -> *const u8 {
         }
         Ok(svg::render(&r.map, &theme).into_bytes())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny() -> Network {
+        serde_json::from_str(include_str!("../../../examples/tiny.json")).unwrap()
+    }
+
+    fn with_unserved_stations(ids: &[&str]) -> Network {
+        let mut network = tiny();
+        for &id in ids {
+            network.stations.push(auto_metro_map::model::Station { id: id.into(), ..Default::default() });
+        }
+        network
+    }
+
+    fn draw(request: &Value) -> Vec<u8> {
+        let bytes = serde_json::to_vec(request).unwrap();
+        let input = alloc(bytes.len());
+        INPUT.with_borrow_mut(|buf| buf.copy_from_slice(&bytes));
+        let output = layout(input, bytes.len());
+        RESULT.with_borrow(|buf| {
+            assert_eq!(output, buf.as_ptr());
+            assert_eq!(result_len(), buf.len());
+            buf.clone()
+        })
+    }
+
+    fn failure(request: Value) -> Value {
+        serde_json::from_slice(&draw(&request)).unwrap()
+    }
+
+    #[test]
+    fn duplicate_id_keeps_the_message_and_identifies_the_error() {
+        let mut network = tiny();
+        network.stations.push(network.stations[0].clone());
+        let reply = failure(json!({ "network": network }));
+        assert_eq!(reply, json!({ "error": "the id a is used twice", "code": "duplicate_id" }));
+    }
+
+    #[test]
+    fn unknown_station_identifies_the_line_and_station() {
+        let mut network = tiny();
+        network.lines[0].paths[0][0] = "unknown".into();
+        let reply = failure(json!({ "network": network }));
+        assert_eq!(
+            reply,
+            json!({
+                "error": "line 1 calls at unknown, which is not in the station list",
+                "code": "unknown_station"
+            })
+        );
+    }
+
+    #[test]
+    fn invalid_aspect_ratio_is_an_input_error() {
+        let reply = failure(json!({ "network": tiny(), "options": { "target_aspect_ratio": 0 } }));
+        assert_eq!(
+            reply,
+            json!({
+                "error": "the target aspect ratio must be positive and finite",
+                "code": "invalid_aspect_ratio"
+            })
+        );
+    }
+
+    #[test]
+    fn rejected_candidate_only_reports_nonzero_hard_errors() {
+        let reply = failure(json!({ "network": with_unserved_stations(&["unserved"]) }));
+        assert_eq!(
+            reply,
+            json!({
+                "error": "no layout fits this network",
+                "code": "invalid_layout",
+                "hard_errors": { "missing_stations": 1 }
+            })
+        );
+    }
+
+    #[test]
+    fn tiny_matches_the_original_map_bytes_after_a_failure() {
+        let network = tiny();
+        let original = auto_metro_map::lay_out(&network, &Options::default()).unwrap();
+        let expected = serde_json::to_vec(&original).unwrap();
+        let request = json!({ "network": network });
+        assert_eq!(draw(&request), expected);
+        let invalid = with_unserved_stations(&["unserved", "isolated"]);
+        let reply = failure(json!({ "network": invalid }));
+        assert_eq!(reply["hard_errors"], json!({ "missing_stations": 2 }));
+        assert_eq!(draw(&request), expected);
+    }
 }

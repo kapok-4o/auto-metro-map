@@ -4,16 +4,17 @@ import { newLine, appendStop, stationName } from './editor.ts'
 import { useDrawing } from './useDrawing.ts'
 import { fit, zoomAt } from './view.ts'
 import type { Source } from './worker.ts'
-import { chooseLocale, cityName, languageName } from './language.ts'
-import { copy, explain } from './copy.ts'
+import { chooseLocale, cityName, languageName, locales } from './language.ts'
+import { copy, explain, setDocumentLocale } from './copy.ts'
 import { download, pngOptions, pngScales } from './export.ts'
 import type { PngScale } from './export.ts'
 import { paperPresets } from './engine.ts'
 import { Icon, Logo } from './Icon.tsx'
+import { Omissions } from './Omissions.tsx'
 import { Viewport } from './Viewport.tsx'
 import './styles.css'
 
-const examples = import.meta.glob<string>('../../examples/*.json', { eager: true, query: '?url', import: 'default' })
+const examples = import.meta.glob<string>('../../examples/{chengdu,london,tiny,vienna}.json', { eager: true, query: '?url', import: 'default' })
 const cities = new Map(Object.entries(examples).map(([file, url]) => [
   file.split('/').pop()!.slice(0, -5), new URL(url, document.baseURI).href,
 ]))
@@ -33,9 +34,9 @@ function Slider({ label, value, min, max, unit, change }: {
 function App() {
   const [locale, setLocale] = useState(() => chooseLocale(navigator.languages.length ? navigator.languages : [navigator.language]))
   const t = copy[locale]
-  const { project, shown, result, draft, edit, ready, confirm, undo, select, change,
+  const { project, shown, result, draft, edit, ready, confirm, undo, redo, canUndo, canRedo, select, change,
     problem, setProblem, pending } = useDrawing(initial)
-  const { options, source, lines } = project
+  const { options, source } = project
   const [geo, setGeo] = useState(false)
   const [view, setView] = useState(fit)
   const [selected, setSelected] = useState<string>()
@@ -50,7 +51,11 @@ function App() {
   const city = shown?.project.source.city
   const title = city ? cityName(city, locale) : result?.map.name || t.map
   const disabled = pending || saving || !result
-  const station = result?.map.stations.find(s => s.id === selected)
+  const historyDisabled = saving || (!draft && pending)
+  const markers = result?.map.stations.filter(s => s.id === selected) ?? []
+  const station = markers[0]
+  const services = [...new Set(markers.flatMap(s => s.lines))]
+  const extraMarkers = result?.map.station_groups?.reduce((n, group) => n + group.length - 1, 0) ?? 0
   const original = result?.network.stations.find(s => s.id === selected)
   const selectedPaper = papers.find(key => paperPresets[key] === options.target_aspect_ratio) ?? 'city'
   const aspect = result?.map.aspect
@@ -64,10 +69,7 @@ function App() {
     else if (image && stage.current) image.style.height = `${stage.current.clientHeight}px`
   }, [shown])
 
-  useEffect(() => {
-    document.title = t.title
-    document.documentElement.lang = locale
-  }, [locale, t])
+  useEffect(() => setDocumentLocale(document, locale), [locale])
 
   useEffect(() => {
     setView(fit)
@@ -78,6 +80,29 @@ function App() {
     setGeo(false)
     setView(fit)
   }, [shown?.project.options.target_aspect_ratio])
+
+  function step(action: () => void) {
+    setSelected(undefined)
+    action()
+  }
+
+  useEffect(() => {
+    function keyDown(event: KeyboardEvent) {
+      if (historyDisabled || event.defaultPrevented || event.isComposing || event.altKey) return
+      if (!event.ctrlKey && !event.metaKey) return
+      const target = event.target
+      if (target instanceof Element && (target.closest('input, textarea, select') ||
+          target instanceof HTMLElement && target.isContentEditable)) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && !(key === 'y' && event.ctrlKey && !event.shiftKey)) return
+      const forward = event.shiftKey || key === 'y'
+      if (forward ? !canRedo : !canUndo) return
+      event.preventDefault()
+      step(forward ? redo : undo)
+    }
+    window.addEventListener('keydown', keyDown)
+    return () => window.removeEventListener('keydown', keyDown)
+  })
 
   function open(files: FileList | null) {
     if (!files?.length) return
@@ -106,6 +131,27 @@ function App() {
     else setSelected(id)
   }
 
+  function startLine() {
+    if (!result || disabled) return
+    setGeo(false)
+    setSelected(undefined)
+    setPanel(null)
+    if (extraMarkers) return setProblem({ code: 'split', field: '' })
+    edit(newLine(result.map, locale))
+  }
+
+  const historyButtons = <div className="segments">
+    <button title={t.undo} aria-label={t.undo} aria-keyshortcuts="Control+z Meta+z"
+      disabled={historyDisabled || !canUndo} onClick={() => step(undo)}>
+      <Icon name="undo" />{draft && <span className="wide">{t.undo}</span>}
+    </button>
+    <button title={t.redo} aria-label={t.redo} aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y"
+      disabled={historyDisabled || !canRedo} onClick={() => step(redo)}>
+      <span style={{ display: 'flex', transform: 'scaleX(-1)' }}><Icon name="undo" /></span>
+      {draft && <span className="wide">{t.redo}</span>}
+    </button>
+  </div>
+
   const zoom = <div className="zoom">
     <button title={t.minus} aria-label={t.minus} disabled={view.zoom <= 0.25}
       onClick={() => setView(v => zoomAt(v, fit, 0.8))}><Icon name="minus" /></button>
@@ -118,7 +164,7 @@ function App() {
 
   return <div className="app" data-dark={options.dark}
     onKeyDown={event => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
       if (panel) {
         const toggle = panel === 'options' ? settingsToggle : exportToggle
         setPanel(null)
@@ -138,13 +184,13 @@ function App() {
       setDropping(false)
       open(event.dataTransfer.files)
     }}>
-    <main ref={stage} onPointerDown={() => setPanel(null)}>
+    <main ref={stage} onPointerDown={() => setPanel(null)} onFocus={() => setPanel(null)}>
       {shown && result && <Viewport key={shown.project.source.key} {...{ result, geo, draft, ready, locale, title, view, setView, pick }}
-        fixed={draft && shown.result.svg} />}
+        lineAction={draft ? ready ? confirm : undefined : startLine} fixed={draft && shown.result.svg} />}
       {station && result && <section className="station" aria-live="polite">
         <div>
           <h2>{stationName(result.map, station.id, original?.names?.[result.language] || original?.name || '')}</h2>
-          <ul>{station.lines.map(i => {
+          <ul>{services.map(i => {
             const line = result.map.lines[i]
             return <li key={i}><i style={{ backgroundColor: line.color }} />{line.name || line.short}</li>
           })}</ul>
@@ -160,6 +206,9 @@ function App() {
         <button aria-label={t.close} onClick={() => setProblem(undefined)}><Icon name="close" /></button>
       </div>}
     </main>
+    <div aria-live="polite">
+      {shown?.project.source === source && result && <Omissions result={result} locale={locale} />}
+    </div>
     <footer>
       <input hidden ref={input} type="file" accept=".json,application/json" onChange={event => {
         open(event.target.files)
@@ -172,8 +221,8 @@ function App() {
         </div>
         {zoom}
         <button onClick={() => edit()}>{t.cancel}</button>
-        <button disabled={!draft.stops.length} onClick={undo}><Icon name="undo" />{t.undo}</button>
-        <button className="primary" disabled={!ready} onClick={confirm}>{t.done}</button>
+        {historyButtons}
+        <button className="primary" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!ready} onClick={confirm}>{t.done}</button>
       </div> : <div className="bar">
         <div className="brand" title={t.title}><Logo /></div>
         <label className="select city">
@@ -194,17 +243,9 @@ function App() {
           onClick={() => { setGeo(!geo); setPanel(null) }}>
           <Icon name={geo ? 'route' : 'globe'} />{geo ? t.diagram : t.geo}
         </button>
-        <button className="primary add" disabled={disabled} onClick={() => {
-          if (!result) return
-          setGeo(false)
-          setSelected(undefined)
-          setPanel(null)
-          edit(newLine(result.map, locale))
-        }}><Icon name="plus" />{t.add}</button>
-        {!!lines.length && <button title={t.undo} aria-label={t.undo} disabled={disabled} onClick={() => {
-          setSelected(undefined)
-          undo()
-        }}><Icon name="undo" /></button>}
+        <button className="primary add" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={disabled}
+          onClick={startLine}><Icon name="plus" />{t.add}</button>
+        {historyButtons}
         {zoom}
         <button ref={settingsToggle} title={t.options} aria-label={t.options} aria-expanded={panel === 'options'}
           aria-controls="options" onClick={() => setPanel(panel === 'options' ? null : 'options')}>
@@ -218,9 +259,13 @@ function App() {
       <section className="sheet" id="options" hidden={panel !== 'options'} aria-label={t.options}>
         <div className="actions">
           <button onClick={() => input.current?.click()}><Icon name="upload" />{t.open}</button>
-          <button title={t.language} onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}>
-            <Icon name="globe" /><span lang={locale === 'zh' ? 'en' : 'zh'}>{locale === 'zh' ? 'English' : '中文'}</span>
-          </button>
+          <span className="select">
+            <select title={t.language} aria-label={t.language} value={locale}
+              onChange={event => setLocale(chooseLocale([event.currentTarget.value]))}>
+              {Object.entries(locales).map(([code, name]) => <option key={code} value={code} lang={code}>{name}</option>)}
+            </select>
+            <Icon name="chevron" />
+          </span>
         </div>
         <label>
           <span>{t.paper}</span>
@@ -279,10 +324,10 @@ function App() {
         </div>
       </section>
       <div className="credits">
-        {result && <span className="wide">{t.counts(result.map.lines.length, result.map.stations.length)}</span>}
+        {result && <span className="wide">{t.counts(result.map.lines.length, result.map.stations.length - extraMarkers)}</span>}
         {!city && result?.map.attribution && <span>{result.map.attribution}</span>}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-          {t.data} © OpenStreetMap contributors · ODbL
+          {t.data} © {t.contributors} · ODbL
         </a>
         <a href="https://github.com/kapok-4o/auto-metro-map" target="_blank" rel="noreferrer">{t.code}</a>
       </div>

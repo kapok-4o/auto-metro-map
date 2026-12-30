@@ -58,6 +58,121 @@ impl Case {
     fn report(&self) -> Report {
         measure_network(&self.net, &self.graph, &self.map)
     }
+
+    fn paper(&self, page_cells: Point) -> PaperMetrics {
+        let before = serde_json::to_vec(&self.map).unwrap();
+        let size = page_cells.map(|d| d * crate::svg::DEFAULT_SCALE);
+        let metrics = Centre::from_graph(&self.net, &self.graph).measure(&self.map, size);
+        assert_eq!(serde_json::to_vec(&self.map).unwrap(), before);
+        metrics
+    }
+}
+
+fn clean_report(stations: usize, hops: usize) -> Report {
+    Report { stations, hops, labelled: stations, horizontal_ratio: 1., worst_detour: 1., spacing: 1., ..Report::default() }
+}
+
+#[test]
+fn each_hard_error_has_one_key_and_costs_a_thousand_points() {
+    type Inject = fn(&mut Report);
+    let cases: &[(&str, Inject)] = &[
+        ("missing_stations", |r| r.missing_stations = 1),
+        ("duplicate_stations", |r| r.duplicate_stations = 1),
+        ("extra_stations", |r| r.extra_stations = 1),
+        ("wrong_station_lines", |r| r.wrong_station_lines = 1),
+        ("wrong_labels", |r| r.wrong_labels = 1),
+        ("missing_hops", |r| r.missing_hops = 1),
+        ("extra_hops", |r| r.extra_hops = 1),
+        ("off_axis_segments", |r| r.off_axis_segments = 1),
+        ("station_hits", |r| r.station_hits = 1),
+        ("track_overlaps", |r| r.track_overlaps = 1),
+        ("false_crossings", |r| r.false_crossings = 1),
+        ("touching_corners", |r| r.touching_corners = 1),
+        ("label_track_overlaps", |r| r.label_track_overlaps = 1),
+        ("label_marker_overlaps", |r| r.label_marker_overlaps = 1),
+        ("label_label_overlaps", |r| r.label_label_overlaps = 1),
+        ("ambiguous_labels", |r| r.ambiguous_labels = 1),
+        ("ambiguous_continuations", |r| r.ambiguous_continuations = 1),
+        ("acute_angles", |r| r.acute_angles = 1),
+        ("wrong_station_order", |r| r.wrong_station_order = 1),
+    ];
+    let mut clean = clean_report(3, 2);
+    clean.finish();
+    assert_eq!(clean.score, 100.);
+    assert_eq!(clean.hard_errors().next(), None);
+
+    for &(key, inject) in cases {
+        let mut r = clean.clone();
+        inject(&mut r);
+        r.finish();
+        assert_eq!(r.hard_errors().collect::<Vec<_>>(), [(key, 1)], "{key}");
+        assert_eq!(r.hard_violations, 1, "{key}");
+        assert_eq!(clean.score - r.score, 1000., "{key}");
+    }
+}
+
+#[test]
+fn hard_penalties_count_occurrences_across_categories() {
+    let mut r = Report { missing_hops: 2, extra_hops: 1, ..clean_report(3, 2) };
+    r.finish();
+    assert_eq!(r.hard_violations, 3);
+    assert_eq!(r.score, -2900.);
+}
+
+#[test]
+fn bends_transfers_missing_names_and_lane_changes_have_separate_costs() {
+    let mut r = Report { bends: 6, bends_at_interchanges: 4, labelled: 7, parallel_crossings: 3, ..clean_report(10, 12) };
+    r.finish();
+    // The four transfer bends are already in the six bends, and incur a surcharge.
+    // 100 - 18 × 6/18 - 4 × 4/16 - 10 × 3/10 - 4 × 3/15 = 89.2.
+    assert!((r.score - 89.2).abs() < 1e-10, "score = {}", r.score);
+}
+
+#[test]
+fn detours_ring_spacing_and_direction_use_their_own_scales() {
+    let mut r = Report {
+        worst_detour: 2.,
+        detours_over_1_5: 2,
+        ring_error: 22.5,
+        spacing: 2.,
+        direction_error: 60.,
+        ..clean_report(8, 8)
+    };
+    r.finish();
+    // 100 - 6 × 1/2 - 6 × 2/10 - 15 × 1/3 - 14 × 1/2 - 12 × 60/180 = 79.8.
+    assert!((r.score - 79.8).abs() < 1e-10, "score = {}", r.score);
+}
+
+#[test]
+fn tilted_names_are_weighted_by_coverage_and_flips_by_hops() {
+    let mut r = Report { labelled: 6, horizontal_ratio: 4. / 6., label_flips: 2, ..clean_report(8, 6) };
+    r.finish();
+    // Two missing names, two tilted names and two flips cost 2.5, 0.75 and 0.5.
+    assert!((r.score - 96.25).abs() < 1e-10, "score = {}", r.score);
+}
+
+#[test]
+fn diagnostics_do_not_change_the_score() {
+    let mut base = Report { bends: 2, ..clean_report(3, 2) };
+    base.finish();
+    for (key, mut r) in [
+        ("short_bends", Report { short_bends: 1, ..base.clone() }),
+        ("near_parallel", Report { near_parallel: 1.5, ..base.clone() }),
+        ("added_crossings", Report { added_crossings: 1, ..base.clone() }),
+    ] {
+        r.finish();
+        assert_eq!(r.score, base.score, "{key}");
+        assert_eq!(r.hard_violations, 0, "{key}");
+        assert_eq!(r.hard_errors().next(), None, "{key}");
+    }
+}
+
+#[test]
+fn score_is_finite_without_stations_or_hops() {
+    let mut r = Report::default();
+    r.finish();
+    assert!(r.score.is_finite());
+    assert_eq!(r.score, 100.);
 }
 
 #[test]
@@ -335,6 +450,101 @@ fn lanes_at_a_fork_follow_their_exits() {
 }
 
 #[test]
+fn paper_longest_tenth_rounds_up_after_ten_distinct_hops() {
+    let points = [0., 1., 2., 4., 7., 11., 16., 22., 29., 37., 46., 65.].map(|x| [x, 0.]);
+    let path = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    let sorted = [1., 2., 3., 4., 5., 6., 7., 8., 9., 11., 19.];
+    // Ten hops: 11 / ((5 + 6) / 2). Eleven hops: ((19 + 11) / 2) / 6.
+    for (hops, middle, ratio) in [(10, 5.5, 2.), (11, 6., 2.5)] {
+        assert_eq!(median(&sorted[..hops]), Some(middle));
+        let mut c = Case::new(&points[..=hops], &[&path[..=hops], &[1, 0]]);
+        // The first course is 5 + 1 + 5, despite its one-cell chord.
+        c.map.tracks[0].points = vec![[0., 0.], [0., 5.], [1., 5.], [1., 0.]];
+        assert_eq!(c.paper([80., 20.]).long_hop_ratio, ratio, "{hops} hops");
+
+        // A longer return course (10 + 1 + 10) must neither replace the
+        // shorter one nor contribute another hop, in either track order.
+        c.map.tracks[0].lines = vec![0];
+        c.map.tracks.push(Track { points: vec![[1., 0.], [1., -10.], [0., -10.], [0., 0.]], lines: vec![1] });
+        assert_eq!(c.paper([80., 20.]).long_hop_ratio, ratio, "{hops} hops plus return");
+        c.map.tracks.reverse();
+        assert_eq!(c.paper([80., 20.]).long_hop_ratio, ratio, "{hops} hops reversed");
+    }
+}
+
+#[test]
+fn paper_has_no_ratio_without_finite_hop_lengths() {
+    assert_eq!(median(&[]), None);
+    let mut c = Case::new(&[[0., 0.], [1., 0.]], &[&[0, 1]]);
+    // Both legs are finite, but their sum overflows.
+    c.map.tracks[0].points.insert(1, [0., f64::MAX]);
+    assert_eq!(c.paper([8., 6.]).long_hop_ratio, 0.);
+}
+
+#[test]
+fn paper_triangle_share_uses_both_page_dimensions() {
+    let [a, b, c] = [[1., 1.], [3., 4.], [5., 1.]];
+    let triangle = Case::new(&[a, b, c], &[]);
+    // Base 4 and height 3 give six square cells.
+    assert_eq!(triangle.paper([4., 3.]).centre_area, 0.5);
+    assert_eq!(triangle.paper([8., 3.]).centre_area, 0.25);
+    assert_eq!(triangle.paper([8., 6.]).centre_area, 0.125);
+    assert_eq!(triangle.paper([2., 2.]).centre_area, 1.);
+    assert_eq!(triangle.paper([0., 6.]).centre_area, 0.);
+
+    let duplicate = Case::new(&[b, c, a, b], &[]);
+    assert_eq!(duplicate.paper([8., 6.]).centre_area, 0.125);
+    let collinear = Case::new(&[a, b, [5., 7.]], &[]);
+    assert_eq!(collinear.paper([8., 6.]).centre_area, 0.);
+}
+
+#[test]
+fn paper_centre_uses_station_ids_for_ties_and_filters_at_three_transfers() {
+    let points = [4., 3., 0., -1., -3., -4.].map(|x| [x, 0.]);
+    let local = [0, 1, 2, 3, 4, 5];
+    // With two transfers all six stops compete for five places. Stations
+    // 2 and 3 tie at radius 4. From 2, stations 0 and 5 tie for last place.
+    let check = |c: &Case, expected: &[&str]| {
+        let centre = Centre::from_graph(&c.net, &c.graph);
+        assert_eq!((centre.at, centre.radius), (points[2], 4.));
+        let mut ids: Vec<_> = centre.indices(&c.map).into_iter().map(|i| c.map.stations[i].id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, expected);
+    };
+    let cases: &[(&[usize], &[&str])] = &[(&[0, 5], &["0", "1", "2", "3", "4"]), (&[0, 2, 5], &["0", "2", "5"])];
+    for &(express, expected) in cases {
+        let mut c = Case::new(&points, &[&local, express]);
+        check(&c, expected);
+        c.graph.nodes.reverse();
+        for edge in &mut c.graph.edges {
+            edge.ends = edge.ends.map(|i| points.len() - 1 - i);
+        }
+        c.map.stations.reverse();
+        check(&c, expected);
+    }
+}
+
+#[test]
+fn paper_centre_rounds_half_of_eleven_transfers_up_to_six() {
+    let points = [0., 1., 2., 3., 4., 5., 20., 40., 60., 80., 100.].map(|x| [x, 0.]);
+    let local = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    let c = Case::new(&points, &[&local, &local]);
+    let centre = Centre::from_graph(&c.net, &c.graph);
+    assert_eq!(centre.indices(&c.map), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(centre.radius, 3.);
+}
+
+#[test]
+fn paper_centre_includes_walk_transfers_but_excludes_distant_ordinary_stops() {
+    let points = [[0., 0.], [1., -1.], [3., -1.], [4., 0.], [20., 3.]];
+    let mut c = Case::new(&points, &[&[0, 1, 2, 3, 4]]);
+    c.graph.links = vec![[0, 1], [2, 3]];
+    assert_eq!(Centre::from_graph(&c.net, &c.graph).indices(&c.map), [0, 1, 2, 3]);
+    // The trapezoid has parallel sides 4 and 2, one cell apart.
+    assert_eq!(c.paper([6., 4.]).centre_area, 0.125);
+}
+
+#[test]
 fn detours_and_spacing_use_whole_hops() {
     let mut c = Case::straight();
     c.map.tracks[0].points = vec![[0., 0.], [0., 1.], [2., 1.], [2., 0.]];
@@ -600,6 +810,119 @@ fn slanted_names_require_vertical_track_and_side_changes_ignore_angle() {
 }
 
 #[test]
+fn previous_strokes_skip_distant_pairs_and_keep_both_search_margins() {
+    let stroke = |x, y, radius| {
+        let segment = Segment([x - 2., y], [x + 2., y]);
+        Stroke { run: 0, part: 0, segment, radius, bounds: segment.bounds(radius) }
+    };
+    let mut strokes: Vec<_> = (0..128).map(|i| stroke(i as f64 * 8., 0., 0.125)).collect();
+    // The first query just touches the one-cell search box. The next
+    // bundle reaches farther than one cell, all the way to the first stroke.
+    strokes.extend([stroke(0., 1.125, 0.125), stroke(0., 1.375, 1.25)]);
+    let mut index = StrokeIndex::new(&strokes);
+    for i in 0..128 {
+        assert_eq!(index.previous(i).count(), 0);
+    }
+    assert_eq!(index.previous(128).collect::<Vec<_>>(), [0]);
+    assert_eq!(index.previous(129).collect::<Vec<_>>(), [0, 128]);
+}
+
+#[test]
+fn runs_resolve_both_markers_of_a_split_station() {
+    let mut c = Case::straight();
+    // The incoming track ends at the first marker and the outgoing one starts at the second.
+    c.map.tracks[1].points[0] = [3., 0.];
+    let markers = vec![(0, [0., 0.]), (1, [2., 0.]), (2, [4., 0.]), (1, [3., 0.])];
+    let runs = runs(&c.map, &[0], &Lines::new(), markers, &mut Report::default());
+    let hops: BTreeSet<_> = runs.iter().filter_map(Run::hop).collect();
+    assert_eq!(hops, BTreeSet::from([[0, 1], [1, 2]]));
+}
+
+// The fixtures below have one run per hop and only straight, two-point
+// tracks. Check every pair without the index, in the original run order.
+fn check_track_pairs(c: &Case, preview: &[usize]) -> Report {
+    let added: Lines = preview.iter().copied().collect();
+    let ids: Vec<_> = preview.iter().map(|&i| c.net.lines[i].id.as_str()).collect();
+    let actual = measure_preview(&c.net, &c.graph, &c.map, 0.3, &ids);
+    let reference = Reference::new(Some(&c.net), &c.graph, &c.map);
+    let markers = c.map.stations.iter().enumerate().map(|(i, s)| (i, s.at)).collect();
+    let lines = line_indices(Some(&c.net), &c.map);
+    let runs = runs(&c.map, &lines, &added, markers, &mut Report::default());
+    let strokes = measure_courses(&runs, 1., &mut Report::default());
+    let mut index = StrokeIndex::new(&strokes);
+    let mut expected = Report::default();
+    for (j, s) in c.map.stations.iter().enumerate() {
+        let marker = Segment(s.at, s.at).bounds(MARKER);
+        let mut candidates = Vec::new();
+        for (i, a) in strokes.iter().enumerate() {
+            if marker.intersects(a.bounds) {
+                candidates.push(i);
+                if !runs[a.run].ends.contains(&Some(j)) && a.segment.distance(s.at) <= MARKER + a.radius + EPS {
+                    expected.station_hits += 1;
+                }
+            }
+        }
+        assert_eq!(index.query(marker, strokes.len()).collect::<Vec<_>>(), candidates);
+    }
+    for (i, &a) in strokes.iter().enumerate() {
+        let left = &runs[a.run];
+        let mut candidates = Vec::new();
+        for (j, &b) in strokes[..i].iter().enumerate() {
+            let nearby = a.segment.bounds(1.).intersects(b.bounds);
+            if nearby || a.bounds.intersects(b.bounds) {
+                candidates.push(j);
+            }
+            if nearby {
+                expected.near_parallel += parallel_length(a, b);
+            }
+            if !a.bounds.intersects(b.bounds) {
+                continue;
+            }
+            let right = &runs[b.run];
+            match a.segment.contact(b.segment, a.radius + b.radius) {
+                Contact::None => {}
+                Contact::Overlap => expected.track_overlaps += 1,
+                Contact::Point(_) if left.ends.iter().any(|s| right.ends.contains(s)) => {}
+                Contact::Point(p) if touching(left, a.part, right, b.part, p) => expected.touching_corners += 1,
+                Contact::Point(_) if left.added || right.added => expected.added_crossings += 1,
+                Contact::Point(_) => expected.false_crossings += usize::from(!real_crossing(&reference, left, right)),
+            }
+        }
+        assert_eq!(index.previous(i).collect::<Vec<_>>(), candidates);
+    }
+    assert_eq!(actual.station_hits, expected.station_hits);
+    assert_eq!(actual.track_overlaps, expected.track_overlaps);
+    assert_eq!(actual.touching_corners, expected.touching_corners);
+    assert_eq!(actual.added_crossings, expected.added_crossings);
+    assert_eq!(actual.false_crossings, expected.false_crossings);
+    assert_eq!(actual.near_parallel.to_bits(), expected.near_parallel.to_bits());
+    actual
+}
+
+#[test]
+fn indexed_pairs_match_naive_contacts_and_preview_crossings() {
+    let points = [[-8., 0.], [8., 0.], [8., 3.], [-1., 0.], [-2., 0.], [4., -1.], [4., 1.], [2., 0.], [2., 2.]];
+    let mut c = Case::new(&points, &[&[0, 1], &[1, 2], &[3, 4], &[5, 6], &[7, 8]]);
+    c.graph.nodes[6].at[1] = -0.5;
+    let r = check_track_pairs(&c, &[]);
+    assert_eq!((r.track_overlaps, r.touching_corners, r.false_crossings), (1, 1, 1));
+    let r = check_track_pairs(&c, &[3]);
+    assert_eq!((r.added_crossings, r.false_crossings), (1, 0));
+}
+
+#[test]
+fn indexed_pairs_match_naive_parallel_sum_at_ink_and_cell_boundaries() {
+    for gap in [LINE_WIDTH - EPS, LINE_WIDTH, LINE_WIDTH + 2. * EPS, 1. - 2. * EPS, 1., 1. + EPS] {
+        let points = [[-10., 0.], [10., 0.], [5.3, gap], [-3.1, gap], [-6., 0.48], [1.2, 0.48], [-9.1, -0.6], [0.1, -0.6]];
+        let mut c = Case::new(&points, &[&[0, 1], &[2, 3], &[4, 5], &[6, 7]]);
+        for _ in 0..4 {
+            check_track_pairs(&c, &[]);
+            c.map.tracks.rotate_left(1);
+        }
+    }
+}
+
+#[test]
 fn parallel_length_clips_reversed_and_split_tracks_and_excludes_touching_ink() {
     let make = |gap| Case::new(&[[0., 0.], [4., 0.], [6., gap], [1., gap]], &[&[0, 1], &[2, 3]]);
     let mut c = make(0.5);
@@ -620,6 +943,77 @@ fn line_spacing_weights_lines_equally_and_uses_distance_along_track() {
     c.map.tracks[2].points = vec![[0., 4.], [0., 6.], [1., 6.], [1., 4.]];
     let r = c.report();
     assert_eq!((r.spacing_median, r.spacing_worst), (1., 1.));
+}
+
+#[test]
+fn sample_centers_keep_the_original_rounding() {
+    for (origin, step) in [(-19.3, 0.13), (-0.125, 7.0 / 160.)] {
+        let centers: [f64; 160] = sample_centers(origin, step);
+        for (i, center) in centers.into_iter().enumerate() {
+            let expected = origin + (i as f64 + 0.5) * step;
+            assert_eq!(center.to_bits(), expected.to_bits(), "sample {i}");
+        }
+    }
+}
+
+// These drawings have known bounds and single-line tracks. Check every
+// sample against the drawing without clipping ranges or reusing coordinates.
+fn naive_empty_area(map: &Map, lo: Point, hi: Point) -> f64 {
+    let step = scale(sub(hi, lo), 1. / 160.);
+    let mut rows = Vec::new();
+    for label in &map.labels {
+        let size = label.size(Options::default().text_size);
+        for (i, text) in label.text.iter().enumerate() {
+            rows.push(Row::new(label, i, text, size).unwrap());
+        }
+    }
+    let mut empty = 0;
+    for y in 0..160 {
+        for x in 0..160 {
+            let p = [lo[0] + (x as f64 + 0.5) * step[0], lo[1] + (y as f64 + 0.5) * step[1]];
+            if map.stations.iter().all(|s| norm(sub(p, s.at)) - MARKER > 2.)
+                && map
+                    .tracks
+                    .iter()
+                    .all(|t| t.points.array_windows().all(|&[a, b]| Segment(a, b).distance(p) - LINE_WIDTH / 2. > 2.))
+                && rows.iter().all(|r| r.distance(p) > 2.)
+                && map.links.iter().all(|&[a, b]| Segment(map.stations[a].at, map.stations[b].at).distance(p) > 2.)
+            {
+                empty += 1;
+            }
+        }
+    }
+    empty as f64 / (160. * 160.)
+}
+
+#[test]
+fn empty_area_matches_full_grid_on_thin_drawings() {
+    for hi in [[472., -4.], [-4., 472.]] {
+        let lo = [-12., -12.];
+        let c = Case::new(&[add(lo, [MARKER; 2]), sub(hi, [MARKER; 2])], &[&[0, 1]]);
+        assert_eq!(c.report().empty.to_bits(), naive_empty_area(&c.map, lo, hi).to_bits());
+    }
+}
+
+#[test]
+fn empty_area_matches_full_grid_with_slanted_rows_and_a_walk() {
+    let mut c = Case::new(&[[-9.8, -9.8], [9.8, 9.8], [-6., 0.0625], [6., 0.0625]], &[]);
+    c.label(0, [-6., -4.]);
+    c.map.labels[0].angle = -45.;
+    c.map.labels[0].text = vec!["West End".into(), "駅".into()];
+    c.map.links.push([2, 3]);
+    // The grid runs from -10 to 10 at intervals of 1/8. The centre
+    // (0.0625, 2.0625) is exactly two cells above the walking link.
+    let check = |c: &Case| {
+        let actual = c.report().empty;
+        assert_eq!(actual.to_bits(), naive_empty_area(&c.map, [-10.; 2], [10.; 2]).to_bits());
+        actual
+    };
+    let at_limit = check(&c);
+    for station in &mut c.map.stations[2..] {
+        station.at[1] -= 1e-10;
+    }
+    assert!(check(&c) > at_limit);
 }
 
 #[test]

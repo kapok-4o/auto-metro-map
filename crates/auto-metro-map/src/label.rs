@@ -13,13 +13,17 @@ use crate::{
 use std::{cmp::Reverse, collections::BTreeSet, f64::consts::FRAC_1_SQRT_2};
 
 mod arrows;
+mod enlarge;
+pub(crate) use enlarge::{pinned, refit_larger};
+mod exchange;
 mod transit;
 pub(crate) use arrows::boxes as continuation_boxes;
 pub(crate) use transit::restyle;
 
-const MARKER: f64 = 0.2;
-const HALF_LINE: f64 = 0.08;
+pub(crate) const MARKER: f64 = 0.2;
+pub(crate) const HALF_LINE: f64 = 0.08;
 pub(crate) const PAD: f64 = 0.01;
+const CLEARANCE: f64 = 1.2 * PAD;
 const EAST: Point = [1., 0.];
 const UPHILL: Point = [FRAC_1_SQRT_2, -FRAC_1_SQRT_2];
 
@@ -195,14 +199,70 @@ struct Obstacles {
     markers: Vec<(usize, Point)>,
     tracks: Vec<Stroke>,
     reserved: Vec<Rect>,
+    // Built only for ordinary placement, after the scene is complete.
+    gaps: Vec<f64>,
+    blocks: Vec<(f64, f64, f64)>,
 }
 
+const BLOCK_SIZE: usize = 16;
+
 impl Obstacles {
+    fn index(&mut self, count: usize) {
+        self.gaps = vec![MARKER; count];
+        for s in &self.tracks {
+            for &n in s.ends.iter().flatten() {
+                if let Some(r) = self.gaps.get_mut(n) {
+                    *r = r.max(s.radius);
+                }
+            }
+        }
+        self.markers.sort_unstable_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+        self.tracks.sort_unstable_by(|a, b| a.a[0].min(a.b[0]).total_cmp(&b.a[0].min(b.b[0])));
+        self.blocks = self
+            .tracks
+            .chunks(BLOCK_SIZE)
+            .map(|chunk| {
+                let lo = chunk[0].a[0].min(chunk[0].b[0]);
+                let hi = chunk.iter().map(|s| s.a[0].max(s.b[0])).fold(lo, f64::max);
+                let radius = chunk.iter().map(|s| s.radius).fold(0., f64::max);
+                (lo, hi, radius)
+            })
+            .collect();
+    }
+
+    fn nearby(&self, n: usize, at: Point, extent: f64, reach: f64) -> Nearby<'_> {
+        let near =
+            |a: Point, b: Point, extra: f64| (0..2).all(|i| a[i].min(b[i]) <= at[i] + extra && a[i].max(b[i]) >= at[i] - extra);
+        let mut markers = self.markers.as_slice();
+        if !self.gaps.is_empty() {
+            let start = markers.partition_point(|(_, p)| p[0] < at[0] - reach);
+            let end = markers.partition_point(|(_, p)| p[0] <= at[0] + reach);
+            markers = &markers[start..end];
+        }
+        let mut tracks = Vec::new();
+        for (i, chunk) in self.tracks.chunks(BLOCK_SIZE).enumerate() {
+            if let Some(&(lo, hi, radius)) = self.blocks.get(i) {
+                let extra = extent + radius + PAD;
+                if lo > at[0] + extra || hi < at[0] - extra {
+                    continue;
+                }
+            }
+            tracks.extend(chunk.iter().filter(|s| near(s.a, s.b, extent + s.radius + PAD)));
+        }
+        Nearby { markers: markers.iter().filter_map(|&(m, p)| (m != n && near(p, p, reach)).then_some(p)).collect(), tracks }
+    }
+
     fn new(graph: &Graph, routed: &Routed, order: &[Vec<usize>]) -> Self {
         let mut scene = Self::default();
         for (n, (node, &p)) in graph.nodes.iter().zip(&routed.at).enumerate() {
             if node.station.is_some() && p.into_iter().all(f64::is_finite) {
                 scene.markers.push((n, p));
+            }
+        }
+        for &[u, v] in graph.station_groups.iter().flat_map(|g| g.array_windows()) {
+            let [a, b] = [u, v].map(|i| routed.at[i]);
+            if let Some(axis) = unit(sub(b, a)) {
+                scene.tracks.push(Stroke { a, b, normal: normal(axis), radius: HALF_LINE, ends: [Some(u), Some(v)] });
             }
         }
         for (i, path) in routed.paths.iter().enumerate() {
@@ -259,7 +319,7 @@ impl Choice {
 
     fn label(self, station: &Station, text: &str, size: f64) -> Label {
         let rows = match self.rows {
-            2 => wrap_pair(text).map(|p| p.to_vec()),
+            2 => wrap_pair(text).or_else(|| transit::hub_rows(text)).map(|p| p.to_vec()),
             3 => wrap_three(text).map(|p| p.to_vec()),
             _ => None,
         };
@@ -446,7 +506,7 @@ struct Nearby<'a> {
 }
 
 impl Nearby<'_> {
-    fn check(&self, n: usize, at: Point, choice: Choice, gap2: f64) -> Stage {
+    fn check(&self, n: usize, at: Point, choice: Choice, gap2: f64, reached: Stage) -> Stage {
         let rect = choice.rect;
         if !rect.center.into_iter().all(f64::is_finite) || !gap2.is_finite() || rect.distance2(at) <= math::square(MARKER + PAD) {
             return Stage::Clearance;
@@ -458,6 +518,11 @@ impl Nearby<'_> {
                 return Stage::Clearance;
             }
             if d2 < 4. * gap2 {
+                // This choice cannot place a label. Once another choice
+                // reached Distance, a finer failure reason cannot help.
+                if reached >= Stage::Distance {
+                    return Stage::Distance;
+                }
                 stage = stage.min(Stage::Distance);
                 // Distance to a convex box cannot increase along a ray
                 // from the station to the box. Any intervening marker is
@@ -546,6 +611,24 @@ impl Walk {
                 }
             }
         }
+        if flexible {
+            // Where one platform sits close to a label, put the two turns
+            // at different distances from the ends of the short link.
+            if let Some(axis) = unit(sub(b, a)) {
+                for side in [-1., 1.] {
+                    for step in 1..=14 {
+                        let d = side * step as f64 * 0.1;
+                        for along in [-0.3, 0., 0.25, 0.5] {
+                            let p = offset(a, axis, along, d);
+                            let q = offset(b, axis, -along, d);
+                            consider(&[a, p, b]);
+                            consider(&[a, q, b]);
+                            consider(&[a, p, q, b]);
+                        }
+                    }
+                }
+            }
+        }
         if let Some(path) = best {
             self.points = path;
         }
@@ -609,7 +692,9 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
             continue;
         }
         let fits = |c: &Choice| {
-            boxes.iter().enumerate().all(|(j, &b)| j == i || !c.rect.overlaps(b))
+            let marker = MARKER * map.pen_scale();
+            (map.ink_scale.is_none() || scene.markers.iter().all(|&(_, p)| c.rect.distance2(p) >= math::square(marker + PAD)))
+                && boxes.iter().enumerate().all(|(j, &b)| j == i || !c.rect.overlaps(b))
                 && scene.reserved.iter().all(|&b| !c.rect.overlaps(b))
         };
         let original = &map.labels[i].text;
@@ -637,7 +722,7 @@ pub(crate) fn avoid_walks<'a>(map: &'a Map, walks: &mut [Walk], width: f64, size
     boxes.extend(scene.reserved);
     for walk in walks {
         let radius = if map.style == crate::Style::Transit { 0.41 } else { 0.3 } * width;
-        walk.around(&boxes, &scene.markers, radius, map.style == crate::Style::Transit);
+        walk.around(&boxes, &scene.markers, radius, map.style == crate::Style::Transit || map.ink_scale.is_some());
         if map.protected_walks.contains(&walk.ends)
             && walk.points.array_windows().any(|&[a, b]| {
                 let Some(axis) = unit(sub(b, a)) else { return false };
@@ -698,6 +783,7 @@ fn side_position(
 
 #[derive(Clone, Copy, PartialEq)]
 enum Angles {
+    Vertical,
     Horizontal,
     Any,
 }
@@ -723,28 +809,55 @@ fn search_side(
     // Every sampled box lies inside this square. Even when the first
     // row is shorter, the closest glyph cannot be farther than its
     // diagonal. Only these stations can steal a candidate.
-    let markers: Vec<_> = scene
+    let mut markers: Vec<_> = scene
         .markers
         .iter()
         .filter_map(|&(j, p)| (n != j && sub(p, at).iter().all(|x| x.abs() <= 3. * reach)).then_some(p))
         .collect();
+    // Nearby stations reject most of the densely sampled positions.
+    markers.sort_unstable_by(|&a, &b| {
+        let d = |p| {
+            let v = sub(p, at);
+            dot(v, v)
+        };
+        d(a).total_cmp(&d(b))
+    });
     let mut best = None;
     let mut cost = f64::INFINITY;
-    for axis in [EAST, UPHILL, [FRAC_1_SQRT_2; 2]].into_iter().chain((layout.secondary < 1.).then_some([0., -1.])) {
+    for axis in [EAST, UPHILL, [FRAC_1_SQRT_2; 2]]
+        .into_iter()
+        .chain((layout.secondary < 1. || angles == Angles::Vertical).then_some([0., -1.]))
+    {
+        if angles == Angles::Vertical && axis != [0., -1.] {
+            continue;
+        }
         if angles == Angles::Horizontal && axis != EAST {
             break;
         }
         let rect = Rect { center: at, axis, half: layout.half };
+        let penalty = if axis == EAST { 0. } else { 0.08 };
+        if min_gap + penalty >= cost {
+            continue;
+        }
         let blocked: Vec<_> = nearby.iter().map(|s| Blocked::new(rect, s)).collect();
+        let mut column = Vec::with_capacity(blocked.len());
         for sign in [-1., 1.] {
             let step = 0.035 * (40 / steps) as f64;
             for dx in -steps..=steps {
                 let x = sign * w + dx as f64 * step;
+                // The gap and the distance penalty can only increase
+                // away from y = 0. Discard a whole column when possible.
+                let dx_gap = (x.abs() - w).max(0.);
+                if (dx_gap * dx_gap).max(min_gap) + penalty + 0.01 * x * x > cost + 1e-10 {
+                    continue;
+                }
+                column.clear();
+                column.extend(blocked.iter().filter(|b| b.x[0] <= x && x <= b.x[1]));
                 let mut dy = -steps;
                 while dy <= steps {
                     let y = dy as f64 * step;
                     dy += 1;
-                    if let Some(b) = blocked.iter().find(|b| b.contains(x, y)) {
+                    if let Some(b) = column.iter().find(|b| b.contains(x, y)) {
                         // At fixed x a stroke excludes a single interval.
                         // Jump to its first free sample, using the exact
                         // same rounded offsets as the individual tests.
@@ -762,7 +875,7 @@ fn search_side(
                     let center = offset(at, axis, x, y);
                     let rect = Rect { center, ..rect };
                     let gap = rect.distance2(at);
-                    let score = gap + if axis == EAST { 0. } else { 0.08 } + 0.01 * (x * x + y * y);
+                    let score = gap + penalty + 0.01 * (x * x + y * y);
                     if score >= cost || !(min_gap..=2.25).contains(&gap) {
                         continue;
                     }
@@ -809,9 +922,26 @@ fn candidates(
     layouts: [Option<Typeset>; 3],
     angles: Angles,
 ) -> Positions {
+    collect_candidates::<false>(n, at, size, scene, rescue, layouts, angles)
+}
+
+// The spacing solver only needs to know whether the stop can be labelled
+// in isolation. Stop at the first feasible pair of edge samples.
+fn collect_candidates<const FIRST_ONLY: bool>(
+    n: usize,
+    at: Point,
+    size: f64,
+    scene: &Obstacles,
+    rescue: bool,
+    layouts: [Option<Typeset>; 3],
+    angles: Angles,
+) -> Positions {
     let mut out = Positions::default();
     let [Some(single), wrapped, triple] = layouts else { return out };
-    let gap = scene.tracks.iter().filter(|s| s.ends.contains(&Some(n))).map(|s| s.radius).fold(MARKER, f64::max) + 1.2 * PAD;
+    let gap =
+        scene.gaps.get(n).copied().unwrap_or_else(|| {
+            scene.tracks.iter().filter(|s| s.ends.contains(&Some(n))).map(|s| s.radius).fold(MARKER, f64::max)
+        }) + CLEARANCE;
     // Include stations beyond the text itself: the distance test looks
     // twice as far as the gap, which can grow for unequal rows.
     // The extended search moves the near corner by at most
@@ -824,12 +954,7 @@ fn candidates(
     if !reach.is_finite() || single.half[0] <= 0. {
         return out;
     }
-    let near =
-        |a: Point, b: Point, extra: f64| (0..2).all(|i| a[i].min(b[i]) <= at[i] + extra && a[i].max(b[i]) >= at[i] - extra);
-    let mut nearby = Nearby {
-        markers: scene.markers.iter().filter_map(|&(m, p)| (m != n && near(p, p, reach)).then_some(p)).collect(),
-        tracks: scene.tracks.iter().filter(|s| near(s.a, s.b, extent + s.radius + PAD)).collect(),
-    };
+    let mut nearby = scene.nearby(n, at, extent, reach);
     // A failed candidate usually hits an incident or nearby track.
     // Check those first during the much wider rescue search.
     if rescue {
@@ -862,7 +987,7 @@ fn candidates(
                 }
                 let mut c = Choice { rect, anchor, rows: layout.rows, cost: penalty };
                 let gap2 = layout.gap2(c, at, size);
-                let stage = nearby.check(n, at, c, gap2);
+                let stage = nearby.check(n, at, c, gap2, out.stage);
                 out.stage = out.stage.max(stage);
                 if stage == Stage::Labels {
                     c.cost += 4. * gap2.sqrt() + (layout.rows - 1) as f64;
@@ -878,6 +1003,9 @@ fn candidates(
                 for t in [0., -0.5, 0.5, -1., 1., -0.75, 0.75, -0.25, 0.25] {
                     count += offer(sign * (w + gap), t * h, end, 0.4 * t.abs());
                     count += offer(t * w, sign * (h + gap), Anchor::Middle, 0.65 * t.abs());
+                    if FIRST_ONLY && count > 0 {
+                        return out;
+                    }
                 }
                 for side in [-1., 1.] {
                     for [u, v] in [[FRAC_1_SQRT_2; 2], [0.4, 0.92], [0.92, 0.4]] {
@@ -932,10 +1060,8 @@ fn interchanges(graph: &Graph, count: usize) -> Vec<bool> {
 
 // Join straight hops by direction at each node. Crossings transmit both
 // directions independently and a ring has no special first or last edge.
-fn runs(graph: &Graph, routed: &Routed) -> Vec<Run> {
+fn straight_runs(graph: &Graph, routed: &Routed) -> Vec<Run> {
     let count = graph.nodes.len().min(routed.at.len());
-    // A transfer can use a different angle or side from either row.
-    let interchange = interchanges(graph, count);
     let mut groups = Vec::new();
     for axis in [EAST, [0., 1.], UPHILL, normal(UPHILL)] {
         let mut links = vec![Vec::new(); count];
@@ -956,7 +1082,7 @@ fn runs(graph: &Graph, routed: &Routed) -> Vec<Run> {
                 last = d;
             }
             touches[b] |= aligned(last);
-            if straight && !interchange[a] && !interchange[b] {
+            if straight {
                 links[a].push(b);
                 links[b].push(a);
             }
@@ -987,8 +1113,19 @@ fn runs(graph: &Graph, routed: &Routed) -> Vec<Run> {
             }
         }
     }
-    // A bend may belong to several runs. Give it to the
-    // horizontal row first, then favour the longest remaining run.
+    groups
+}
+
+// Give each name one owner for choosing its angle and resolving collisions.
+// Transfers need independent angles, but still take part in side planning.
+fn rows(graph: &Graph, runs: &[Run], transfer: &[bool]) -> Vec<Run> {
+    let count = transfer.len();
+    let mut groups = Vec::new();
+    for run in runs {
+        for section in run.nodes.chunk_by(|&a, &b| !transfer[a] && !transfer[b]) {
+            groups.push(Run { axis: run.axis, nodes: section.to_vec() });
+        }
+    }
     groups.sort_by_key(|g| (g.axis != EAST || g.nodes.len() < 2, Reverse(g.nodes.len())));
     let mut taken = vec![false; count];
     for group in &mut groups {
@@ -1029,8 +1166,7 @@ impl Score {
 
 // Keep the cheapest path to each possible last name. A horizontal name
 // can slide to make room for a neighbour before the whole run tilts.
-fn plan(run: &Run, at: &[Point], lists: &mut [Positions]) {
-    let nodes: Vec<_> = run.nodes.iter().copied().filter(|&n| !lists[n].choices.is_empty()).collect();
+fn best_path(run: &Run, nodes: &[usize], at: &[Point], lists: &[Positions]) -> Vec<usize> {
     let mut costs = Vec::<Score>::new();
     let mut trace = Vec::new();
     for (i, &n) in nodes.iter().enumerate() {
@@ -1070,12 +1206,23 @@ fn plan(run: &Run, at: &[Point], lists: &mut [Positions]) {
         costs = next;
         trace.push(prev);
     }
-    let Some(mut k) = (0..costs.len()).min_by_key(|&i| costs[i]) else { return };
-    for (&n, parents) in nodes.iter().zip(trace).rev() {
+    let mut path = Vec::with_capacity(nodes.len());
+    if let Some(mut k) = (0..costs.len()).min_by_key(|&i| costs[i]) {
+        for parents in trace.into_iter().rev() {
+            path.push(k);
+            k = parents[k];
+        }
+    }
+    path.reverse();
+    path
+}
+
+fn plan(run: &Run, at: &[Point], lists: &mut [Positions]) {
+    let nodes: Vec<_> = run.nodes.iter().copied().filter(|&n| !lists[n].choices.is_empty()).collect();
+    for (&n, k) in nodes.iter().zip(best_path(run, &nodes, at, lists)) {
         let list = &mut lists[n].choices;
         let chosen = list[k];
         list.swap(0, k);
-        k = parents[k];
         list[1..].sort_by_key(|&c| {
             let mut score = Score::default().append(run, (at[n], chosen), (at[n], c));
             score.cost = score.cost.saturating_add((c.cost * 100.) as u64);
@@ -1117,6 +1264,22 @@ fn move_neighbour(list: &[Choice], lists: &[Positions], picked: &mut [Option<Cho
     None
 }
 
+fn nearby_names<'a>(list: &[Choice], at: Point, fixed: impl Iterator<Item = &'a Choice>) -> Vec<&'a Choice> {
+    let reach = list
+        .iter()
+        .map(|c| {
+            let [x, y] = sub(c.rect.center, at);
+            x.abs().max(y.abs()) + c.rect.half[0] + c.rect.half[1] + 2. * PAD
+        })
+        .fold(0., f64::max);
+    fixed.filter(|p| p.rect.distance2(at) <= 2. * reach * reach).collect()
+}
+
+fn available(list: &[Choice], at: Point, picked: &[Option<Choice>]) -> Vec<Choice> {
+    let near = nearby_names(list, at, picked.iter().flatten());
+    list.iter().copied().filter(|c| near.iter().all(|p| !p.rect.overlaps(c.rect))).collect()
+}
+
 // Another line may take a position that was free during planning. Refit
 // the affected run with all outside names fixed. Compare the four
 // uniform styles before asking for more space on the next pass.
@@ -1134,22 +1297,7 @@ fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<
     let local = Run { axis: run.axis, nodes: (0..run.nodes.len()).collect() };
     let points: Vec<_> = run.nodes.iter().map(|&n| at[n]).collect();
     let priority: Vec<_> = run.nodes.iter().map(|&n| importance[n]).collect();
-    let available: Vec<Vec<_>> = run
-        .nodes
-        .iter()
-        .map(|&n| {
-            let list = &lists[n].choices;
-            let reach = list
-                .iter()
-                .map(|c| {
-                    let [x, y] = sub(c.rect.center, at[n]);
-                    x.abs().max(y.abs()) + c.rect.half[0] + c.rect.half[1] + 2. * PAD
-                })
-                .fold(0., f64::max);
-            let near: Vec<_> = picked.iter().flatten().filter(|p| p.rect.distance2(at[n]) <= 2. * reach * reach).collect();
-            list.iter().copied().filter(|c| near.iter().all(|p| !p.rect.overlaps(c.rect))).collect()
-        })
-        .collect();
+    let available: Vec<_> = run.nodes.iter().map(|&n| available(&lists[n].choices, at[n], picked)).collect();
     let rank = |path: &[Option<Choice>]| {
         let mut score = Score::default();
         let mut last = None;
@@ -1198,6 +1346,99 @@ fn refit(run: &Run, at: &[Point], lists: &mut [Positions], picked: &mut [Option<
     }
 }
 
+// Without local spacing corrections, moving rows of wide names can
+// close corridors used for line extensions. Use the typical half-width
+// plus marker clearance as a one-cell budget. Ignore unplaced names.
+fn room_to_align(picked: &[Option<Choice>]) -> bool {
+    let mut wide = 0usize;
+    let mut total = 0usize;
+    for c in picked.iter().flatten() {
+        wide += usize::from(c.rect.half[0] + MARKER + CLEARANCE > 1.);
+        total += 1;
+    }
+    2 * wide <= total
+}
+
+// Keep uniform angles and coverage found above. A row that already
+// mixes angles may need to tilt together to fit on one side.
+fn align_sides(
+    runs: &[Run],
+    at: &[Point],
+    lists: &[Positions],
+    picked: &mut [Option<Choice>],
+    transfer: &[bool],
+    links: &[[usize; 2]],
+) {
+    // A name on a walking link will have to move when the link is drawn.
+    let mut walks: Vec<_> = (0..picked.len()).map(|_| Vec::new()).collect();
+    for &[a, b] in links {
+        let (Some(&p), Some(&q)) = (at.get(a), at.get(b)) else { continue };
+        let Some(axis) = unit(sub(q, p)) else { continue };
+        for n in [a, b] {
+            if let Some(list) = walks.get_mut(n) {
+                list.push(Stroke { a: p, b: q, normal: normal(axis), radius: 0.6 * HALF_LINE, ends: [Some(a), Some(b)] });
+            }
+        }
+    }
+    let clear = |n: usize, c: Choice| walks[n].iter().all(|s| !Blocked::new(c.rect, s).contains(0., 0.));
+    let mut fixed = vec![false; picked.len()];
+    let mut free: Vec<_> = (0..picked.len()).map(|_| Positions::default()).collect();
+    for run in runs {
+        let rank = |path: &[Choice]| {
+            let mut ordinary = 0;
+            let mut flips = 0;
+            for (&[a, b], &[u, v]) in run.nodes.array_windows().zip(path.array_windows()) {
+                if side(run.axis, at[a], u) != side(run.axis, at[b], v) {
+                    ordinary += usize::from(!transfer[a] && !transfer[b]);
+                    flips += 1;
+                }
+            }
+            (ordinary, flips)
+        };
+        let Some(old) = run.nodes.iter().map(|&n| picked[n]).collect::<Option<Vec<_>>>() else { continue };
+        let before = rank(&old);
+        let blocked = run.nodes.iter().zip(&old).any(|(&n, &c)| !clear(n, c));
+        if before.1 > 0 || blocked {
+            let mixed = run.axis == EAST && old.iter().any(|c| c.rect.axis != old[0].rect.axis);
+            for &n in &run.nodes {
+                picked[n] = None;
+            }
+            for (&n, &current) in run.nodes.iter().zip(&old) {
+                // A junction already planned on a longer line anchors this line too.
+                let choices = &mut free[n].choices;
+                choices.clear();
+                if fixed[n] || clear(n, current) {
+                    choices.push(current);
+                }
+                if !fixed[n] {
+                    choices.extend(available(&lists[n].choices, at[n], picked).into_iter().filter(|&c| {
+                        (mixed || c.rect.axis == current.rect.axis) && c.rect.center != current.rect.center && clear(n, c)
+                    }));
+                }
+                if choices.is_empty() {
+                    choices.push(current);
+                }
+            }
+            let path: Vec<_> =
+                best_path(run, &run.nodes, at, &free).into_iter().zip(&run.nodes).map(|(k, &n)| free[n].choices[k]).collect();
+            // The DP checks neighbours. A long name can also reach across
+            // the next stop, so validate the complete replacement together.
+            // Never move a switch into the middle of an ordinary row.
+            let after = rank(&path);
+            let better = after.0 <= before.0
+                && (!mixed || path.iter().all(|c| c.rect.axis == path[0].rect.axis))
+                && (after.1 < before.1 || blocked && after.1 == before.1)
+                && path.iter().enumerate().all(|(i, c)| path[..i].iter().all(|q| !c.rect.overlaps(q.rect)));
+            for (&n, c) in run.nodes.iter().zip(if better { path } else { old }) {
+                picked[n] = Some(c);
+            }
+        }
+        for &n in &run.nodes {
+            fixed[n] = true;
+        }
+    }
+}
+
 fn layout(
     network: &Network,
     graph: &Graph,
@@ -1215,12 +1456,16 @@ fn layout(
     let continuations = arrows::place(requests, network, graph, routed, &mut scene, size, |n| missed(n, Stage::Clearance));
     let count = graph.nodes.len().min(routed.at.len());
     let walks: BTreeSet<_> = network.links.iter().flatten().collect();
+    scene.index(count);
     let mut transfer = interchanges(graph, count);
     let mut lists: Vec<_> = (0..count).map(|_| Positions::default()).collect();
     let mut names = vec![None; count];
     for &(n, p) in &scene.markers {
         let node = &graph.nodes[n];
         let Some(station) = node.station.and_then(|s| network.stations.get(s)) else { continue };
+        if graph.station_groups.iter().any(|g| g[1..].contains(&n)) {
+            continue;
+        }
         transfer[n] |= walks.contains(&station.id);
         let text = name(station, &options.language).trim();
         let font_scale = options.label_scale(node.lines.len());
@@ -1230,9 +1475,12 @@ fn layout(
             lists[n] = positions(n, p, text, height, &scene, false);
         }
     }
+    let mut runs = straight_runs(graph, routed);
+    let groups = rows(graph, &runs, &transfer);
+    runs.retain(|run| run.nodes.len() >= 2);
+    runs.sort_by_key(|run| Reverse(run.nodes.len()));
     let priority: Vec<_> =
-        graph.nodes.iter().zip(transfer).map(|(node, walk)| node.lines.len() * 2 + usize::from(walk)).collect();
-    let groups = runs(graph, routed);
+        graph.nodes.iter().zip(&transfer).map(|(node, &walk)| node.lines.len() * 2 + usize::from(walk)).collect();
     for run in &groups {
         plan(run, &routed.at, &mut lists);
     }
@@ -1271,7 +1519,7 @@ fn layout(
         }
     }
     // Use nearby free space for the remaining names on a tighter sheet.
-    if compact || options.target_aspect_ratio.is_some() {
+    if compact || options.target_aspect_ratio.is_some() || !graph.station_groups.is_empty() {
         let mut missing: Vec<_> = (0..picked.len()).filter(|&n| picked[n].is_none() && names[n].is_some()).collect();
         if compact && missing.len() > (count / 24).clamp(3, 12) {
             missing.clear();
@@ -1296,10 +1544,37 @@ fn layout(
             picked[n] = choices.iter().copied().find(&fits).or_else(|| {
                 variants.into_iter().flatten().find_map(|t| search_side((n, at), &scene, t, size, steps, Angles::Any, fits))
             });
-            if compact && picked[n].is_none() {
+            // The name belongs to the whole stop. A free sector at either
+            // end of a chain can be closer and clearer than the primary.
+            if picked[n].is_none() {
+                if let Some(group) = graph.station_groups.iter().find(|g| g.first() == Some(&n)) {
+                    picked[n] = group[1..].iter().find_map(|&v| {
+                        let at = routed.at[v];
+                        let fits = |c: &Choice| {
+                            picked.iter().flatten().all(|p| !p.rect.overlaps(c.rect))
+                                && scene.reserved.iter().all(|b| !c.rect.overlaps(*b))
+                        };
+                        choices_for(v, at, size, &scene, true, variants).choices.into_iter().find(&fits).or_else(|| {
+                            variants
+                                .into_iter()
+                                .flatten()
+                                .find_map(|t| search_side((v, at), &scene, t, size, steps, Angles::Any, fits))
+                        })
+                    });
+                }
+            }
+            if (compact || !graph.station_groups.is_empty()) && picked[n].is_none() {
                 picked[n] = move_neighbour(&choices, &lists, &mut picked);
             }
         }
+    }
+    if options.target_aspect_ratio.is_none() && (graph.local_refinements() || room_to_align(&picked)) {
+        // Exchanges can change the pressure that drives the spacing
+        // solver. Reserve them for a compact layout with fixed tracks.
+        if compact {
+            exchange::improve(graph, routed, &lists, &mut picked);
+        }
+        align_sides(&runs, &routed.at, &lists, &mut picked, &transfer, &graph.links);
     }
     for run in &groups {
         for pair in run.nodes.windows(2) {
@@ -1542,8 +1817,7 @@ mod tests {
             let graph = graph::build(&net).unwrap();
             let mut options = Options::default();
             let route = |opts: &Options| route::lay_out(&graph, &shape::plan(&graph, opts), opts);
-            // Guangzhou currently has no default routing. Retry the same
-            // network at a different spread so every station is exercised.
+            // Retry local networks that do not route at the default spread.
             let routed = route(&options).unwrap_or_else(|err| {
                 assert_eq!(err, crate::Error::NoLayout);
                 options.spread = 0.5;
@@ -1554,7 +1828,7 @@ mod tests {
             let map = measure(city, &net, &graph, &routed, &order);
             check_ownership(city, &map, options.text_size);
             let mut varied = [0; 4];
-            for g in runs(&graph, &routed) {
+            for g in rows(&graph, &straight_runs(&graph, &routed), &interchanges(&graph, graph.nodes.len())) {
                 let styles = g
                     .nodes
                     .iter()
@@ -1620,6 +1894,28 @@ mod tests {
     }
 
     #[test]
+    fn obstacle_index_preserves_candidate_order_and_failure_stage() {
+        let (_, graph, routed) = grid(4, 12);
+        let mut scene = Obstacles::new(&graph, &routed, &[]);
+        let choices = |scene: &Obstacles| {
+            routed
+                .at
+                .iter()
+                .enumerate()
+                .map(|(n, &at)| {
+                    let list = positions(n, at, "Central Park", 0.3, scene, n % 2 == 0);
+                    let order: Vec<_> =
+                        list.choices.iter().map(|c| (c.rect.center, c.rect.axis, c.anchor, c.rows, c.cost)).collect();
+                    (list.stage, order)
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = choices(&scene);
+        scene.index(graph.nodes.len());
+        assert_eq!(choices(&scene), expected);
+    }
+
+    #[test]
     fn dense_horizontal_runs() {
         let (net, graph, routed) = grid(20, 20);
         let order: Vec<_> = graph.edges.iter().map(|e| e.lines.clone()).collect();
@@ -1659,7 +1955,7 @@ mod tests {
         let at = [[1., 0.], [2., 0.], [3., 0.], [3., 2.], [0., 2.], [0., 0.]];
         let mut routed = straight_paths(&graph, at.to_vec());
         routed.paths[2] = vec![at[2], [4., 1.], at[3]];
-        let groups = runs(&graph, &routed);
+        let groups = rows(&graph, &straight_runs(&graph, &routed), &interchanges(&graph, graph.nodes.len()));
         assert_eq!(groups[0].nodes, [5, 0, 2]);
         assert_eq!(groups.iter().map(|r| r.nodes.len()).sum::<usize>(), 5);
         assert!(!groups.iter().any(|r| r.nodes.contains(&2) && r.nodes.contains(&3)));
@@ -1678,11 +1974,68 @@ mod tests {
     }
 
     #[test]
+    fn a_straight_service_keeps_its_side_past_a_branch() {
+        let (mut net, mut graph, mut route) = grid(1, 6);
+        for station in &mut net.stations {
+            station.name = "A".into();
+        }
+        net.lines[0].paths[0].pop();
+        net.lines.push(Line { id: "branch".into(), paths: vec![vec!["2".into(), "5".into()]], ..Line::default() });
+        graph.nodes[2].lines.push(1);
+        graph.nodes[5].lines = vec![1];
+        graph.edges[4] = graph::Edge { ends: [2, 5], lines: vec![1] };
+        route.at[5] = [2., 2.];
+        let routed = straight_paths(&graph, route.at);
+        let options = Options::default();
+        let labels = place(&net, &graph, &routed, &[], &options);
+        assert_eq!(labels.len(), 6);
+        // Only the transfer has its lower side blocked. Both halves
+        // of the through service can follow it above the line.
+        assert!(labels[..5].iter().all(|l| name_box(l, options.text_size).center[1] < 0.));
+    }
+
+    #[test]
+    fn room_for_cross_row_moves_depends_on_placed_names() {
+        let name = |width| {
+            Some(Choice {
+                rect: Rect { center: [0.; 2], half: [width / 2., 0.15], axis: EAST },
+                anchor: Anchor::Middle,
+                rows: 1,
+                cost: 0.,
+            })
+        };
+        // With marker clearance the wider names reach beyond one cell.
+        assert!(room_to_align(&[name(1.5), name(1.6)]));
+        assert!(!room_to_align(&[name(1.5), name(1.6), None, name(1.6)]));
+    }
+
+    #[test]
+    fn long_line_keeps_its_side_across_a_transfer() {
+        let (mut net, mut graph, mut route) = grid(2, 41);
+        for station in &mut net.stations {
+            station.name = "A".into();
+        }
+        // Turn the second line into a branch below the middle of the first.
+        net.lines[1].paths[0].insert(0, "20".into());
+        graph.nodes[20].lines.push(1);
+        graph.edges.push(graph::Edge { ends: [20, 41], lines: vec![1] });
+        graph.node_of = (0..net.stations.len()).map(Some).collect();
+        for (i, p) in route.at[41..].iter_mut().enumerate() {
+            *p = [20., 2. + i as f64];
+        }
+        let routed = straight_paths(&graph, route.at);
+        let options = Options::default();
+        let labels = place(&net, &graph, &routed, &[], &options);
+        assert_eq!(labels.len(), net.stations.len());
+        assert!(labels[..41].iter().all(|l| name_box(l, options.text_size).center[1] < 0.));
+    }
+
+    #[test]
     fn a_clear_box_can_still_be_hidden_or_too_close_to_another_stop() {
         let track = Stroke { a: [0.36, -1.], b: [0.36, 1.], normal: EAST, radius: HALF_LINE, ends: [None; 2] };
         let c =
             Choice { rect: Rect { center: [1., 0.], axis: EAST, half: [0.25, 0.1] }, anchor: Anchor::Start, rows: 1, cost: 0. };
-        let check = |tracks, markers| Nearby { tracks, markers }.check(0, [0., 0.], c, 0.75 * 0.75);
+        let check = |tracks, markers| Nearby { tracks, markers }.check(0, [0., 0.], c, 0.75 * 0.75, Stage::Clearance);
         assert_eq!(check(vec![&track], vec![]), Stage::Visibility);
         assert_eq!(check(vec![], vec![[0.4, 0.]]), Stage::Visibility);
         assert_eq!(check(vec![], vec![[0., 0.]]), Stage::Visibility);
@@ -1762,12 +2115,28 @@ mod tests {
     }
 
     #[test]
-    fn a_transfer_separates_two_straight_runs() {
+    fn names_stay_on_one_side_through_a_transfer_with_a_branch() {
+        let (mut net, mut graph, _) = grid(1, 4);
+        net.lines[0].paths[0].pop();
+        net.lines.push(Line { id: "1".into(), paths: vec![vec!["3".into(), "1".into()]], ..Line::default() });
+        graph.nodes[1].lines.push(1);
+        graph.nodes[3].lines = vec![1];
+        graph.edges[2] = graph::Edge { ends: [3, 1], lines: vec![1] };
+        let route = straight_paths(&graph, vec![[0., -3.], [0., 0.], [0., 3.], [4., 0.]]);
+        let options = Options::default();
+        let labels = place(&net, &graph, &route, &[], &options);
+        assert_eq!(labels.len(), 4);
+        let x = |l: &Label| name_box(l, options.text_size).center[0];
+        assert!(labels[..3].iter().all(|l| x(l) * x(&labels[1]) > 0.));
+    }
+
+    #[test]
+    fn a_transfer_continues_a_straight_run() {
         let (_, mut graph, _) = grid(1, 5);
         graph.nodes[2].lines = vec![0, 1];
         let route = straight_paths(&graph, (0..5).map(|i| [i as f64, 0.]).collect());
-        let rows: Vec<_> = runs(&graph, &route).into_iter().map(|r| r.nodes).collect();
-        assert_eq!(rows, [vec![0, 1], vec![3, 4], vec![2]]);
+        let rows: Vec<_> = straight_runs(&graph, &route).into_iter().map(|r| r.nodes).collect();
+        assert_eq!(rows, [vec![0, 1, 2, 3, 4]]);
     }
 
     #[test]
@@ -1837,6 +2206,52 @@ mod tests {
         assert_eq!(split_name("一二三四五公园"), Some(["一二三四五", "公园"]));
         assert_eq!(split_name("一二三四五广场"), Some(["一二三四五", "广场"]));
         assert_eq!(split_name("一二三四五六七"), None);
+    }
+
+    #[test]
+    fn a_walking_link_can_push_the_whole_row_to_the_other_side() {
+        let run = Run { axis: EAST, nodes: vec![0, 1] };
+        let at = [[0., 0.], [2., 0.], [0., 2.]];
+        let lists = at.map(|[x, y]| Positions {
+            choices: [0.5, -0.5]
+                .map(|dy| Choice {
+                    rect: Rect { center: [x, y + dy], half: [0.2, 0.1], axis: EAST },
+                    anchor: Anchor::Middle,
+                    rows: 1,
+                    cost: 0.,
+                })
+                .to_vec(),
+            stage: Stage::Labels,
+        });
+        let mut picked = lists.each_ref().map(|list| Some(list.choices[0]));
+        align_sides(&[run], &at, &lists, &mut picked, &[true, false, true], &[[0, 2]]);
+        assert!(picked[..2].iter().all(|c| c.unwrap().rect.center[1] < 0.));
+    }
+
+    #[test]
+    fn blocked_intervals_need_only_one_change_of_side() {
+        let run = Run { axis: EAST, nodes: (0..6).collect() };
+        let at: Vec<_> = run.nodes.iter().map(|&n| [n as f64, 0.]).collect();
+        let choice = |n: usize, y| Choice {
+            rect: Rect { center: [at[n][0], y], half: [0.2, 0.1], axis: EAST },
+            anchor: Anchor::Middle,
+            rows: 1,
+            cost: 0.,
+        };
+        let mut picked = [1., -1., 1., -1., 1., -1.].into_iter().enumerate().map(|(n, y)| Some(choice(n, y))).collect::<Vec<_>>();
+        let lists: Vec<_> = (0..6)
+            .map(|n| Positions {
+                choices: match n {
+                    0 | 2 => vec![choice(n, 1.)],
+                    3 | 5 => vec![choice(n, -1.)],
+                    _ => vec![choice(n, 1.), choice(n, -1.)],
+                },
+                stage: Stage::Labels,
+            })
+            .collect();
+        align_sides(&[run], &at, &lists, &mut picked, &[true; 6], &[]);
+        let offsets: Vec<_> = picked.into_iter().map(|c| c.unwrap().rect.center[1]).collect();
+        assert_eq!(offsets, [1., 1., 1., -1., -1., -1.]);
     }
 
     #[test]

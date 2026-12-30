@@ -123,6 +123,190 @@ fn length(path: &[[f64; 2]]) -> f64 {
     path.windows(2).map(|w| math::hypot(w[1][0] - w[0][0], w[1][1] - w[0][1])).sum()
 }
 
+fn merged_platform_chain() -> (Network, graph::Graph, route::Routed) {
+    use crate::model::{Line, Station};
+    let mut net = Network::default();
+    for (id, name, lon, lat) in [
+        ("a", "Ash", 0., 0.),
+        ("b1", "Bay", 0.01, 0.),
+        ("b2", "Bay", 0.0101, 0.),
+        ("c", "Cove", 0.02, 0.),
+        ("d", "Dale", 0.03, 0.),
+        ("e", "Elm", 0.01, -0.01),
+        ("f", "Fen", 0.02, -0.02),
+    ] {
+        net.stations.push(Station { id: id.into(), name: name.into(), lon, lat, ..Default::default() });
+    }
+    for (id, path) in [("1", vec!["a", "b1", "b2", "c", "d"]), ("2", vec!["e", "f"])] {
+        net.lines.push(Line { id: id.into(), paths: vec![path.into_iter().map(String::from).collect()], ..Default::default() });
+    }
+    net.links.push(["b2".into(), "e".into()]);
+    let graph = graph::build(&net).unwrap();
+    assert_eq!(graph.node_of, [Some(0), Some(1), Some(1), Some(2), Some(3), Some(4), Some(5)]);
+    assert_eq!(graph.links, [[1, 4]]);
+    assert_eq!(graph.edges.iter().map(|e| e.ends).collect::<Vec<_>>(), [[0, 1], [1, 2], [2, 3], [4, 5]]);
+    let at = vec![[0., -0.], [1.5, 0.], [3., 0.], [4.5, 0.], [1.5, 0.8], [2.5, 2.5]];
+    let mut paths: Vec<_> = graph.edges.iter().map(|edge| edge.ends.map(|i| at[i]).to_vec()).collect();
+    paths[3].insert(1, [1.5, 1.5]);
+    (net, graph, route::Routed { at, paths })
+}
+
+// Include path boundaries, signed zero and any NaN payload in comparisons.
+fn route_bits(routed: &route::Routed) -> Vec<Vec<[u64; 2]>> {
+    std::iter::once(&routed.at).chain(&routed.paths).map(|path| path.iter().map(|p| p.map(f64::to_bits)).collect()).collect()
+}
+
+#[test]
+fn merged_platform_requests_widen_the_adjacent_hops() {
+    let (net, graph, original) = merged_platform_chain();
+    let snapshot = route_bits(&original);
+    let opts = Options::default();
+    let order = order::bundle(&graph, &original);
+    let map = |r: &route::Routed| Map::assemble(&net, &graph, r, &order, vec![]);
+    let before = map(&original);
+    let walk = |r: &route::Routed| length(&[r.at[1], r.at[4]]);
+
+    // Input indices 2 (Bay's second platform) and 3 (Cove) would each
+    // select the next station if passed directly to open_up.
+    for (station, adjacent, other) in [(2, [0, 1], 2), (3, [1, 2], 0)] {
+        let node = graph.node_of[station].unwrap();
+        let open = |requests: &[usize]| {
+            let opened = crate::space::open_up(&net, &graph, &original, requests, &opts);
+            let adjusted = crate::space::adjust(&net, &graph, &original, requests, &opts, &original, &[]).unwrap();
+            assert_eq!(route_bits(&opened), route_bits(&adjusted));
+            assert_eq!(route_bits(&original), snapshot);
+            let after = map(&opened);
+            check_geometry(&graph, &before, &after);
+            assert_eq!(after.links, [[1, 4]]);
+            let [a, b] = after.links[0];
+            assert_eq!(after.stations[a].id, "b1");
+            assert_eq!(after.stations[b].id, "e");
+            assert!(walk(&opened) > 0. && walk(&opened) <= walk(&original) + 1e-8);
+            assert!((length(&opened.paths[other]) - length(&original.paths[other])).abs() < 0.15);
+            opened
+        };
+        let once = open(&[node]);
+        let twice = open(&[node, node]);
+        for i in adjacent {
+            let [start, first, second] = [&original, &once, &twice].map(|r| length(&r.paths[i]));
+            assert!(first > start + 0.25 && second > first + 0.25, "node {node}, hop {i}: {start}, {first}, {second}");
+        }
+    }
+}
+
+#[test]
+fn merged_platform_without_a_walk_leaves_the_other_line_in_place() {
+    let (mut net, _, original) = merged_platform_chain();
+    net.links.clear();
+    let graph = graph::build(&net).unwrap();
+    let bay = graph.node_of[2].unwrap();
+    let opened = crate::space::open_up(&net, &graph, &original, &[bay], &Options::default());
+    assert!(length(&opened.paths[0]) > length(&original.paths[0]) + 0.25);
+    // The gap already clears the wider marker. The disconnected line
+    // should not be pushed away to make extra room for a walking link.
+    for (&old, &new) in original.paths[3].iter().zip(&opened.paths[3]) {
+        assert!(length(&[old, new]) < 1e-6, "{old:?} moved to {new:?}");
+    }
+}
+
+#[test]
+fn merged_platform_empty_request_and_invalid_geometry_preserve_the_whole_route() {
+    let (net, graph, original) = merged_platform_chain();
+    let opts = Options::default();
+    let snapshot = route_bits(&original);
+    let empty = crate::space::open_up(&net, &graph, &original, &[], &opts);
+    assert_eq!(route_bits(&empty), snapshot);
+    let requests = [graph.node_of[2].unwrap()];
+    let reject = |bad: &route::Routed| {
+        let before = route_bits(bad);
+        assert!(crate::space::adjust(&net, &graph, bad, &requests, &opts, bad, &[]).is_none());
+        let fallback = crate::space::open_up(&net, &graph, bad, &requests, &opts);
+        assert_eq!(route_bits(&fallback), before);
+        assert_eq!(route_bits(bad), before);
+    };
+    // Break only the last path, after the requested hops have been visited.
+    for bend in [[1.75, 1.5], [f64::NAN, 1.5], original.at[4]] {
+        let mut bad = original.clone();
+        bad.paths[3][1] = bend;
+        reject(&bad);
+    }
+    let mut bad = original.clone();
+    bad.paths[3][0] = original.at[1];
+    reject(&bad);
+    // Once the rail endpoint matches again, the walk itself has zero length.
+    bad.at[4] = original.at[1];
+    reject(&bad);
+    assert_eq!(route_bits(&original), snapshot);
+}
+
+fn tighten_straight_tracks(points: &[[f64; 2]], lines: &[&[usize]], crossings: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    use crate::model::{Line, Station};
+
+    let mut net = Network::default();
+    for (i, &[x, y]) in points.iter().enumerate() {
+        net.stations.push(Station {
+            id: i.to_string(),
+            name: i.to_string(),
+            lon: x * 0.01,
+            lat: -y * 0.01,
+            ..Default::default()
+        });
+    }
+    for (id, path) in lines.iter().enumerate() {
+        net.lines.push(Line {
+            id: id.to_string(),
+            paths: vec![path.iter().map(usize::to_string).collect()],
+            color: "#008080".into(),
+            ..Default::default()
+        });
+    }
+    let graph = graph::build(&net).unwrap();
+    assert_eq!(graph.nodes.len(), points.len() + crossings.len());
+    let mut extra = crossings.iter();
+    let at: Vec<_> = graph.nodes.iter().map(|n| n.station.map_or_else(|| *extra.next().unwrap(), |i| points[i])).collect();
+    let paths = graph.edges.iter().map(|e| e.ends.map(|i| at[i]).to_vec()).collect();
+    let opts = Options::default();
+    let mut best = crate::Candidate::measure(&net, &graph, &route::Routed { at, paths }, &opts, &[]);
+    let before = best.map.clone();
+    assert_eq!((best.report.hard_violations, best.report.labelled), (0, points.len()));
+    let page = crate::svg::page_details(&before, opts.text_size, None);
+    best.report.label_fill = page.label_fill(None);
+    crate::space::compact::tighten(&net, &graph, &opts, &[], &mut best, page, 0);
+    check_geometry(&graph, &before, &best.map);
+    assert_eq!((best.report.hard_violations, best.report.labelled), (0, points.len()));
+    graph.node_of.iter().map(|v| best.map.stations[v.unwrap()].at).collect()
+}
+
+#[test]
+fn terminal_spacing_counts_both_sides_of_a_crossing() {
+    let points = [[0., 0.], [1., 0.], [2., 0.], [5., 0.], [3.5, -1.], [3.5, 1.], [2., 1.]];
+    let placed = tighten_straight_tracks(&points, &[&[0, 1, 2, 3], &[4, 5], &[2, 6]], &[[3.5, 0.]]);
+    let x = |i: usize| placed[i][0];
+    let last = x(3) - x(2);
+    assert!(last < 2. && last <= 1.5 * (x(2) - x(1)), "terminal interval {last}");
+}
+
+#[test]
+fn terminal_spacing_trims_an_isolated_outlier_without_moving_the_trunk() {
+    // One long hop falls outside the central 80% used by the spacing score.
+    let mut points: Vec<_> = (0..11).map(|x| [x as f64, 0.]).collect();
+    points.push([5., 3.]);
+    let trunk: Vec<_> = (0..11).collect();
+    let placed = tighten_straight_tracks(&points, &[&trunk, &[5, 11]], &[]);
+    assert_eq!(&placed[..11], &points[..11]);
+    assert!((placed[11][1] - 1.).abs() < 1e-8, "terminal at {:?}", placed[11]);
+}
+
+#[test]
+fn terminal_spacing_shares_a_fixed_span_with_the_adjacent_hops() {
+    // The middle of the lower line spans both intervals of the upper
+    // line. Its neighbours on the same service are free to slide.
+    let points = [[0., 0.], [2., 0.], [4., 0.], [-2., 2.], [0., 2.], [4., 2.], [6., 2.]];
+    let placed = tighten_straight_tracks(&points, &[&[0, 1, 2], &[3, 4, 5, 6], &[0, 4], &[2, 5]], &[]);
+    let spans: Vec<_> = placed[3..].array_windows().map(|&[a, b]| b[0] - a[0]).collect();
+    assert!(spans[1] < 4. && spans[1] <= 1.5 * spans[0].min(spans[2]), "{spans:?}");
+}
+
 #[test]
 fn short_and_long_hops_share_space() {
     let (mut net, graph, route) = chain(&[[0., 0.], [0.1, 0.], [9., 0.], [11., 0.], [12., 0.]], false);
@@ -262,4 +446,19 @@ fn choose_by_coverage_then_faults_then_shape() {
     best.consider(drawing(2, 0, 2, 2., vec![1]));
     best.consider(drawing(2, 0, 2, 1.5, vec![1]));
     assert_eq!((best.report.bends, best.report.spacing), (2, 1.5));
+}
+
+#[test]
+fn large_network_names_preserve_the_fitted_ring() {
+    let data = include_bytes!("../../../examples/chengdu.json");
+    let net = crate::canonical_network(serde_json::from_slice(data).unwrap());
+    let g = graph::build(&net).unwrap();
+    let options = Options::default();
+    let routed = route::lay_out(&g, &shape::plan(&g, &options), &options).unwrap();
+    let map = Map::assemble(&net, &g, &routed, &order::bundle(&g, &routed), Vec::new());
+    let before = quality::measure_network(&net, &g, &map);
+    let after = crate::finish(&net, &g, &routed, &options, &[]).report;
+    assert_eq!(after.hard_violations, 0);
+    assert_eq!(after.labelled, after.stations);
+    assert!(after.ring_error <= before.ring_error + 1e-7, "{} -> {}", before.ring_error, after.ring_error);
 }

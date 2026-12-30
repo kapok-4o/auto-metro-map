@@ -38,12 +38,24 @@ pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
                     stack.extend(next);
                 }
             }
-            // Two forks may mark a branch that rejoins the trunk. Only
-            // keep large, open circuits in this ambiguous case.
+            // A four-stop octagon consumes every available bend.
+            // Avoid locking a walk-constrained layout, or a circuit
+            // joining several independent lines without a return spur.
+            let branches = ring.iter().filter(|&v| forks.contains(v)).count();
+            if ring.len() == 4
+                && (!g.links.is_empty() || branches == 0 && ring.iter().filter(|&&v| g.nodes[v].lines.len() > 1).count() > 1)
+            {
+                continue;
+            }
+            // A pair of forks can also be two branches that rejoin.
+            // Keep the broad-loop test for short returns with exits,
+            // without promoting medium-sized alternative routes.
             if simple
-                && ring.len() >= 8
-                && (ring.iter().filter(|&v| forks.contains(v)).count() <= 1
-                    || ring.len() >= 16 && ring.iter().all(|&v| g.nodes[v].station.is_some()) && broad_loop(g, &ring))
+                && ring.iter().filter(|&&v| g.nodes[v].station.is_some()).count() >= 4
+                && (branches <= 1
+                    || !(8..16).contains(&ring.len())
+                        && ring.iter().all(|&v| g.nodes[v].station.is_some())
+                        && broad_loop(g, &ring))
             {
                 rings.push(ring);
             }
@@ -250,7 +262,7 @@ pub(super) fn fit_ring(
 ) -> bool {
     let n = ring.len();
     let stops = ring.iter().filter(|&&v| g.nodes[v].station.is_some()).count();
-    if stops < 8 {
+    if stops < 4 {
         return false;
     }
     let mean: Point = std::array::from_fn(|k| ring.iter().map(|&v| targets[v][k]).sum::<f64>() / n as f64);
@@ -263,22 +275,31 @@ pub(super) fn fit_ring(
     // A common frame leaves parallel corridors between concentric
     // rings. The taller frame gives radial lines room to turn at the
     // top and bottom without consuming the entire horizontal span.
+    let short = stops < 8 || g.local_refinements() && stops < 2 * 8 && circuits(g).len() == 1;
+    let ratio = extent(0) / extent(1).max(0.1);
+    let balanced = !nested && forced < 2 && crate::shape::balance_frame(g, ring, adj, ratio);
     let aspect = if nested {
         0.75
-    } else if forced >= 2 {
+    } else if forced >= 2 || short || balanced {
+        // Below two stops per side, trimming a stretched frame can
+        // leave less than one interval on both of its short sides.
         1.
+    } else if multiple_spurs(g, adj, ring) {
+        ratio.clamp(1. / 1.2, 1.2)
     } else {
-        // Leave room on the short sides for the spurs to enter.
-        let ratio = extent(0) / extent(1).max(0.1);
-        if multiple_spurs(g, adj, ring) {
-            ratio.clamp(1. / 1.2, 1.2)
-        } else {
-            ratio.clamp(0.65, 1.75)
-        }
+        ratio.clamp(0.65, 1.75)
     };
     // An octagon with equal sides has perimeter about 3.31 times
     // its width. Leave extra space in the centre for through lines.
     let size = (stops as f64 * 1.24).max(n as f64) * scale / 3.31;
+    // Round the diagonal cut first. Rounding the frame independently
+    // can leave a straight side much longer than its adjacent diagonal.
+    let size = if (short || balanced) && forced < 2 {
+        let cut = (size / (2. + SQRT_2)).round().max(1.);
+        2. * cut + (cut * SQRT_2).round()
+    } else {
+        size
+    };
     let w = (size * aspect.sqrt()).round().max(4.) as i32;
     let h = (size / aspect.sqrt()).round().max(4.) as i32;
     let trim = (if forced >= 2 { 0.32 } else { 0.29 } * f64::from(w.min(h))).round() as i32;
@@ -301,6 +322,7 @@ pub(super) fn fit_ring(
     if count < n {
         return false;
     }
+    let corner = |ix: usize| corners.contains(&cells[ix]);
     let mut times = Vec::with_capacity(n);
     for i in 0..n {
         if g.nodes[ring[i]].station.is_none() {
@@ -320,6 +342,22 @@ pub(super) fn fit_ring(
             t += length / stops as f64;
         }
         *x += t;
+    }
+    // No path between two fixed points on the same straight side
+    // can bypass the intervening stops on the lattice.
+    let mut position = vec![None; adj.len()];
+    for (i, &v) in ring.iter().enumerate() {
+        position[v] = Some(i);
+    }
+    let mut chords = Vec::new();
+    for (i, &v) in ring.iter().enumerate() {
+        for &e in &adj[v] {
+            if let Some(j) = position[other(g, e, v)] {
+                if j > i + 1 && j - i < n - 1 {
+                    chords.push((i, j));
+                }
+            }
+        }
     }
     // Try each starting phase, walking the ring in one direction.
     // Corner feasibility takes precedence over geographic proximity.
@@ -345,6 +383,10 @@ pub(super) fn fit_ring(
             if !corner_modes[i][turn] {
                 score += 1e5;
             }
+            if balanced && turn == 1 {
+                let transfers = g.nodes[v].lines.len().saturating_sub(1).max(adj[v].len().saturating_sub(2));
+                score += 4. * scale * scale * transfers as f64;
+            }
             let dx = (targets[v][0] - mean[0]) * scale - f64::from(2 * p[0] - w) / 2.;
             let dy = (targets[v][1] - mean[1]) * scale - f64::from(2 * p[1] - h) / 2.;
             score += dx * dx + dy * dy;
@@ -353,6 +395,28 @@ pub(super) fn fit_ring(
             || (0..n).any(|i| indices[i] == indices[(i + 1) % n])
         {
             continue;
+        }
+        // A pinned edge has one axial and one diagonal run at most.
+        // Two corners inside one hop would be replaced by a chord.
+        if stops < 8
+            && (0..n).any(|i| {
+                let a = indices[i];
+                let end = (indices[(i + 1) % n] + count - a) % count;
+                (1..end).filter(|j| corner((a + j) % count)).count() > 1
+            })
+        {
+            continue;
+        }
+        for &(i, j) in &chords {
+            let a = cells[indices[i]];
+            let b = cells[indices[j]];
+            let d = direction(a, b);
+            if d == direction(a, cells[(indices[i] + 1) % count]) && d == direction(cells[(indices[j] + count - 1) % count], b)
+                || d == direction(a, cells[(indices[i] + count - 1) % count])
+                    && d == direction(cells[(indices[j] + 1) % count], b)
+            {
+                score += 1e5;
+            }
         }
         if score < best {
             best = score;

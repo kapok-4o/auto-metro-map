@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Line extension · Northport Metro</title>
+<style>
+  :root {
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #172335;
+    background: #f2f5f8;
+    --blue: #285bcc;
+    --red: #d74636;
+    --green: #00806c;
+  }
+  body { margin: 0; }
+  main { width: min(1040px, 94%); margin: clamp(20px, 4vh, 56px) auto; }
+  header, footer, .key, .key span { display: flex; align-items: center; gap: 10px; }
+  header { font-size: 14px; font-weight: 700; color: #275096; }
+  h1 { margin: 12px 0 4px; font-size: clamp(26px, 4vw, 40px); letter-spacing: -.04em; line-height: 1.2; }
+  p { margin: 0 0 20px; color: #4c5a6d; }
+  #comparison { background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px #1723350b, 0 0 0 1px #d7dde6; }
+  .wipe-controls { padding: 12px 2.5%; border-bottom: 1px solid #dce3eb; font-weight: 650; font-variant-numeric: tabular-nums; }
+  button {
+    background: #f2f5f8; color: inherit; border: 1px solid #d7dde6; border-radius: 24px;
+    font: 600 14px system-ui; padding: 0 16px; min-height: 40px; cursor: pointer;
+  }
+  button span { font-size: 19px; margin-right: 4px; vertical-align: middle; }
+  button:hover { background: #e8efff; }
+  button:focus-visible { outline: 3px solid var(--blue); }
+  footer { margin-top: 18px; justify-content: space-between; flex-wrap: wrap; color: #4c5a6d; font-size: 14px; }
+  .key { gap: 18px; font-weight: 600; color: #172335; }
+  .key span { gap: 6px; }
+  .key b { width: 1.6em; line-height: 1.6; text-align: center; color: white; border-radius: 50%; }
+  kbd { font: inherit; padding: 1px 5px; border: 1px solid #ccd5df; border-radius: 5px; background: white; }
+  @media (max-width: 550px) {
+    .wipe-controls, footer { font-size: 13px; }
+    button { font-size: 12px; padding: 0 8px; }
+    .key { gap: 10px; }
+  }
+</style>
+<main>
+  <header>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--blue)"/>
+      <path d="M6 20V8L14 16L22 8V20" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="6" cy="20" r="2.5" fill="white"/><circle cx="22" cy="20" r="2.5" fill="white"/>
+    </svg>
+    Northport Metro
+  </header>
+  <h1>Harbor Line extension</h1>
+  <p>Drag the divider to trace the proposed extension from Docks to West Bay.</p>
+  <div id="comparison"></div>
+  <footer>
+    <div class="key">
+      <span><b style="background: var(--blue)">1</b> Crosstown</span>
+      <span><b style="background: var(--red)">2</b> Orchard</span>
+      <span><b style="background: var(--green)">3</b> Harbor</span>
+    </div>
+    <span><kbd>←</kbd> <kbd>→</kbd> Move &nbsp; <kbd>Home</kbd> <kbd>End</kbd> Jump to edge</span>
+  </footer>
+</main>
+<script type="module">
+  import { mountWipeView } from '../src/widgets/wipe-view.js'
+
+  // Draw the fictional network in grid coordinates, then export two local SVGs.
+  function station(name, x, y, dx = 0, dy = -0.42, transfer = false) {
+    const anchor = dx < 0 ? 'end' : dx > 0 ? 'start' : 'middle'
+    return `<circle data-station="${name}" cx="${x}" cy="${y}" r="${transfer ? .22 : .14}"
+                    fill="white" stroke="#172335" stroke-width="${transfer ? .09 : .055}"/>
+      <text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}">${name}</text>`
+  }
+
+  function badge(number, color, x, y) {
+    return `<circle cx="${x}" cy="${y}" r=".32" fill="var(--${color})"/>
+      <text x="${x}" y="${y + .13}" text-anchor="middle" fill="white" font-weight="700">${number}</text>`
+  }
+
+  function drawing(extended, box) {
+    const { x, y, width, height, origin: [ox, oy], cell } = box
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"
+        viewBox="${x} ${y} ${width} ${height}" data-origin="${ox} ${oy}" data-cell="${cell}"
+        data-version="${extended ? 'after' : 'before'}" fill="#172335">
+      <g transform="scale(${cell}) translate(${-ox} ${-oy})" font-size=".38" font-weight="550">
+        <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width=".2">
+          <path stroke="#dceef9" stroke-width=".86" d="M1.45 -7 C1.45 -4 3 -3 1.8 -.5 S.45 1.75 1.3 4 L2.5 7"/>
+          <path stroke="var(--blue)" d="M-9.5 1.25 H-7.75 L-5.25 -1.25 H4 L6.5 1.25 H9.5"/>
+          <path stroke="var(--red)" d="M-8.75 -4.25 H-5 L-2 -1.25 V2.5 L0 4.5 H6"/>
+          <path stroke="var(--green)" d="M9.5 -4.25 H7 L4 -1.25 ${extended ? 'V.5 L2.5 2 H-5.25 L-7.75 4.5 H-9.5' : ''}"/>
+        </g>
+        ${station('Ashford', -9.5, 1.25, 0, .7)}
+        ${station('Willow', -6.5, 0, .4, .14)}
+        ${station('Museum', -5.25, -1.25)}
+        ${station('Central', -2, -1.25, .35, -.35, true)}
+        ${station('Library', .5, -1.25, 0, .7)}
+        ${station('Docks', 4, -1.25, -.38, -.35, true)}
+        ${station('Canal', 6.5, 1.25, 0, .7)}
+        ${station('Eastgate', 9.5, 1.25, 0, .7)}
+        ${station('Oakwood', -8.75, -4.25, 0, .7)}
+        ${station('Northgate', -5, -4.25)}
+        ${station('Union', -2, 2, .4, -.35, extended)}
+        ${station('Southbank', 0, 4.5, 0, .7)}
+        ${station('Marina', 3, 4.5)}
+        ${station('Beech', 6, 4.5)}
+        ${station('Headland', 9.5, -4.25, 0, .7)}
+        ${station('Heights', 7, -4.25)}
+        ${badge(1, 'blue', -10.35, 1.25)}${badge(1, 'blue', 10.35, 1.25)}
+        ${badge(2, 'red', -9.6, -4.25)}${badge(2, 'red', 6.85, 4.5)}
+        ${badge(3, 'green', 10.35, -4.25)}
+        ${extended ? station('Portside', 2.5, 2, 0, .7) + station('Gardens', -5.25, 2)
+          + station('West Bay', -9.5, 4.5) + badge(3, 'green', -10.35, 4.5) : ''}
+      </g>
+    </svg>`
+    return { svg, box }
+  }
+
+  mountWipeView(document.querySelector('#comparison'),
+    drawing(false, { x: -160, y: -80, width: 920, height: 460, origin: [-8, -4], cell: 40 }),
+    drawing(true, { x: -512, y: -224, width: 1472, height: 736, origin: [-3, -2], cell: 64 }))
+</script>
+</html>

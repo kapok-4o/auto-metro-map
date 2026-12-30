@@ -22,7 +22,7 @@ npm run preview
 
 The build includes type checking. Serve the entire `dist/` directory over
 HTTP. Its URLs are relative so it also works under a repository subdirectory.
-Vite discovers the JSON files in `examples/` at build time. Only the selected
+Vite bundles Chengdu, London, Tiny and Vienna. Only the selected
 example is fetched. A file opened on the page goes straight to the worker.
 
 ## Using the map
@@ -30,6 +30,11 @@ example is fetched. A file opened on the page goes straight to the worker.
 Drag with one finger to pan. Pinch or scroll to zoom. Double-tap or press
 0 to fit the drawing. With the map focused, use the arrow keys and + or −.
 Tap a name or platform to see which lines stop there.
+
+A station with more than eight track approaches uses a chain of connected
+circles with a single name. Tap any circle to see all services. For maps
+with these groups, edit the original network file and reopen it. The
+in-place editor explains this when you choose **Add a line**.
 
 Choose **Add a line** to work on the diagram. Each tap selects a station
 or pins a new stop. Dashes connect the selections while the worker routes

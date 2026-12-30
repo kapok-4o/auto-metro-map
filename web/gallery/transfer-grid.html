@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transfer matrix gallery</title>
+  <style>
+    body { margin: 2rem; background: #fbfcfe; }
+    main { margin: auto; max-width: 72rem; }
+    h1 { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Line transfer matrix</h1>
+    <div id="transfer-grid"></div>
+  </main>
+  <script type="module">
+    import { mountTransferGrid } from '../src/widgets/transfer-grid.js'
+
+    const network = {
+      name: 'Transfer matrix sample',
+      stations: [
+        { id: 'central', name: 'Central', lon: 0, lat: 0 },
+        { id: 'red-end', name: 'Red End', lon: 1, lat: 0 },
+        { id: 'blue-end', name: 'Blue End', lon: 0, lat: 1 },
+        { id: 'green-end', name: 'Green End', lon: 1, lat: 1 },
+        { id: 'green-loop', name: 'Green Loop', lon: 2, lat: 1 },
+        { id: 'purple-central', name: 'Central', lon: 5, lat: 5 },
+        { id: 'purple-end', name: 'Purple End', lon: 6, lat: 5 },
+      ],
+      lines: [
+        { id: 'red', name: 'Red Line', short: 'Red', color: '#d33b3b', paths: [['central', 'red-end', 'red-end', 'central']] },
+        { id: 'blue', name: 'Blue Line', short: 'Blue', color: '#2d6dcc', paths: [['central', 'blue-end', 'central']] },
+        { id: 'green', name: 'Green Line', short: 'Green', color: '#2d9958', paths: [['central', 'green-end', 'green-loop', 'central']] },
+        { id: 'purple', name: 'Purple Line', short: 'Purple', color: '#8157b6', paths: [['purple-central', 'purple-end']] },
+      ],
+      links: [
+        ['red-end', 'blue-end'],
+        ['blue-end', 'red-end'],
+      ],
+    }
+
+    window.transferDemoNetwork = network
+    mountTransferGrid(document.querySelector('#transfer-grid'), network, { title: 'Line transfers' })
+  </script>
+</body>
+</html>

@@ -89,6 +89,9 @@ pub enum PreviewError {
 
 /// The last level can relax clearance, but every hop must still be visible.
 pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addition, PreviewError> {
+    if !map.station_groups.is_empty() {
+        return Err(PreviewError::Input(Error::SplitStationEdit));
+    }
     options.check_label_scales().map_err(PreviewError::Input)?;
     let (mut plan, mut result) = Plan::prepare(map, line, options).map_err(PreviewError::Input)?;
     for level in 0..=5 {
@@ -305,6 +308,7 @@ impl<'a> Plan<'a> {
         }
         let positions: Vec<_> = self.drafts.iter().map(|&(i, j)| (i, self.scene.markers[j])).collect();
         let joined = ready && self.try_connect(result, &positions);
+        let joined = joined || (can_snap && self.retry_snap(result));
         if !joined && level < 5 {
             if ready {
                 self.retry = true;
@@ -420,6 +424,66 @@ impl<'a> Plan<'a> {
         scene.bridge(fixed, drafts, sections, map);
     }
 
+    // A locally cheap snap can leave the next stop without a way out.
+    // Reconnect just the incident hops at alternative blank sites. Keep
+    // the original level-one length, bend and clearance limits throughout.
+    fn retry_snap(&mut self, result: &mut Map) -> bool {
+        let mut budget = 160;
+        for k in 0..self.fixed.len() {
+            let j = self.fixed[k].1;
+            if !self.drafts.iter().any(|&(_, i)| i == j) || self.fixed.iter().filter(|&&(_, i)| i == j).count() != 1 {
+                continue;
+            }
+            let lo = k.saturating_sub(1);
+            let hi = (k + 1).min(self.sections.len());
+            if self.sections.iter().enumerate().any(|(i, s)| !(lo..hi).contains(&i) && s.paths.is_empty()) {
+                continue;
+            }
+            let center = self.map.stations[j].at;
+            let previous = self.scene.markers[j];
+            let original = self.sections[lo..hi].to_vec();
+            let span = [lo, hi].into_iter().map(|i| distance(center, self.scene.markers[self.fixed[i].1])).fold(0., f64::max);
+            let mut local = self.scene.nearby(Area::new(center, center, 3. + span));
+            local.markers.retain(|&p| p != previous);
+            for radius in [0.5, 0.95, 0.25, 0.75, 0.625, 0.875] {
+                for dir in DIR {
+                    let at = add(center, scale(dir, radius));
+                    if budget == 0 || !local.site_free(usize::MAX, at) {
+                        continue;
+                    }
+                    budget -= 1;
+                    self.scene.markers[j] = at;
+                    for h in lo..hi {
+                        let a = self.scene.markers[self.fixed[h].1];
+                        let b = self.scene.markers[self.fixed[h + 1].1];
+                        let paths = &mut self.sections[h].paths;
+                        *paths = local.enumerate(a, b, 1, RELAXED, false);
+                        if paths.is_empty() {
+                            local.extra_bends(a, b, paths, false);
+                        }
+                        if paths.is_empty() {
+                            break;
+                        }
+                    }
+                    if self.sections[lo..hi].iter().all(|s| !s.paths.is_empty())
+                        && self.sections.windows(2).all(|p| p[0].joins(&p[1]))
+                    {
+                        let positions: Vec<_> = self.drafts.iter().map(|&(i, n)| (i, self.scene.markers[n])).collect();
+                        if self.try_connect(result, &positions) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            self.sections[lo..hi].clone_from_slice(&original);
+            self.scene.markers[j] = previous;
+            if budget == 0 {
+                break;
+            }
+        }
+        false
+    }
+
     // An interchange needs distinct exits. Try short steps where a full
     // grid step would leave too few directions.
     fn short_exits(&mut self) {
@@ -430,7 +494,7 @@ impl<'a> Plan<'a> {
             let [(i, x), (middle, y), (j, z)] = [fixed[k - 1], fixed[k], fixed[k + 1]];
             let (a, b, c) = (scene.markers[x], scene.markers[y], scene.markers[z]);
             let local = scene.nearby(Area::new(b, b, 1.5));
-            let ports = DIR.iter().filter(|&&u| local.clear(Stroke::new(b, add(b, scale(u, 0.27)), INK), b, b)).count();
+            let ports = DIR.iter().filter(|&&u| local.clear(Stroke::new(b, add(b, scale(u, 0.27)), local.ink), b, b)).count();
             if ports > 2 {
                 continue;
             }
@@ -791,6 +855,8 @@ enum Obstacle {
 #[derive(Clone)]
 struct Scene {
     level: u8,
+    ink: f64,
+    marker: f64,
     markers: Vec<Point>,
     tracks: Vec<Stroke>,
     signs: Vec<Sign>,
@@ -803,12 +869,13 @@ impl Scene {
         if map.stations.iter().any(|s| !valid(s.at)) {
             return Err(Error::NoLayout);
         }
+        let pen = map.pen_scale();
         let mut tracks = Vec::with_capacity(map.tracks.len());
         for track in &map.tracks {
             if !track.points.iter().copied().all(valid) {
                 return Err(Error::NoLayout);
             }
-            let radius = INK * track.lines.len().max(1) as f64;
+            let radius = pen * INK * track.lines.len().max(1) as f64;
             for &[a, b] in track.points.array_windows() {
                 if distance(a, b) > EPS {
                     tracks.push(Stroke::new(a, b, radius));
@@ -831,7 +898,16 @@ impl Scene {
             let Some(boxes) = crate::label::continuation_boxes(continuation, size) else { return Err(Error::NoLayout) };
             signs.extend(boxes.map(|r| Sign::at(r.center, r.center, r.axis, r.half)));
         }
-        Ok(Self { level: 0, markers: map.stations.iter().map(|s| s.at).collect(), tracks, signs, size, new_font_scale: None })
+        Ok(Self {
+            level: 0,
+            ink: INK * pen,
+            marker: MARKER * pen,
+            markers: map.stations.iter().map(|s| s.at).collect(),
+            tracks,
+            signs,
+            size,
+            new_font_scale: None,
+        })
     }
 
     fn center(&self) -> Point {
@@ -842,14 +918,20 @@ impl Scene {
     #[cfg(test)]
     fn room(&self, at: Point, pinned: bool) -> bool {
         valid(at)
-            && self.markers.iter().filter(|&&m| !pinned || m != at).all(|&m| distance(at, m) >= 0.46)
-            && self.tracks.iter().all(|s| s.gap(at) > MARKER + s.radius + EPS)
+            && self
+                .markers
+                .iter()
+                .filter(|&&m| !pinned || m != at)
+                .all(|&m| distance(at, m) >= 0.46_f64.max(2. * self.marker + EPS))
+            && self.tracks.iter().all(|s| s.gap(at) > self.marker + s.radius + EPS)
             && self.signs.iter().all(|l| !l.hides(at))
     }
 
     fn nearby(&self, area: Area) -> Self {
         Self {
             level: self.level,
+            ink: self.ink,
+            marker: self.marker,
             markers: self.markers.iter().copied().filter(|&m| area.contains(m)).collect(),
             tracks: self.tracks.iter().copied().filter(|s| area.intersects(s.area)).collect(),
             signs: self.signs.iter().copied().filter(|l| area.intersects(l.area)).collect(),
@@ -860,18 +942,18 @@ impl Scene {
 
     fn clearance(&self) -> f64 {
         match self.level {
-            0 => CLEARANCE,
-            1 => MARKER + INK + 0.02,
-            2 => MARKER + INK + 0.015,
-            3 | 4 => MARKER + INK + 0.01,
-            _ => MARKER + INK + EPS,
+            0 => CLEARANCE.max(self.marker + self.ink + EPS),
+            1 => self.marker + self.ink + 0.02,
+            2 => self.marker + self.ink + 0.015,
+            3 | 4 => self.marker + self.ink + 0.01,
+            _ => self.marker + self.ink + EPS,
         }
     }
 
     fn site_free(&self, index: usize, p: Point) -> bool {
-        let marker = Area::new(p, p, MARKER + EPS);
-        self.markers.iter().enumerate().all(|(i, &m)| i == index || distance(p, m) >= 0.46)
-            && self.tracks.iter().all(|t| !marker.intersects(t.area) || t.gap(p) > t.radius + MARKER + EPS)
+        let marker = Area::new(p, p, self.marker + EPS);
+        self.markers.iter().enumerate().all(|(i, &m)| i == index || distance(p, m) >= 0.46_f64.max(2. * self.marker + EPS))
+            && self.tracks.iter().all(|t| !marker.intersects(t.area) || t.gap(p) > t.radius + self.marker + EPS)
             && self.signs.iter().all(|l| !l.hides(p))
     }
 
@@ -909,7 +991,7 @@ impl Scene {
         let a = path[0];
         let b = path[path.len() - 1];
         path.array_windows().all(|&[p, q]| {
-            let s = Stroke::new(p, q, INK);
+            let s = Stroke::new(p, q, self.ink);
             valid(p) && valid(q) && s.len > EPS && self.clear(s, a, b)
         })
     }

@@ -8,6 +8,16 @@ pub(crate) struct Stops {
     index: HashMap<String, usize>,
     representative: Vec<Option<usize>>,
     by_name: HashMap<String, Vec<usize>>,
+    // Retained only for translations. A platform's original name may differ
+    // from its parent's, even though both IDs already point to the same stop.
+    parents: HashSet<String>,
+    platform_names: Vec<(usize, String)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    pub station: usize,
+    pub parent: bool,
 }
 
 impl Stops {
@@ -30,6 +40,33 @@ impl Stops {
         self.representative[i] = Some(station);
         Some(station)
     }
+
+    // Only selected trips can establish a group. Keep unused stops distinct
+    // from unknown IDs so transfers can filter them without changing groups.
+    pub fn transfer_target(&self, id: &str) -> Option<usize> {
+        let i = *self.index.get(id)?;
+        Some(self.representative[i].unwrap_or(i))
+    }
+
+    // Look up only groups established by selected trips. Resolving an unused
+    // platform here could pull in a nearby stop on an excluded route.
+    pub fn translation_target(&self, id: &str) -> Option<Target> {
+        let i = *self.index.get(id)?;
+        Some(Target { station: self.representative[i]?, parent: self.parents.contains(id) })
+    }
+
+    pub fn translation_names(&self) -> HashMap<&str, Vec<Target>> {
+        let mut names = HashMap::<&str, Vec<Target>>::new();
+        for stop in &self.stations {
+            if let Some(target) = self.translation_target(&stop.id) {
+                names.entry(&stop.name).or_default().push(target);
+            }
+        }
+        for &(station, ref name) in &self.platform_names {
+            names.entry(name).or_default().push(Target { station, parent: false });
+        }
+        names
+    }
 }
 
 struct Stop {
@@ -38,7 +75,7 @@ struct Stop {
     line: usize,
 }
 
-pub(crate) fn read(files: &Files) -> Result<Stops, Error> {
+pub(crate) fn read(files: &Files, translate: bool) -> Result<Stops, Error> {
     let mut table = Table::open(files, "stops.txt")?;
     let id = table.column("stop_id")?;
     let name = table.column("stop_name")?;
@@ -91,7 +128,7 @@ pub(crate) fn read(files: &Files) -> Result<Stops, Error> {
     let mut platforms = Vec::new();
     for (id, stop) in records {
         if !stop.parent.is_empty() {
-            platforms.push((id, stop.parent, stop.line));
+            platforms.push((id, stop.parent, stop.line, stop.station.name));
             continue;
         }
         let i = stops.stations.len();
@@ -99,14 +136,20 @@ pub(crate) fn read(files: &Files) -> Result<Stops, Error> {
         stops.index.insert(id, i);
         stops.stations.push(stop.station);
     }
-    for (id, parent, line) in platforms {
+    for (id, parent, line, name) in platforms {
         if !parents.contains(&id) {
             if let Some(&i) = stops.index.get(&parent) {
                 stops.index.insert(id, i);
+                if translate {
+                    stops.platform_names.push((i, name));
+                }
                 continue;
             }
         }
         return Err(Error::new("stops.txt", line, format!("invalid parent_station {parent} for stop {id}")));
+    }
+    if translate {
+        stops.parents = parents;
     }
     Ok(stops)
 }

@@ -38,10 +38,14 @@ test('pinch follows both the moving midpoint and the change of span', () => {
 })
 
 test('the first supported browser language wins independently of station names', () => {
-  assert.equal(chooseLocale(['fr', 'zh-Hant-TW', 'en-US']), 'zh')
+  assert.equal(chooseLocale(['fr', 'zh-Hant-TW', 'en-US']), 'fr')
+  assert.equal(chooseLocale(['it', 'zh-Hant-TW', 'en-US']), 'zh')
   assert.equal(chooseLocale(['en-GB', 'zh']), 'en')
   assert.equal(chooseLocale([]), 'en')
-  assert.equal(chooseLocale(['ja']), 'en')
+  assert.equal(chooseLocale(['ja']), 'ja')
+  assert.equal(chooseLocale(['it-IT', 'de_AT', 'fr']), 'de')
+  assert.equal(chooseLocale(['ES-419', 'ja-JP']), 'es')
+  assert.equal(chooseLocale(['constructor', 'japanese', 'pt-BR']), 'en')
   assert.equal(languageName('not a code', 'zh'), 'not a code')
   assert.deepEqual(stationLanguages([{ names: { ja: '駅' } }, {}, { names: { ja: '駅', en: 'Station' } }]), ['en', 'ja'])
 })
@@ -56,7 +60,7 @@ test('all examples pass validation, including optional fields and a UTF-8 BOM', 
   }
 })
 
-test('bad fields are reported with their path in both languages', () => {
+test('bad fields are reported with their path in every language', () => {
   for (const [field, code, change] of [
     ['stations', 'list', n => { n.stations = null }],
     ['stations[1].id', 'duplicate', n => { n.stations[1].id = n.stations[0].id }],
@@ -74,7 +78,7 @@ test('bad fields are reported with their path in both languages', () => {
     const network = tiny()
     change(network)
     assert.throws(() => parseNetwork(JSON.stringify(network)), { code, field })
-    for (const locale of ['zh', 'en']) assert.ok(explain({ code, field }, locale).includes(field))
+    for (const locale of Object.keys(copy)) assert.ok(explain({ code, field }, locale).includes(field))
   }
 })
 

@@ -69,6 +69,7 @@ function bounds(map: Drawing, extra: Point[] = []) {
 }
 
 export function replayLine(engine: Engine, map: Drawing, line: NewLine, options: Options) {
+  if (map.station_groups?.length) throw { code: 'split', field: '' } satisfies Problem
   if (!line.placement) return engine.addLine(map, line, options)
   const failure = (): never => { throw { code: 'replay', field: line.short } satisfies Problem }
   const nodes = positions(map)

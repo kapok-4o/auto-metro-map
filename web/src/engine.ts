@@ -1,7 +1,7 @@
 import { createMorph } from './morph/index.ts'
 import { stationLanguages } from './language.ts'
 import type { Map as Drawing, Point } from './morph/index.ts'
-import type { Network } from './network.ts'
+import { firstUnservedStation, type Network, type Problem } from './network.ts'
 import { replayLine } from './replay.ts'
 import type { Anchor, Placement } from './replay.ts'
 
@@ -24,6 +24,46 @@ export type NewLine = { id: string; name: string; short: string; color: string; 
 type Preview = { level: number; compromised: boolean }
 type Addition = Drawing & Preview & { blockages: { from: number; to: number; obstacle: string }[] }
 
+const geometryRules = [
+  'off_axis_segments', 'station_hits', 'track_overlaps', 'false_crossings', 'touching_corners',
+  'label_track_overlaps', 'label_marker_overlaps', 'label_label_overlaps', 'ambiguous_labels',
+  'ambiguous_continuations', 'acute_angles', 'wrong_station_order',
+]
+
+type LayoutFailure = { code?: string; hard_errors?: Record<string, number>; station?: unknown; directions?: unknown }
+
+// Wasm messages can contain names and IDs from the file. Only report known
+// codes, field paths and positive counts.
+function layoutProblem(network: Network, { code, hard_errors, station, directions }: LayoutFailure): Problem {
+  switch (code) {
+    case 'unknown_station': return { code: 'unknown', field: 'lines[].paths' }
+    case 'duplicate_id': return { code: 'duplicate', field: 'stations[].id / lines[].id' }
+    case 'empty_network': return { code: 'empty', field: '' }
+    case 'invalid_aspect_ratio':
+    case 'invalid_label_scales':
+    case 'invalid_cut':
+    case 'no_layout':
+      return { code, field: '' }
+    case 'hub_layout':
+      return {
+        code: 'hub',
+        field: typeof station === 'string' ? station : '',
+        directions: typeof directions === 'number' && Number.isSafeInteger(directions) && directions > 0 ? directions : undefined,
+      }
+    case 'invalid_layout': {
+      const count = (rule: string) => {
+        const value = hard_errors?.[rule] ?? 0
+        return Number.isSafeInteger(value) && value > 0 ? value : 0
+      }
+      const missing = count('missing_stations')
+      if (missing) return { code: 'missing_stations', field: firstUnservedStation(network), count: missing }
+      const conflicts = geometryRules.reduce((sum, rule) => sum + count(rule), 0)
+      if (conflicts && Number.isSafeInteger(conflicts)) return { code: 'geometry', field: '', count: conflicts }
+    }
+  }
+  return { code: 'layout', field: '' }
+}
+
 export function wrap(instance: WebAssembly.Instance) {
   const wasm = instance.exports as unknown as Exports
   const encoder = new TextEncoder()
@@ -42,11 +82,12 @@ export function wrap(instance: WebAssembly.Instance) {
   return {
     layout(network: Network, { language, text_size, spread, target_aspect_ratio, style, bilingual }: Options): Drawing {
       const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio, style, bilingual } }))
-      if (map.error || !map.stations?.length) throw { code: 'layout', field: '' }
+      if (map?.error !== undefined || !map?.stations?.length) throw layoutProblem(network, map ?? {})
       return map
     },
     addLine(map: Drawing, line: NewLine, options: Options): Addition {
       const result = JSON.parse(call('add_line', { map, line, options }))
+      if (result.code === 'split_station_edit') throw { code: 'split', field: '' }
       if (result.error || !result.stations?.length) {
         const field = Number.isInteger(result.from) ? `${result.from + 1}:${result.to + 1}` : ''
         throw { code: 'route', field }
@@ -77,7 +118,8 @@ export function prepare(engine: Engine, network: Network, options: Options) {
   } catch (error) {
     // Some networks cannot be routed at the default spacing. Report the
     // actual setting back to the slider, and respect explicit adjustments.
-    if (spread !== defaults.spread || (error as { code?: string }).code !== 'layout') throw error
+    const code = (error as Problem | null)?.code
+    if (spread !== defaults.spread || (code !== 'geometry' && code !== 'no_layout')) throw error
     spread = 0.5
     map = layout()
   }

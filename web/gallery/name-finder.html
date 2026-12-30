@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Station name finder</title>
+  <style>
+    :root { color: #202124; font: 16px system-ui, sans-serif; }
+    body { margin: 2rem auto; max-width: 36rem; padding: 0 1rem; }
+    .name-finder { display: grid; gap: .75rem; }
+    input { border: 1px solid #9aa0a6; border-radius: .4rem; font: inherit; padding: .65rem .75rem; }
+    [role="listbox"] { display: grid; gap: .5rem; }
+    .name-finder__result { background: white; border: 1px solid #dadce0; border-radius: .4rem; cursor: pointer; display: grid; gap: .2rem; padding: .7rem .8rem; text-align: left; }
+    .name-finder__result:hover, .name-finder__result:focus { border-color: #1967d2; }
+    .name-finder__station { font-weight: 650; }
+    .name-finder__field, .name-finder__text { color: #5f6368; font-size: .9rem; }
+    .name-finder__field::after { content: ": "; }
+    [data-name-finder-empty] { color: #5f6368; margin: 0; }
+  </style>
+</head>
+<body>
+  <h1>Station name finder</h1>
+  <div id="finder"></div>
+  <script type="module">
+    import { mountNameFinder } from '/src/widgets/name-finder.js'
+
+    const stations = [
+      { id: 'fuzzy-first', name: 'Metr' },
+      { id: 'central-one', name: 'Central', names: { zh: '中心站' } },
+      { id: 'central-two', name: 'Central' },
+      { id: 'exact-later', name: 'Metro' },
+      { id: 'accented', name: 'Café' },
+      { id: 'river', name: 'River Bank', names: { zh: '河岸' } },
+    ]
+    const aliases = [
+      { stationId: 'river', name: '旧河岸' },
+    ]
+
+    mountNameFinder(document.querySelector('#finder'), {
+      stations,
+      aliases,
+      label: '查找车站',
+      placeholder: '输入站名、译名或旧称',
+    })
+  </script>
+</body>
+</html>

@@ -171,7 +171,8 @@ pub(crate) fn fourth(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::hypot;
+    use super::{exp, hypot, ln, powf};
+    use std::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 
     #[test]
     fn london_distances_use_the_same_rounding_in_both_directions() {
@@ -207,5 +208,138 @@ mod tests {
         assert_eq!(hypot(-0., 0.).to_bits(), 0);
         assert_eq!(hypot(f64::INFINITY, f64::NAN), f64::INFINITY);
         assert!(hypot(1., f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn logarithm_keeps_the_rounding_at_the_mantissa_cutoff() {
+        // At 2^(5/2), reducing the mantissa one step earlier changes the last bit.
+        let x = 4. * SQRT_2;
+        let expected = 2.5 * LN_2;
+        assert_eq!(ln(x), expected);
+        assert!(ln(x.next_down()) <= expected && expected <= ln(x.next_up()));
+    }
+
+    #[test]
+    fn special_values_keep_their_sign_and_category() {
+        for zero in [0., -0.] {
+            assert_eq!(ln(zero), f64::NEG_INFINITY);
+            assert_eq!(exp(zero), 1.);
+            assert_eq!(powf(zero, 2.4).to_bits(), 0);
+            assert_eq!(powf(zero, -1.), f64::INFINITY);
+            assert_eq!(powf(0.75, zero), 1.);
+        }
+        for x in [-1., f64::NEG_INFINITY, f64::NAN] {
+            assert!(ln(x).is_nan());
+            assert!(powf(x, 0.5).is_nan());
+        }
+        assert_eq!(ln(f64::INFINITY), f64::INFINITY);
+        assert_eq!(ln(1.), 0.);
+        assert_eq!(ln(f64::MAX), 1024. * LN_2);
+        assert_eq!(exp(f64::NEG_INFINITY).to_bits(), 0);
+        assert_eq!(exp(f64::INFINITY), f64::INFINITY);
+        assert_eq!(exp(f64::from_bits(1)), 1.);
+        assert!(exp(f64::NAN).is_nan());
+        assert!(powf(0.5, f64::NAN).is_nan());
+        assert_eq!(powf(1., 2.4), 1.);
+    }
+
+    // A single significand bit below the normal range, a biased exponent above it.
+    fn power_of_two(n: i32) -> f64 {
+        if n < -1022 {
+            f64::from_bits(1_u64 << (n + 1074))
+        } else {
+            f64::from_bits(((n + 1023) as u64) << 52)
+        }
+    }
+
+    #[test]
+    fn logarithms_track_binary_powers_and_their_neighbors() {
+        for n in -1074..=1023 {
+            let power = power_of_two(n);
+            let expected = f64::from(n) * LN_2;
+            let tolerance = 2. * f64::EPSILON * expected.abs().max(1.);
+            let inputs = [power.next_down(), power, power.next_up()];
+            let logs = inputs.map(ln);
+            assert!(logs.is_sorted(), "ln around 2^{n}: {logs:?}");
+            for (x, y) in inputs.into_iter().zip(logs) {
+                if x > 0. {
+                    // d/(1+d) <= ln(1+d) <= d, even for widely spaced subnormals.
+                    let d = (x - power) / power;
+                    let bounds = d / (1. + d) - tolerance..=d + tolerance;
+                    assert!(bounds.contains(&(y - expected)), "ln({x:?}) = {y:?} next to 2^{n}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exponentials_track_binary_powers_and_their_neighbors() {
+        fn check(x: f64, expected: f64) {
+            let values = [x.next_down(), x, x.next_up()].map(exp);
+            assert!(values.is_sorted(), "exp around {x:?}: {values:?}");
+            // Rounding x and stepping one float away perturb exp(x) by O(|x|) ulps.
+            let tolerance = 3. * f64::EPSILON * x.abs().max(1.);
+            for actual in values {
+                assert!((actual / expected - 1.).abs() <= tolerance, "exp near {x:?} = {actual:?}, expected {expected:?}");
+            }
+        }
+
+        for n in -1074..=1023 {
+            let power = power_of_two(n);
+            check(f64::from(n) * LN_2, power);
+            // The nearest exponent switches at n + 1/2. Below this range
+            // the spacing of subnormals dominates the relative error.
+            if n >= -1023 {
+                check((f64::from(n) + 0.5) * LN_2, power * SQRT_2);
+            }
+        }
+    }
+
+    #[test]
+    fn exponentials_cross_underflow_and_overflow_at_adjacent_inputs() {
+        // After rounding, these products are the last inputs below half
+        // the smallest subnormal and below overflow, respectively.
+        let low = -1075. * LN_2;
+        assert_eq!(exp(-746.).to_bits(), 0);
+        assert_eq!(exp(low).to_bits(), 0);
+        assert_eq!(exp(low.next_up()).to_bits(), 1);
+        assert_eq!(exp(-745.).to_bits(), 1);
+        let high = 1024. * LN_2;
+        assert!((power_of_two(1023)..=f64::MAX).contains(&exp(high)));
+        assert_eq!(exp(high.next_up()), f64::INFINITY);
+        assert_eq!(exp(710.), f64::INFINITY);
+
+        assert_eq!(powf(2., -1075.).to_bits(), 0);
+        assert_eq!(powf(2., -1074.).to_bits(), 1);
+        assert_eq!(powf(2., 1025.), f64::INFINITY);
+        assert!((powf(power_of_two(-1074), 0.5) / power_of_two(-537) - 1.).abs() < 1e-13);
+    }
+
+    fn check_rational_powers(bases: impl IntoIterator<Item = f64>, p: i32, q: i32) {
+        // (x^(p/q))^q = x^p. Use only multiplication for the integer powers.
+        let product = |x: f64, n| (0..n).fold(1., |y, _| y * x);
+        let exponent = f64::from(p) / f64::from(q);
+        let mut previous = 0.;
+        for x in bases {
+            let y = powf(x, exponent);
+            assert!(previous < y, "powf({x}, {exponent}) = {y:?}");
+            let error = (product(y, q) / product(x, p) - 1.).abs();
+            assert!(error <= 8. * f64::EPSILON * f64::from(p + q), "powf({x}, {exponent}) identity error {error}");
+            previous = y;
+        }
+    }
+
+    #[test]
+    fn paper_ratios_and_colour_channels_follow_fractional_powers() {
+        let ratios = [0.5, 9. / 16., 0.62, 0.625, FRAC_1_SQRT_2, 0.75, 1., 1.25, 4. / 3., SQRT_2, 16. / 9., 2.];
+        // Square roots, squares and the 0.22, 1.12 and 1.22 paper fitting exponents.
+        for (p, q) in [(1, 2), (2, 1), (11, 50), (28, 25), (61, 50)] {
+            check_rational_powers(ratios, p, q);
+        }
+        // The nonlinear sRGB branch starts at channel 11. Check gamma 2.2 and 2.4.
+        for p in [11, 12] {
+            let channels = (11..=255).map(|v| (f64::from(v) / 255. + 0.055) / 1.055);
+            check_rational_powers(channels, p, 5);
+        }
     }
 }

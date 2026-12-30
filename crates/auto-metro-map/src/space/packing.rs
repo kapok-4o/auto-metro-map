@@ -10,7 +10,7 @@ pub(super) const PAGE_ALLOWANCE: f64 = 1.45;
 
 // Keep each circuit similar as the other contours move. A connected
 // pair of circuits shares one scale at their common stops.
-fn preserve_rings(mesh: &Mesh, rings: &[bool], basis: &mut Basis) -> Option<()> {
+pub(super) fn preserve_rings(mesh: &Mesh, rings: &[bool], basis: &mut Basis) -> Option<()> {
     let mut neighbours = vec![Vec::new(); mesh.points.len()];
     for (border, path) in rings.iter().zip(&mesh.paths) {
         if *border {

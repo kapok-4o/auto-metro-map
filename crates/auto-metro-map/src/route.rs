@@ -12,6 +12,8 @@ use crate::{
 };
 use std::f64::consts::SQRT_2;
 
+const PIVOT_HOPS: usize = 8;
+
 mod grid;
 mod mesh;
 mod rings;
@@ -24,6 +26,7 @@ use mesh::*;
 use rings::*;
 use search::*;
 use spacing::*;
+pub(crate) use spacing::{final_turns, open_corridor, refine_hops};
 use topology::*;
 
 #[derive(Clone, Debug, Default)]
@@ -54,7 +57,10 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
     let rotation = rotation(graph, targets)?;
     let mut rings = Vec::new();
     for mut ring in circuits(graph) {
-        if ring.iter().all(|&v| rotation[v].len() == 2) {
+        // A short standalone circuit can lose entire corners when its
+        // stops are rounded independently on the coarse lattice.
+        let short_loop = ring.len() == graph.nodes.len() && ring.len() < 2 * 8;
+        if !short_loop && ring.iter().all(|&v| rotation[v].len() == 2) {
             continue;
         }
         let n = ring.len();
@@ -80,6 +86,11 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
     let intersecting = rings.iter().flatten().any(|&v| std::mem::replace(&mut reserved[v], true));
     let stops = |r: &[usize]| r.iter().filter(|&&v| graph.nodes[v].station.is_some()).count();
     rings.sort_by_key(|r| std::cmp::Reverse(stops(r)));
+    // The short-loop plan needs a free bend in each interval.
+    // Preserve the trunk perimeter when a separate return also exists.
+    if rings.iter().any(|r| stops(r) >= 8) {
+        rings.retain(|r| stops(r) >= 8);
+    }
     let start = 0x94d0_49bb_1331_11eb ^ seed;
     let mut rng = Random(start);
     if !rings.is_empty() {
@@ -116,6 +127,7 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
         // When crossings occupy much of the perimeter, reserve a
         // straight pair of ports during the initial conflict search.
         // Keep the move sequences independent of the number of retries.
+        let four = rings.len() == 1 && rings[0].len() == 4;
         let align_first = !intersecting
             && !crowded
             && rings.iter().any(|r| r.iter().filter(|&&v| graph.nodes[v].station.is_none()).count() * 5 >= r.len());
@@ -152,9 +164,16 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                 drawing.refine(graph);
                 drawing.straighten_crossings(graph);
                 let mut r = drawing.expand(graph);
+                // Alternating corners give four identical intervals already.
+                if four {
+                    return Ok(r);
+                }
                 // A legal edit can consume the free space needed for
                 // exact arc lengths. Try the original lattice as well.
                 for symmetric in [true, false] {
+                    if !symmetric && rings.iter().any(|ring| stops(ring) < 8) {
+                        break;
+                    }
                     // If the corners have to move and the original has
                     // no crossing repairs, keep its approaches first.
                     let mut layouts = [&mut r, &mut original];
@@ -203,7 +222,12 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                     }
                 }
             }
+            if graph.local_refinements() && !paper && rings.is_empty() {
+                drawing.try_junctions_first(graph, start);
+                drawing.place_bends(graph);
+            }
             let mut routed = drawing.expand(graph);
+            drawing.pivot_tail(graph, &mut routed);
             // Leave room for names on both sides of a busy junction.
             // An integral multiplier preserves the lattice and relative
             // spacing. Leave linked stops at their searched distances:

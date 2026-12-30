@@ -1,0 +1,47 @@
+{
+  "arch": "aarch64",
+  "cases": [
+    {
+      "lengthened": 32,
+      "median_us": 368.166,
+      "name_chars": 3,
+      "names": "short",
+      "text_size": 0.24
+    },
+    {
+      "lengthened": 64,
+      "median_us": 172.334,
+      "name_chars": 3,
+      "names": "short",
+      "text_size": 0.3
+    },
+    {
+      "lengthened": 96,
+      "median_us": 159.542,
+      "name_chars": 21,
+      "names": "long",
+      "text_size": 0.24
+    },
+    {
+      "lengthened": 96,
+      "median_us": 156.375,
+      "name_chars": 21,
+      "names": "long",
+      "text_size": 0.3
+    }
+  ],
+  "fixture": {
+    "hop_cycle": [
+      0.75,
+      1.0,
+      1.25
+    ],
+    "line_gap": 0.75,
+    "lines": 2,
+    "segments": 96,
+    "stations_per_line": 49
+  },
+  "rounds": 7,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "warmup": 1
+}

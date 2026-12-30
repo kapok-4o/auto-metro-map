@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>站序分享卡 · auto-metro-map</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f7f9; color: #142c40; font: 1rem/1.5 system-ui, sans-serif }
+  main { max-width: 70rem; margin: clamp(1.5rem, 6vh, 5rem) auto; padding: 0 1.2rem }
+  header, h1, header small { display: flex; align-items: center; gap: .7rem }
+  header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.5rem }
+  h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2rem); letter-spacing: .02em }
+  header small { gap: .4rem; color: #526779 }
+  section { display: grid; grid-template-columns: 21rem 1fr; border-radius: 1.25rem;
+    border: 1px solid #d8e3e8; overflow: hidden; background: white }
+  fieldset { margin: 0; min-width: 0; border: 0; padding: 2rem; align-self: center }
+  legend { float: left; width: 100%; padding: 0 0 1.5rem; font-weight: 750; font-size: 1.25rem }
+  label { display: block; font-size: .9rem; font-weight: 600; color: #395163 }
+  select, button { font: inherit; width: 100%; border-radius: .55rem; cursor: pointer }
+  select { display: block; margin: .45rem 0 1.2rem; padding: .75rem .6rem;
+    background: white; color: #142c40; border: 1px solid #cbd9df; text-overflow: ellipsis }
+  [role=group] { display: flex; background: #edf3f5; border-radius: .7rem; padding: .25rem }
+  [role=group] label { display: flex; align-items: center; justify-content: center; gap: .55rem;
+    flex: 1; position: relative; padding: .6rem; border-radius: .5rem }
+  [role=group] label::before { content: ''; height: .8rem; width: .8rem; border: 2px solid; border-radius: .2rem }
+  [role=group] label:last-child::before { width: 1.4rem }
+  [role=group] label:has(:checked) { color: #00665b; background: white; box-shadow: 0 1px 4px #092c4121 }
+  input { appearance: none; position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
+  [role=status] { font-size: .875rem; color: #526779; margin: 1.3rem 0 .75rem }
+  fieldset:has(button:disabled):enabled [role=status] { color: #a73e24 }
+  button { background: #00796b; color: white; padding: .85rem; border: 0; font-weight: 700 }
+  button:enabled:hover { background: #005e53 }
+  button:disabled { background: #647986; cursor: default }
+  :focus-visible { outline: 3px solid #187fc9; outline-offset: 2px }
+  figure { display: grid; place-items: center; min-width: 0; margin: 0; padding: clamp(1rem, 4vw, 3.5rem);
+    background: radial-gradient(#c1d2da 1px, transparent 1px) 0 0 / 16px 16px #e8f0f3 }
+  canvas { width: 100%; height: auto; box-shadow: 0 .6rem 1.8rem #2038491a }
+  figure:has(canvas[hidden])::before { content: '调整区段后可预览'; color: #526779 }
+  @media (max-width: 52rem) {
+    section { grid-template-columns: 1fr }
+    fieldset { padding: 1.5rem }
+    figure { min-height: 10rem }
+  }
+</style>
+<main>
+  <header>
+    <h1>
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#00796b"/>
+        <path d="M10 26V21L26 15V10" stroke="white" stroke-width="3" fill="none"/>
+        <circle cx="10" cy="26" r="4" fill="white"/>
+        <circle cx="26" cy="10" r="4" fill="white"/>
+      </svg>
+      站序分享卡
+    </h1>
+    <small>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <rect x="2.5" y="7" width="11" height="8" rx="2"/>
+        <path d="M5 7V4.5a3 3 0 0 1 6 0V7"/>
+      </svg>
+      图片仅在本机生成
+    </small>
+  </header>
+  <section id="share-card" aria-label="区段选择与预览"></section>
+</main>
+<script type="module">
+  import { mountShareCard } from '../src/widgets/share-card.js'
+
+  const network = {
+    name: '青湾地铁',
+    attribution: '青湾轨道交通（虚构）',
+    stations: [
+      ['light', '灯塔'], ['garden', '云桥'], ['hall', '美术馆'],
+      ['expo', '青湾国际会展中心与滨海文化艺术广场'], ['west', '云桥'],
+      ['pier', '轮渡码头'], ['port', '东港'], ['marsh', '芦苇滩'], ['island', '白鹭洲'],
+      ['bay', '沙湾'], ['hill', '松山'], ['gate', '西门'], ['south', '会展南门'], ['park', '花园'],
+    ].map(([id, name], index) => ({ id, name, lon: 120 + index / 100, lat: 30 })),
+    lines: [
+      { id: 'coast', short: '1', name: '海湾线', color: '#00796b', paths: [
+        ['light', 'garden', 'hall', 'expo', 'west', 'pier', 'port', 'marsh', 'island'],
+        ['hall', 'expo', 'bay'],
+      ] },
+      { id: 'pine', short: '2', name: '松山线', color: '#c44c2e', paths: [['hill', 'gate', 'hall', 'west', 'hill']] },
+      { id: 'park', short: '3', name: '花园线', color: '#6547ad', paths: [['gate', 'south', 'park']] },
+    ],
+    links: [['south', 'expo']],
+  }
+
+  mountShareCard(document.querySelector('#share-card'), network)
+</script>
+</html>

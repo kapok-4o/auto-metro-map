@@ -5,5 +5,12 @@ dist
 !/docs/*.svg
 .DS_Store
 /report
+/labs/
+/notes/
+/examples/*.json
+!/examples/chengdu.json
+!/examples/london.json
+!/examples/tiny.json
+!/examples/vienna.json
 /tools/cache
 __pycache__

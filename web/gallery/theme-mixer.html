@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>线网配色 · auto-metro-map</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #19283c; background: #f1f4f8; font: 1rem/1.5 system-ui, sans-serif }
+  main { max-width: 75rem; margin: clamp(1rem, 5vh, 4rem) auto; padding: 0 1.5rem }
+  .title, header, .color-row, label, footer, .contrast, #legend, li {
+    display: flex; align-items: center; gap: .75rem
+  }
+  .title { margin-bottom: 1.5rem }
+  .title svg { background: #195ccb; border-radius: .8rem; padding: .4rem }
+  h1, h2, p, figure, ul { margin: 0 }
+  h1 { font-size: 1.75rem; letter-spacing: .04em }
+  .title p { margin-left: auto; color: #52637a; font-size: .9rem }
+  section { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 1.25rem }
+  #mixer, figure {
+    background: white; border-radius: 1.1rem; box-shadow: 0 3px 14px #1b365409, 0 0 0 1px #20354912
+  }
+  #mixer { padding: 1.25rem 1.4rem; font-size: .9rem }
+  #mixer h2 { font-size: 1.15rem; margin-right: auto }
+  button, footer > * { color: #164fa8; cursor: pointer; font: inherit; font-weight: 600 }
+  button { border: 0; padding: .4rem .1rem; background: transparent }
+  button:disabled { color: #8491a2; cursor: default }
+  button:enabled:hover { text-decoration: underline }
+  fieldset { padding: 0; margin: 1.15rem 0 0; border: 0; min-width: 0 }
+  legend { padding: 0 0 .25rem; color: #61738a; font-size: .8rem; font-weight: 600; letter-spacing: .1em }
+  .color-row { padding: .45rem 0 }
+  .color-row + .color-row { border-top: 1px solid #edf0f4 }
+  label { flex: 1; cursor: pointer }
+  label span { overflow-wrap: anywhere }
+  label b { display: inline-block; min-width: 1.55rem }
+  input { color: inherit; border-radius: .5rem; border: 1px solid #dbe2eb; background: transparent }
+  input[type=color] { flex: none; width: 2.1rem; height: 2.1rem; padding: 0; cursor: pointer; overflow: hidden }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
+  input[type=color]::-webkit-color-swatch { border: 0 }
+  input[type=color]::-moz-color-swatch { border: 0 }
+  input[type=text] { width: 6.1rem; padding: .45rem; font: .9rem ui-monospace, monospace; text-align: center }
+  input:hover { border-color: #7791b5 }
+  .contrast { margin: .85rem 0 1.25rem; padding: .8rem; background: #f1f5fb; border-radius: .7rem; font-size: .85rem }
+  .contrast span { font-weight: 650; font-size: 1.2rem; padding: .25rem .4rem; border: 1px solid #19283c26; border-radius: .4rem }
+  .contrast small { display: block; color: #52637a; font-size: .73rem }
+  output { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums }
+  footer > * { flex: 1; text-align: center; text-decoration: none; border-radius: .55rem; padding: .65rem 0 }
+  footer label { position: relative; justify-content: center; background: #e8f0fe }
+  input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+  footer label:focus-within { outline: 2px solid #195ccb; outline-offset: 2px }
+  footer a { color: white; background: #195ccb }
+  footer > *:hover { filter: brightness(.94) }
+  [role=status]:not(:empty) { margin-top: .75rem; color: #00704e }
+  [data-error]:not(:empty) { color: #b32321 }
+  figure { display: grid; grid-template-rows: auto 1fr auto; padding: clamp(1rem, 3vw, 2.25rem) }
+  figure header { justify-content: space-between }
+  figure h2 { font-size: clamp(1.3rem, 2.4vw, 1.9rem); letter-spacing: .12em; line-height: 1.25 }
+  figure small { font-weight: 600; font-size: .68rem; letter-spacing: .22em }
+  #map { width: 100%; align-self: center; fill: currentColor; font-size: 18px; font-weight: 550; margin: .8rem 0 }
+  #map circle { stroke: currentColor; stroke-width: 3; fill: var(--paper) }
+  #map .hub { stroke-width: 4 }
+  #legend { justify-content: space-between; padding: 1.25rem 0 0; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent) }
+  li { font-size: .92rem; white-space: nowrap; gap: .5rem }
+  li span { width: 2.2rem; height: .55rem; border-radius: 1rem }
+  @media (max-width: 63rem) {
+    #legend { display: grid; grid-template-columns: repeat(2, 1fr) }
+    #map { font-size: 20px }
+  }
+  @media (max-width: 52rem) {
+    main { padding: 0 .8rem; max-width: 42rem }
+    .title { flex-wrap: wrap; margin-bottom: 1rem }
+    .title p { width: 100% }
+    section { grid-template-columns: minmax(0, 1fr); gap: 1rem }
+    figure { grid-row: 1 }
+    #mixer { padding: 1rem }
+    .color-row { padding: .35rem 0 }
+  }
+  @media (max-width: 30rem) {
+    #map { font-size: 24px }
+  }
+</style>
+<main>
+  <div class="title">
+    <svg width="46" height="46" viewBox="0 0 32 32" aria-hidden="true" stroke="white" stroke-width="3" fill="none">
+      <path d="M0 22H10L22 10H32M11 0V10L22 21V32"/>
+      <circle cx="16.5" cy="15.5" r="5" fill="#195ccb"/>
+    </svg>
+    <h1>线网配色</h1>
+    <p>点选色块或输入 #RRGGBB，实时查看地图效果。</p>
+  </div>
+  <section>
+    <div id="mixer"></div>
+    <figure id="preview" aria-label="线网图预览">
+      <header>
+        <div><h2>湾城地铁</h2><small>BAY CITY METRO</small></div>
+        <svg width="24" height="44" viewBox="0 0 24 44" fill="currentColor" aria-label="北">
+          <path d="M12 16 22 43 12 37 2 43Z M8 12V1H10L15 9V1H17V12H15L10 4V12Z"/>
+        </svg>
+      </header>
+      <svg id="map" viewBox="0 0 760 448" role="img" aria-label="湾城地铁示意图">
+        <g id="tracks" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"></g>
+        <g id="stations"></g>
+      </svg>
+      <ul id="legend" aria-label="线路图例"></ul>
+    </figure>
+  </section>
+</main>
+<script type="module">
+  import { mountThemeMixer } from '../src/widgets/theme-mixer.js'
+
+  const lines = [
+    { id: 'A1', name: '海湾线', color: '#1263cc', path: 'M54 154H130L196 220H526L602 144H706' },
+    { id: 'A2', name: '海湾线', color: '#e34c34', path: 'M54 252H122L204 334H476L532 390H640L706 324' },
+    { id: 'B', name: '竹林线', color: '#008669', path: 'M54 368L146 276H258L314 220V116L246 48H54' },
+    { id: 'C', name: '山麓线', color: '#9b51c2', path: 'M404 48H554L602 96V248L454 396H286' },
+  ]
+  const preview = document.querySelector('#preview')
+  const tracks = document.querySelector('#tracks')
+  const legend = document.querySelector('#legend')
+  const stations = document.querySelector('#stations')
+  const paths = lines.map(({ id, name, path }) => {
+    const track = document.createElementNS(tracks.namespaceURI, 'path')
+    track.setAttribute('d', path)
+    const swatch = document.createElement('span')
+    track.dataset.line = swatch.dataset.line = id
+    const item = document.createElement('li')
+    const label = document.createElement('b')
+    label.textContent = id
+    item.append(swatch, label, name)
+    legend.append(item)
+    tracks.append(track)
+    return { id, track, swatch }
+  })
+
+  const stops = [
+    [54, 154, '海关'], [130, 154, '金沙'], [196, 220, '西园', 0, 36],
+    [314, 220, '中央车站', 18, -18, true], [420, 220, '博物馆', 0, 36],
+    [526, 220, '城东', 0, 36], [602, 144, '东门', -18, -12, true], [706, 144, '灯塔'],
+    [54, 252, '潮汐湾'], [146, 276, '湾桥', 0, 54, true], [204, 334, '沙洲', 0, 36],
+    [352, 334, '会展中心'], [496, 354, '南站', 30, 6, true], [600, 390, '港口', 0, 36],
+    [706, 324, '渔人码头'], [54, 368, '船厂', 0, 36], [258, 276, '市集', 0, 36],
+    [314, 116, '美术馆', 18, 6], [246, 48, '北站'], [144, 48, '竹林'], [54, 48, '港西'],
+    [404, 48, '山顶'], [554, 48, '云岭'], [602, 248, '石溪', 18, 6],
+    [396, 396, '南湖', 0, 36], [286, 396, '花园', 0, 36],
+  ]
+  for (const [x, y, name, dx = 0, dy = -20, hub = false] of stops) {
+    const marker = document.createElementNS(stations.namespaceURI, 'circle')
+    marker.setAttribute('cx', x)
+    marker.setAttribute('cy', y)
+    marker.setAttribute('r', hub ? 12 : 7)
+    if (hub) marker.classList.add('hub')
+    const label = document.createElementNS(stations.namespaceURI, 'text')
+    label.setAttribute('x', x + dx)
+    label.setAttribute('y', y + dy)
+    label.setAttribute('text-anchor', dx === 0 ? 'middle' : dx > 0 ? 'start' : 'end')
+    label.textContent = name
+    stations.append(marker, label)
+  }
+
+  mountThemeMixer(document.querySelector('#mixer'), { lines }, theme => {
+    preview.style.setProperty('--paper', theme.paper)
+    preview.style.backgroundColor = theme.paper
+    preview.style.color = theme.text
+    for (const { id, track, swatch } of paths) {
+      track.setAttribute('stroke', theme.lines[id])
+      swatch.style.backgroundColor = theme.lines[id]
+    }
+  })
+</script>
+</html>

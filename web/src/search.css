@@ -1,0 +1,57 @@
+.station-search {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  max-width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
+  width: 248px;
+  max-height: calc(100% - 28px - env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 4px 16px #0b1b381a, 0 1px 4px #0b1b3814;
+}
+.station-search:focus-within { width: 360px; z-index: 1; }
+.search-field { position: relative; }
+.search-field input {
+  width: 100%;
+  height: 44px;
+  padding: 0 38px 0 14px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  cursor: text;
+  font-size: 16px;
+}
+.search-field input:focus { padding-right: 12px; outline: 2px solid var(--accent); outline-offset: -2px; }
+.search-field input::placeholder, .station-search small, #search-hint { color: var(--muted); }
+.search-field kbd {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 6px;
+  pointer-events: none;
+}
+#search-hint, .station-search [role=status]:not(:empty) { padding: 8px 14px; font-size: 13px; }
+#station-options {
+  margin: 0;
+  padding: 4px;
+  max-height: 48dvh;
+  overflow: auto;
+  scroll-padding-block: 4px;
+  overscroll-behavior: contain;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+#station-options li { padding: 8px 10px; border-radius: 10px; overflow-wrap: anywhere; cursor: pointer; }
+#station-options li:hover { background: var(--panel); }
+#station-options li[aria-selected=true] { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; }
+#station-options li > span { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; }
+#station-options span > span { border-left: 5px solid; padding-left: 5px; }
+.station-search ~ .station, .station-search ~ .error { top: calc(72px + env(safe-area-inset-top)); }
+@media print {
+  .station-search { display: none; }
+}

@@ -1,0 +1,97 @@
+{
+  "name": "Shared trunk turns",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s9",
+      "name": "星浦",
+      "lon": 141.47815,
+      "lat": 42.99788,
+      "names": {
+        "en": "Hoshi",
+        "zh-Hans": "星浦"
+      }
+    },
+    {
+      "id": "s24",
+      "name": "南24町",
+      "lon": 141.47347,
+      "lat": 43.01227,
+      "names": {
+        "en": "Mina niju ni",
+        "zh-Hans": "南24町"
+      }
+    },
+    {
+      "id": "s25",
+      "name": "はななお",
+      "lon": 141.4773,
+      "lat": 43.0036,
+      "names": {
+        "en": "Hananao",
+        "zh-Hans": "花园"
+      }
+    },
+    {
+      "id": "s26",
+      "name": "みずなみ",
+      "lon": 141.47838,
+      "lat": 42.99286,
+      "names": {
+        "en": "Mizunami",
+        "zh-Hans": "水波"
+      }
+    },
+    {
+      "id": "s40",
+      "name": "南25町西",
+      "lon": 141.47996,
+      "lat": 43.01435,
+      "names": {
+        "en": "Mina nijugoe nishino",
+        "zh-Hans": "南25町西"
+      }
+    },
+    {
+      "id": "s41",
+      "name": "白川みずなみ",
+      "lon": 141.48201,
+      "lat": 42.99167,
+      "names": {
+        "en": "Shira Mizunami",
+        "zh-Hans": "白川水波"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "H",
+      "name": "Line H",
+      "short": "H",
+      "color": "#353F9A",
+      "paths": [
+        [
+          "s40",
+          "s25",
+          "s9",
+          "s41"
+        ]
+      ]
+    },
+    {
+      "id": "N",
+      "name": "Line N",
+      "short": "N",
+      "color": "#1A8245",
+      "paths": [
+        [
+          "s24",
+          "s25",
+          "s9",
+          "s26"
+        ]
+      ]
+    }
+  ],
+  "links": []
+}

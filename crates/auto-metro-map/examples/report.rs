@@ -1,12 +1,14 @@
-//! `cargo run --example report -- [directory]` draws all example networks
-//! into directory (default: report) and writes index.html there.
+//! `cargo run --example report -- [directory] [--aspect ratio]` draws all
+//! example networks into directory (default: report) and writes index.html.
+//! The optional target is page width divided by height, e.g. 0.72 for portrait.
+//! Omit it to keep the natural layout.
 //! `report old-draw new-draw [networks ...]` compares two draw executables
 //! on one or more input directories (default: examples). `report old new`
 //! also accepts two snapshot directories with a JSON file per city.
 //! Both print Markdown. Use `report --html old new` for the SVG comparison
 //! in new/compare.html. Only snapshot generation retries layout failures.
-//! If the default layout fails, try a spread of 0.5 and show the actual
-//! spread in the report so the two layouts can be compared on their merits.
+//! If layout fails, retry at the same aspect with spread 0.5. Record the
+//! spread that produced the drawing, including on a retry.
 
 use auto_metro_map::{graph, lay_out, quality, svg, Network, Options};
 use std::{
@@ -24,10 +26,11 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> Result<()> {
-    let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
+    let mut args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
+    let aspect = take_aspect(&mut args)?;
     match args.as_slice() {
-        [] => generate(Path::new("report")),
-        [output] => generate(output),
+        [] => generate(Path::new("report"), aspect),
+        [output] => generate(output, aspect),
         [flag, before, after] if flag == Path::new("--html") => {
             let mut cities = stems(before)?;
             cities.extend(stems(after)?);
@@ -35,6 +38,21 @@ fn main() -> Result<()> {
         }
         [before, after, inputs @ ..] => compare(before, after, inputs),
     }
+}
+
+fn take_aspect(args: &mut Vec<PathBuf>) -> Result<Option<f64>> {
+    let flag = Path::new("--aspect");
+    let Some(index) = args.iter().position(|arg| arg == flag) else { return Ok(None) };
+    let ratio = args
+        .get(index + 1)
+        .and_then(|arg| arg.to_str()?.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.)
+        .ok_or("--aspect requires a positive finite width/height ratio")?;
+    args.drain(index..=index + 1);
+    if args.len() > 1 || args.iter().any(|arg| arg == flag || arg == Path::new("--html")) {
+        return Err("--aspect is only valid for snapshot generation: report [directory] [--aspect ratio]".into());
+    }
+    Ok(Some(ratio))
 }
 
 fn stems(directory: &Path) -> Result<BTreeSet<String>> {
@@ -96,7 +114,7 @@ fn parse_report(bytes: &[u8]) -> Reading {
     // Older draw programs append a human-readable timing line after the JSON.
     let mut stream = serde_json::Deserializer::from_slice(bytes).into_iter::<serde_json::Value>();
     let Some(Ok(value)) = stream.next() else { return Err("invalid JSON") };
-    if !METRICS.iter().any(|(key, _, _)| value.get(key).is_some_and(|v| v.is_number())) {
+    if !all_metrics().any(|(key, _, _)| field(&value, key).is_some_and(serde_json::Value::is_number)) {
         return Err("no measurements");
     }
     Ok(value)
@@ -190,19 +208,67 @@ impl Group {
     }
 }
 
+const COMPARABILITY: &str = "Spread, text size, language and requested page shape must match. \
+    Natural means no target was requested. Missing or invalid targets (including unreported legacy settings) \
+    are excluded. Actual width/height is shown for context only.";
+
+#[derive(Clone, Copy, PartialEq)]
+enum AspectRequest {
+    Natural,
+    Target(f64),
+    Unreported,
+    Invalid,
+}
+
+fn positive_ratio(value: &serde_json::Value) -> Option<f64> {
+    value.as_f64().filter(|r| r.is_finite() && *r > 0.)
+}
+
+fn aspect_request(data: &serde_json::Value) -> AspectRequest {
+    // Indexing a missing field also returns null. Only an explicit null
+    // records a natural layout. Never infer a request from the fitted size.
+    let Some(value) = data.get("target_aspect_ratio") else { return AspectRequest::Unreported };
+    let target = positive_ratio(value);
+    if let Some(fitted) = data["aspect"].get("target") {
+        if target.is_none() || target != positive_ratio(fitted) {
+            return AspectRequest::Invalid;
+        }
+    }
+    if value.is_null() {
+        AspectRequest::Natural
+    } else {
+        target.map_or(AspectRequest::Invalid, AspectRequest::Target)
+    }
+}
+
 fn settings(data: Option<&serde_json::Value>) -> String {
     let Some(data) = data else { return "—".into() };
-    if data["draw_defaults"] == true {
-        return "draw defaults (unreported)".into();
-    }
-    let numeric = |key: &str| data[key].as_f64().map_or_else(|| "—".into(), |x| x.to_string());
-    let language = data["language"].as_str().map_or_else(|| "—".into(), |s| format!("{s:?}"));
-    format!("spread={}, text_size={}, language={language}", numeric("spread"), numeric("text_size"))
+    let base = if data["draw_defaults"] == true {
+        "draw defaults (unreported)".into()
+    } else {
+        let numeric = |key: &str| data[key].as_f64().map_or_else(|| "—".into(), |x| x.to_string());
+        let language = data["language"].as_str().map_or_else(|| "—".into(), |s| format!("{s:?}"));
+        format!("spread={}, text_size={}, language={language}", numeric("spread"), numeric("text_size"))
+    };
+    let target = match aspect_request(data) {
+        AspectRequest::Natural => "natural".into(),
+        AspectRequest::Target(ratio) => ratio.to_string(),
+        AspectRequest::Unreported => "unreported".into(),
+        AspectRequest::Invalid => "invalid".into(),
+    };
+    let actual = positive_ratio(&data["aspect"]["actual"]).or_else(|| positive_ratio(&data["actual_aspect_ratio"]));
+    let actual = actual.map_or_else(|| "—".into(), number);
+    format!("{base}, aspect target={target}, actual={actual}")
 }
 
 fn group(a: Option<&serde_json::Value>, b: Option<&serde_json::Value>) -> Group {
     let (Some(a), Some(b)) = (a, b) else { return Group::Unknown };
-    let mut result = Group::Same;
+    use AspectRequest::{Invalid, Unreported};
+    let mut result = match (aspect_request(a), aspect_request(b)) {
+        (Unreported | Invalid, _) | (_, Unreported | Invalid) => Group::Unknown,
+        (left, right) if left == right => Group::Same,
+        _ => return Group::Different,
+    };
     for key in ["spread", "text_size", "language"] {
         let valid = |v: &serde_json::Value| if key == "language" { v.is_string() } else { v.is_number() };
         if !valid(&a[key]) || !valid(&b[key]) {
@@ -215,9 +281,7 @@ fn group(a: Option<&serde_json::Value>, b: Option<&serde_json::Value>) -> Group 
 }
 
 fn markdown(rows: &[Comparison<'_>]) -> String {
-    let mut out = String::from(
-        "Values and status are shown before → after. A dash means unavailable. Only matching settings enter the ranking.\n",
-    );
+    let mut out = format!("Values and status are shown before → after. A dash means unavailable. {COMPARABILITY}\n");
     let mut losses = Vec::new();
     for section in [Group::Same, Group::Different, Group::Unknown] {
         let mut header = false;
@@ -228,10 +292,10 @@ fn markdown(rows: &[Comparison<'_>]) -> String {
             }
             if !header {
                 let _ = write!(out, "\n### {}\n\n| City | Status | Before settings | After settings |", section.title());
-                for (key, _, _) in METRICS {
+                for (key, _, _) in all_metrics() {
                     let _ = write!(out, " {key} |");
                 }
-                let _ = writeln!(out, "\n|---|---|---|---|{}", "---:|".repeat(METRICS.len()));
+                let _ = writeln!(out, "\n|---|---|---|---|{}", "---:|".repeat(all_metrics().count()));
                 header = true;
             }
             let status = |v: &Reading| v.as_ref().err().copied().unwrap_or("ok");
@@ -244,21 +308,23 @@ fn markdown(rows: &[Comparison<'_>]) -> String {
                 cell(&settings(before)),
                 cell(&settings(after))
             );
-            for &(key, _, goal) in METRICS {
-                let (a, b) = (before.and_then(|v| v[key].as_f64()), after.and_then(|v| v[key].as_f64()));
+            for (key, _, goal) in all_metrics() {
+                let (a, b) = (before.and_then(|v| field(v, key)?.as_f64()), after.and_then(|v| field(v, key)?.as_f64()));
                 let display = |v: Option<f64>| v.map(number).unwrap_or_else(|| "—".into());
                 let mut pair = format!("{} → {}", display(a), display(b));
                 if let (Some(x), Some(y)) = (a, b) {
                     if x != y && number(x) == number(y) {
                         pair = format!("{x} → {y}");
                     }
-                    let loss = match goal {
-                        Lower => y - x,
-                        Higher => x - y,
-                        Context => 0.,
-                    };
-                    if section == Group::Same && loss > 0. {
-                        losses.push((loss / x.abs().max(1.), row.city, key, pair.clone()));
+                    if section == Group::Same {
+                        let loss = match goal {
+                            Lower => y - x,
+                            Higher => x - y,
+                            Context => 0.,
+                        };
+                        if loss > 0. {
+                            losses.push((loss / x.abs().max(1.), row.city, key, pair.clone()));
+                        }
                     }
                 }
                 let _ = write!(out, " {pair} |");
@@ -283,7 +349,7 @@ fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
 }
 
-fn generate(output: &Path) -> Result<()> {
+fn generate(output: &Path, target_aspect_ratio: Option<f64>) -> Result<()> {
     let input = examples();
     let cities = stems(&input)?;
     fs::create_dir_all(output)?;
@@ -292,28 +358,10 @@ fn generate(output: &Path) -> Result<()> {
     }
     for city in &cities {
         let json = format!("{city}.json");
-        let net: Network = serde_json::from_slice(&fs::read(input.join(&json))?)?;
-        let graph = graph::build(&net)?;
-        let mut options = Options::default();
-        let map = match lay_out(&net, &options) {
-            Err(auto_metro_map::Error::NoLayout) => {
-                options.spread = 0.5;
-                eprintln!("{city} has no default layout. Retrying with spread {}.", options.spread);
-                lay_out(&net, &options)?
-            }
-            result => result?,
-        };
-        let theme = svg::Theme { text_size: options.text_size, ..svg::Theme::default() };
-        let report = quality::measure_with_text_size(&net, &graph, &map, theme.text_size);
-        let mut data = serde_json::to_value(&report)?;
-        data["spread"] = options.spread.into();
-        data["text_size"] = options.text_size.into();
-        data["language"] = options.language.into();
-        data["attribution"] = map.attribution.clone().into();
-        data["name"] = net.name.into();
-        fs::write(output.join(format!("{city}.svg")), svg::render(&map, &theme))?;
-        fs::write(output.join(json), serde_json::to_vec_pretty(&data)?)?;
-        println!("{city}  {} stations  {} hard violations  {:.2} points", report.stations, report.hard_violations, report.score);
+        let net = serde_json::from_slice(&fs::read(input.join(&json))?)?;
+        let snapshot = snapshot(city, net, target_aspect_ratio)?;
+        fs::write(output.join(format!("{city}.svg")), snapshot.svg)?;
+        fs::write(output.join(json), serde_json::to_vec_pretty(&snapshot.numbers)?)?;
     }
     publish(None, output, &cities)
 }
@@ -321,6 +369,45 @@ fn generate(output: &Path) -> Result<()> {
 struct Snapshot {
     numbers: serde_json::Value,
     svg: String,
+}
+
+fn snapshot(city: &str, net: Network, target_aspect_ratio: Option<f64>) -> Result<Snapshot> {
+    let graph = graph::build(&net)?;
+    let mut options = Options { target_aspect_ratio, ..Options::default() };
+    let map = match lay_out(&net, &options) {
+        Err(auto_metro_map::Error::NoLayout) => {
+            options.spread = 0.5;
+            eprintln!("{city} has no layout at the default spread. Retrying with spread {}.", options.spread);
+            lay_out(&net, &options)?
+        }
+        result => result?,
+    };
+    let theme = svg::Theme { text_size: options.text_size, ..svg::Theme::default() };
+    let report = quality::measure_with_text_size(&net, &graph, &map, theme.text_size);
+    let svg = svg::render(&map, &theme);
+    let mut data = serde_json::to_value(&report)?;
+    data["spread"] = options.spread.into();
+    data["text_size"] = options.text_size.into();
+    data["language"] = options.language.into();
+    data["target_aspect_ratio"] = options.target_aspect_ratio.into();
+    data["aspect"] = serde_json::to_value(map.aspect)?;
+    // Natural layouts have no AspectFit. Measure the rendered page without
+    // inventing a target or changing draw's null representation.
+    if map.aspect.is_none() {
+        data["actual_aspect_ratio"] = rendered_ratio(&svg).into();
+    }
+    data["attribution"] = map.attribution.into();
+    data["name"] = net.name.into();
+    println!("{city}  {} stations  {} hard violations  {:.2} points", report.stations, report.hard_violations, report.score);
+    Ok(Snapshot { numbers: data, svg })
+}
+
+fn rendered_ratio(svg: &str) -> Option<f64> {
+    let view = svg.split_once("viewBox=\"")?.1.split_once('"')?.0;
+    let mut size = view.split_ascii_whitespace().skip(2);
+    let width = size.next()?.parse::<f64>().ok()?;
+    let height = size.next()?.parse::<f64>().ok()?;
+    Some(width / height)
 }
 
 fn read(directory: &Path, city: &str) -> Result<Option<Snapshot>> {
@@ -384,6 +471,7 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("label_marker_overlaps", "Name / marker", Lower),
     ("label_label_overlaps", "Name / name", Lower),
     ("ambiguous_labels", "Ambiguous names", Lower),
+    ("ambiguous_continuations", "Ambiguous continuation arrows", Lower),
     ("acute_angles", "Acute angles", Lower),
     ("wrong_station_order", "Wrong cyclic order", Lower),
     ("on_axis", "On-axis length share", Higher),
@@ -413,8 +501,19 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("parallel_crossings", "Lane crossings", Lower),
 ];
 
+const PAPER_METRICS: &[(&str, &str, Goal)] =
+    &[("paper.long_hop_ratio", "Long-hop ratio", Context), ("paper.centre_area", "Centre area share", Context)];
+
+fn all_metrics() -> impl Iterator<Item = (&'static str, &'static str, Goal)> {
+    METRICS.iter().chain(PAPER_METRICS).copied()
+}
+
+fn field<'a>(numbers: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    key.split('.').try_fold(numbers, |value, part| value.get(part))
+}
+
 fn value(snapshot: Option<&Snapshot>, key: &str) -> Option<f64> {
-    snapshot?.numbers.get(key)?.as_f64()
+    field(&snapshot?.numbers, key)?.as_f64()
 }
 
 fn number(v: f64) -> String {
@@ -447,7 +546,7 @@ fn table(html: &mut String, before: Option<&Snapshot>, after: Option<&Snapshot>,
     html.push_str("<div class=scroll><table><thead><tr><th scope=col>Measure</th>");
     html.push_str(if compare { "<th>Before</th><th>After</th><th>Change</th>" } else { "<th>Value</th>" });
     html.push_str("</tr></thead><tbody>");
-    for &(key, title, goal) in METRICS {
+    for (key, title, goal) in all_metrics() {
         let (a, b) = (value(before, key), value(after, key));
         let _ = write!(html, "<tr><th scope=row>{title}</th>");
         let cell = |x: Option<f64>| format!("<td>{}</td>", x.map_or("—".into(), number));
@@ -530,7 +629,7 @@ fn publish(before: Option<&Path>, after: &Path, cities: &BTreeSet<String>) -> Re
     let mode = if compare { "Snapshot comparison" } else { "Network quality" };
     let _ = write!(html, "<header><h1>{mode}</h1><p>Higher scores are better. Each hard violation costs 1,000 points. ");
     if compare {
-        html.push_str("Only cities with matching settings are ranked by absolute score change. ");
+        let _ = write!(html, "Only cities with matching settings are ranked by absolute score change. {COMPARABILITY} ");
     }
     html.push_str("Click any map to zoom.</p><nav>");
     for (index, city) in snapshots.iter().enumerate() {
@@ -644,7 +743,143 @@ mod tests {
         data["spread"] = 0.6.into();
         data["text_size"] = 0.3.into();
         data["language"] = "".into();
+        data.as_object_mut().unwrap().entry("target_aspect_ratio").or_insert(serde_json::Value::Null);
         data
+    }
+
+    #[test]
+    fn aspect_is_optional_and_only_for_generation() {
+        let parse = |args: &[&str]| {
+            let mut args: Vec<_> = args.iter().map(PathBuf::from).collect();
+            take_aspect(&mut args).map(|ratio| (args, ratio))
+        };
+        assert_eq!(parse(&[]).unwrap(), (vec![], None));
+        assert_eq!(parse(&["out"]).unwrap(), (vec!["out".into()], None));
+        assert_eq!(parse(&["--aspect", "0.72"]).unwrap(), (vec![], Some(0.72)));
+        for args in [["out", "--aspect", "1.78"], ["--aspect", "1.78", "out"]] {
+            assert_eq!(parse(&args).unwrap(), (vec!["out".into()], Some(1.78)));
+        }
+        for value in ["", "0", "-1", "NaN", "inf", "1e999", "portrait"] {
+            assert!(parse(&["out", "--aspect", value]).is_err());
+        }
+        assert!(parse(&["--aspect"]).is_err());
+        assert!(parse(&["--aspect", "1", "--aspect", "2"]).is_err());
+        assert!(parse(&["old", "new", "--aspect", "1"]).is_err());
+        assert!(parse(&["--html", "old", "new", "--aspect", "1"]).is_err());
+        for args in [&["old", "new"][..], &["--html", "old", "new"], &["draw1", "draw2", "inputs"]] {
+            assert_eq!(parse(args).unwrap(), (args.iter().map(PathBuf::from).collect(), None));
+        }
+    }
+
+    #[test]
+    fn snapshots_record_the_request_and_the_rendered_page() {
+        let net: Network = serde_json::from_str(include_str!("../../../examples/tiny.json")).unwrap();
+        for target_aspect_ratio in [None, Some(0.72), Some(1.78)] {
+            let options = Options { target_aspect_ratio, ..Options::default() };
+            let expected = lay_out(&net, &options).unwrap();
+            let result = snapshot("tiny", net.clone(), target_aspect_ratio).unwrap();
+            assert_eq!(result.svg.as_bytes(), svg::render(&expected, &svg::Theme::default()).as_bytes());
+            let data = &result.numbers;
+            assert_eq!(data["spread"], options.spread);
+            assert_eq!(data["text_size"], options.text_size);
+            assert_eq!(data["language"], options.language);
+            assert_eq!(data.get("target_aspect_ratio"), Some(&serde_json::json!(target_aspect_ratio)));
+            assert_eq!(data.get("aspect"), Some(&serde_json::json!(expected.aspect)));
+            let actual = rendered_ratio(&result.svg).unwrap();
+            assert!(actual.is_finite() && actual > 0.);
+            assert!(settings(Some(data)).contains(&format!("actual={}", number(actual))));
+        }
+        assert!(snapshot("empty", Network::default(), Some(0.72)).is_err());
+    }
+
+    #[test]
+    fn portrait_and_natural_layouts_do_not_compete() {
+        let natural = measured(serde_json::json!({"score": 90, "target_aspect_ratio": null, "aspect": null}));
+        let portrait = measured(serde_json::json!({
+            "score": 60, "target_aspect_ratio": 0.72, "aspect": {"target": 0.72, "actual": 0.75}
+        }));
+        let output = markdown(&[Comparison { city: "test", before: Ok(natural), after: Ok(portrait) }]);
+        assert!(output.contains("No regressions"));
+        assert!(output.contains("Different settings"));
+        assert!(output.contains("aspect target=natural"));
+        assert!(output.contains("aspect target=0.72, actual=0.750"));
+    }
+
+    #[test]
+    fn both_reports_compare_requests_and_only_display_the_fit() {
+        let page = |target, actual, score| {
+            measured(serde_json::json!({
+                "score": score, "target_aspect_ratio": target,
+                "aspect": {"target": target, "actual": actual, "relative_error": actual / target - 1.}
+            }))
+        };
+        let before = page(0.72, 0.75, 90);
+        for (target, actual, comparable) in [(0.72, 0.81, true), (1.78, 0.75, false), (0.73, 0.75, false)] {
+            let after = page(target, actual, 60);
+            let output = markdown(&[Comparison { city: "city", before: Ok(before.clone()), after: Ok(after.clone()) }]);
+            let city = City {
+                key: "city",
+                before: Some(Snapshot { numbers: before.clone(), svg: String::new() }),
+                after: Some(Snapshot { numbers: after, svg: String::new() }),
+            };
+            let mut html = String::new();
+            figure(&mut html, city.after.as_ref(), "city", "After");
+            table(&mut html, city.before.as_ref(), city.after.as_ref(), true);
+            let label = format!("aspect target={target}, actual={}", number(actual));
+            assert!(output.contains(&label) && html.contains(&label));
+            assert_eq!(output.contains("city · `score` · 90 → 60"), comparable);
+            assert_eq!(html.contains("Worse -30"), comparable);
+            assert_eq!(city.difference(), if comparable { 30. } else { -1. });
+        }
+    }
+
+    #[test]
+    fn legacy_or_invalid_targets_are_never_assumed_natural() {
+        let natural = measured(serde_json::json!({"score": 90}));
+        let legacy = serde_json::json!({"score": 60, "spread": 0.6, "text_size": 0.3, "language": ""});
+        let mut cases = vec![
+            legacy.clone(),
+            measured(serde_json::json!({
+                "score": 60, "target_aspect_ratio": 1.78, "aspect": {"target": 0.72, "actual": 0.75}
+            })),
+        ];
+        for value in [0.into(), (-1).into(), "0.72".into(), true.into(), serde_json::json!({})] {
+            let mut bad = legacy.clone();
+            bad["target_aspect_ratio"] = value;
+            cases.push(bad);
+        }
+        for unknown in cases {
+            assert!(group(Some(&unknown), Some(&unknown)) == Group::Unknown);
+            assert!(group(Some(&unknown), Some(&natural)) == Group::Unknown);
+            let output = markdown(&[Comparison { city: "old", before: Ok(natural.clone()), after: Ok(unknown.clone()) }]);
+            assert!(output.contains("No regressions"));
+            let mut html = String::new();
+            let snapshot = Snapshot { numbers: unknown, svg: String::new() };
+            figure(&mut html, Some(&snapshot), "old", "After");
+            let label = if snapshot.numbers == legacy { "aspect target=unreported" } else { "aspect target=invalid" };
+            assert!(output.contains(label) && html.contains(label));
+        }
+    }
+
+    #[test]
+    fn missing_results_and_old_filters_still_apply_with_a_target() {
+        let page = measured(serde_json::json!({"target_aspect_ratio": 0.72, "score": 90}));
+        let mut other = page.clone();
+        other["aspect"] = serde_json::json!({"actual": 0.78});
+        assert!(group(Some(&page), Some(&other)) == Group::Same);
+        for (key, value) in [("spread", 0.5.into()), ("text_size", 0.4.into()), ("language", "fr".into())] {
+            let mut changed = other.clone();
+            changed[key] = value;
+            assert!(group(Some(&page), Some(&changed)) == Group::Different);
+            changed.as_object_mut().unwrap().remove(key);
+            assert!(group(Some(&page), Some(&changed)) == Group::Unknown);
+        }
+        let rows =
+            ["absent", "draw failed"].map(|error| Comparison { city: "test", before: Ok(page.clone()), after: Err(error) });
+        let output = markdown(&rows);
+        for text in ["ok → absent", "ok → draw failed", "90 → —", "No regressions"] {
+            assert!(output.contains(text));
+        }
     }
 
     #[test]
@@ -694,6 +929,9 @@ mod tests {
         let data = serde_json::to_value(quality::Report::default()).unwrap();
         let fields: BTreeSet<_> = data.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(fields, METRICS.iter().map(|item| item.0).collect());
+        let paper = serde_json::to_value(quality::PaperMetrics::default()).unwrap();
+        let fields: BTreeSet<_> = paper.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(fields, PAPER_METRICS.iter().map(|item| item.0.strip_prefix("paper.").unwrap()).collect());
     }
 
     #[test]
@@ -736,6 +974,48 @@ mod tests {
         let mut html = String::new();
         table(&mut html, Some(&old), Some(&new), true);
         assert!(html.contains("Ambiguous names</th><td>—</td><td>0</td><td>—</td>"));
+    }
+
+    #[test]
+    fn reports_show_continuations_and_paper_metrics() {
+        let old = measured(serde_json::json!({
+            "score": 80,
+            "ambiguous_continuations": 2,
+            "paper": {"long_hop_ratio": 2.5, "centre_area": 0.0}
+        }));
+        let new = measured(serde_json::json!({
+            "score": 81,
+            "ambiguous_continuations": 1,
+            "paper": {"long_hop_ratio": 0.0, "centre_area": 0.25}
+        }));
+        let markdown_output = markdown(&[Comparison { city: "paper", before: Ok(old.clone()), after: Ok(new.clone()) }]);
+        for text in ["ambiguous_continuations", "long_hop_ratio", "centre_area", "2 → 1", "2.500 → 0"] {
+            assert!(markdown_output.contains(text), "missing {text} in Markdown report\n{markdown_output}");
+        }
+
+        let old = Snapshot { numbers: serde_json::json!({"score": 80}), svg: String::new() };
+        let new = Snapshot { numbers: new, svg: String::new() };
+        let mut html = String::new();
+        table(&mut html, Some(&old), Some(&new), true);
+        for text in [
+            "Ambiguous continuation arrows",
+            "Long-hop ratio</th><td>—</td><td>0</td><td>—</td>",
+            "Centre area share</th><td>—</td><td>0.250</td><td>—</td>",
+        ] {
+            assert!(html.contains(text), "missing {text} in HTML report\n{html}");
+        }
+    }
+
+    #[test]
+    fn fewer_ambiguous_continuations_are_ranked_as_better() {
+        let row = |city, before, after| Comparison {
+            city,
+            before: Ok(measured(serde_json::json!({"ambiguous_continuations": before}))),
+            after: Ok(measured(serde_json::json!({"ambiguous_continuations": after}))),
+        };
+        let output = markdown(&[row("worse", 1, 2), row("better", 2, 1)]);
+        assert!(output.contains("worse · `ambiguous_continuations` · 1 → 2"));
+        assert!(!output.contains("better · `ambiguous_continuations`"));
     }
 
     #[test]

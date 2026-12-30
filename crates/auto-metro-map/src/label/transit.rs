@@ -10,7 +10,7 @@ fn translation(stop: &Station) -> Option<&str> {
 
 // Keep a short CJK interchange upright even with no word separator.
 // Prefer a known suffix. Do not break a Latin word or strand one glyph.
-fn hub_rows(main: &str) -> Option<[&str; 2]> {
+pub(super) fn hub_rows(main: &str) -> Option<[&str; 2]> {
     let len = main.chars().count();
     if len < 4 || !main.chars().all(|c| matches!(c, '\u{4e00}'..='\u{9fff}')) {
         return None;
@@ -21,12 +21,13 @@ fn hub_rows(main: &str) -> Option<[&str; 2]> {
 
 pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &mut Candidate) -> Result<(), LayoutError> {
     let map = &mut result.map;
+    map.ink_scale = None;
     map.style = options.style;
     let size = options.text_size;
     // A two-line name needs the same extra room on both axes. Apply
     // a single similarity to the finished route, with no new bends.
     let bilingual = options.bilingual && net.stations.iter().any(|s| translation(s).is_some());
-    if bilingual && map.continuations.is_empty() {
+    if bilingual && map.continuations.is_empty() && map.station_groups.is_empty() {
         let stretch = |p: &mut Point| *p = p.map(|v| v * 1.75);
         map.stations.iter_mut().for_each(|s| stretch(&mut s.at));
         map.tracks.iter_mut().flat_map(|t| &mut t.points).for_each(stretch);
@@ -46,10 +47,20 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
     }
     scene.reserved.extend(map.continuations.iter().filter_map(|s| arrows::boxes(s, size)).flatten());
     let nodes: BTreeMap<_, _> =
-        graph.nodes.iter().enumerate().filter_map(|(n, node)| Some((net.stations[node.station?].id.as_str(), n))).collect();
+        graph.nodes.iter().enumerate().rev().filter_map(|(n, node)| Some((net.stations[node.station?].id.as_str(), n))).collect();
     let mut boxes: Vec<_> = map.labels.iter().map(|l| name_box(l, size)).collect();
     let hubs = interchanges(graph, graph.nodes.len());
     let mut order: Vec<_> = map.labels.iter().enumerate().map(|(i, l)| (i, nodes[l.station.as_str()])).collect();
+    for (i, n) in &mut order {
+        if let Some(group) = graph.station_groups.iter().find(|g| g.first() == Some(n)) {
+            let distance = |v: usize| boxes[*i].distance2(route.at[v]);
+            for &v in &group[1..] {
+                if distance(v) < distance(*n) {
+                    *n = v;
+                }
+            }
+        }
+    }
     order.sort_by_cached_key(|&(_, n)| {
         let length = if options.bilingual {
             let stop = &net.stations[graph.nodes[n].station.unwrap()];

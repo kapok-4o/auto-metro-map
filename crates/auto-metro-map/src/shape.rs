@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Hop = [usize; 2];
 const MIN_HOP: f64 = 0.8;
+const CHORD_RADIUS: usize = 3;
 const WALK_STRENGTH: f64 = 0.65;
 const EPS: f64 = 1e-9;
 const ZERO: Point = [0.0; 2];
@@ -86,6 +87,7 @@ struct Lines {
     rings: Vec<Vec<usize>>,
     trunks: Vec<Vec<usize>>,
     through: Vec<[usize; 3]>,
+    termini: Vec<usize>,
 }
 
 // Two breadth-first sweeps find a tree's diameter. On a branched service
@@ -138,6 +140,9 @@ fn services(graph: &Graph, raw: &[Point]) -> Lines {
             let (component, _) = sweep(start, &adj);
             for &i in &component {
                 seen[i] = true;
+                if adj[i].len() == 1 {
+                    lines.termini.push(i);
+                }
             }
             // A branch that rejoins its line also makes a cycle. Only a
             // complete circular service has two neighbours at every stop.
@@ -197,14 +202,26 @@ fn nearest(v: Point) -> Point {
     }
 }
 
-// Place corners at stations. Integer hop counts generally leave the last
-// side short of the first. Project the unit lengths onto the two closure
-// equations, distributing the correction with minimum squared change.
-fn octagon(counts: [usize; 8]) -> Vec<Point> {
+// Place corners at stations. On a free ring, balance equal stop spacing
+// and equal sides. For k hops and mean side m, the length x minimizing
+// (x-k)^2/k + (x-m)^2/m is their harmonic mean. On an embedded ring
+// keep unit hops to leave room for the adjoining tracks.
+fn octagon(counts: [usize; 8], free: bool) -> Vec<Point> {
+    let m = counts.iter().sum::<usize>() as f64 / 8.;
+    let lengths = counts.map(|count| {
+        let k = count as f64;
+        if free {
+            2. * k * m / (k + m)
+        } else {
+            k
+        }
+    });
+    // Project onto the two closure equations with weights proportional
+    // to the inverse curvature of the length cost.
     let mut gap = ZERO;
     let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
-    for (v, n) in AXES.into_iter().zip(counts) {
-        let s = mul(v, n as f64);
+    for (v, length) in AXES.into_iter().zip(lengths) {
+        let s = mul(v, length);
         gap = add(gap, s);
         xx += v[0] * s[0];
         xy += v[0] * s[1];
@@ -213,14 +230,28 @@ fn octagon(counts: [usize; 8]) -> Vec<Point> {
     let correction = mul([yy * gap[0] - xy * gap[1], xx * gap[1] - xy * gap[0]], 1. / (xx * yy - xy * xy));
     let mut p = Vec::new();
     let mut q = ZERO;
-    for (v, n) in AXES.into_iter().zip(counts) {
-        let step = mul(v, 1. - dot(correction, v));
+    for ((v, n), length) in AXES.into_iter().zip(counts).zip(lengths) {
+        let step = mul(v, (1. - dot(correction, v)) * (length / n as f64));
         for _ in 0..n {
             p.push(q);
             q = add(q, step);
         }
     }
     p
+}
+
+// Revisit the continuous outline once ports and crossings are known.
+// A flat ring with few junctions can give up its geographic aspect.
+// On a busy ring without intervening crossings we can instead rotate
+// the frame to keep interchanges off corners.
+pub(crate) fn balance_frame(graph: &Graph, ring: &[usize], adj: &[Vec<usize>], ratio: f64) -> bool {
+    if graph.local_refinements() {
+        return false;
+    }
+    let junctions = ring.iter().filter(|&&v| adj[v].len() > 2).count();
+    let sparse = junctions * 4 <= ring.len();
+    let busy = junctions * 2 >= ring.len();
+    sparse && ratio.max(1. / ratio) > 1.55 || busy && ring.iter().all(|&i| graph.nodes[i].station.is_some())
 }
 
 // Walk the straight runs and quarter circles by arc length.
@@ -257,6 +288,7 @@ fn rounded(n: usize, width: f64, height: f64) -> Vec<Point> {
 // intervals that keep each station on its original side of the centre.
 fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
     let n = ids.len();
+    let whole = n == raw.len();
     let source: Vec<_> = ids.iter().map(|&i| raw[i]).collect();
     let centre = mean(&source);
     // A long diagonal ring can have a nearly square bounding box.
@@ -300,8 +332,20 @@ fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
                 }
                 error += dot(sub(q, p), sub(q, p));
             }
-            let shift = [0, 1].map(|k| if low[k] <= high[k] { 0.0_f64.clamp(low[k], high[k]) } else { (low[k] + high[k]) * 0.5 });
-            let penalty: f64 = (0..2).map(|k| math::square((low[k] - high[k]).max(0.0))).sum();
+            // With no stations outside the ring the centroid moves with
+            // it. Test the compass constraints at zero translation.
+            let mut shift = ZERO;
+            let mut penalty = 0.;
+            for k in 0..2 {
+                if whole {
+                    penalty += math::square(low[k].max(-high[k]).max(0.));
+                } else if low[k] <= high[k] {
+                    shift[k] = 0.0_f64.clamp(low[k], high[k]);
+                } else {
+                    shift[k] = (low[k] + high[k]) * 0.5;
+                    penalty += math::square(low[k] - high[k]);
+                }
+            }
             let score = error + dot(shift, shift) * n as f64 + 20. * uneven + 1e4 * penalty;
             if score < cost {
                 cost = score;
@@ -327,7 +371,8 @@ fn fit_ring(ids: &[usize], raw: &[Point]) -> Vec<Point> {
     } else {
         for mask in 0..256u32 {
             if mask.count_ones() as usize == n % 8 {
-                fit(octagon(std::array::from_fn(|j| n / 8 + ((mask >> j) & 1) as usize)));
+                let counts = std::array::from_fn(|j| n / 8 + ((mask >> j) & 1) as usize);
+                fit(octagon(counts, whole));
             }
         }
     }
@@ -342,7 +387,7 @@ fn warp(lines: &Lines, base: &[Point], raw: &[Point]) -> (Vec<Point>, Vec<bool>)
         // termini would cut across the inside of a U-shaped line.
         for path in &lines.trunks {
             for (i, &a) in path.iter().enumerate().skip(1).take(path.len() - 2) {
-                let r = i.min(path.len() - 1 - i).min(3);
+                let r = i.min(path.len() - 1 - i).min(CHORD_RADIUS);
                 let mid = mul(add(base[path[i - r]], base[path[i + r]]), 0.5);
                 target[a] = add(target[a], mul(sub(mid, base[a]), 0.18));
             }
@@ -782,6 +827,78 @@ fn relax(hops: &[Hop], links: &[Hop], raw: &[Point], lines: &Lines, goal: &[Poin
     (same_side && topo.check(hops, raw, &p)).then_some(p)
 }
 
+// A shared geographic point may pull two markers back onto one another.
+// For a second routing start, move each toward the sector it serves.
+// This changes only the optimizer's targets, never the input bearings.
+pub(crate) fn separate_markers(graph: &Graph, targets: &mut [Point]) {
+    let mut directions = vec![ZERO; graph.nodes.len()];
+    for edge in &graph.edges {
+        let [a, b] = edge.ends;
+        let ray = unit(sub(targets[b], targets[a]));
+        directions[a] = add(directions[a], ray);
+        directions[b] = sub(directions[b], ray);
+    }
+    for &i in graph.station_groups.iter().flatten() {
+        targets[i] = add(targets[i], mul(unit(directions[i]), 0.5));
+    }
+}
+
+// If every station is less than a smoothing radius from a service end,
+// there is no interior to spread independently of the approaches. Count
+// hops from all termini at once, including those on shared track.
+fn all_approaches(n: usize, hops: &[Hop], lines: &Lines) -> bool {
+    let mut near = vec![false; n];
+    for &i in &lines.termini {
+        near[i] = true;
+    }
+    for _ in 1..CHORD_RADIUS {
+        let previous = near.clone();
+        for &[a, b] in hops {
+            near[a] |= previous[b];
+            near[b] |= previous[a];
+        }
+    }
+    if near.contains(&false) {
+        return false;
+    }
+    // Two through services on disjoint pairs of arms define a centre
+    // even next to a terminus. A merge onto shared track does not.
+    let mut through = vec![Vec::<Hop>::new(); n];
+    for &[a, i, b] in &lines.through {
+        if through[i].iter().any(|pair| !pair.contains(&a) && !pair.contains(&b)) {
+            return false;
+        }
+        through[i].push([a, b]);
+    }
+    true
+}
+
+fn spread_targets(graph: &Graph, hops: &[Hop], raw: &[Point], spread: f64) -> Option<Vec<Point>> {
+    let n = raw.len();
+    let lines = services(graph, raw);
+    let links: Vec<_> = graph.links.iter().copied().filter(|&[a, b]| a < n && b < n && a != b).collect();
+    // A corridor made entirely of interchanges has a bearing constraint
+    // at every stop even if every service ends within the smoothing radius.
+    let has_ordinary = graph.nodes.iter().any(|v| v.lines.len() <= 1);
+    if lines.rings.is_empty() && links.is_empty() && has_ordinary && all_approaches(n, hops, &lines) {
+        // Preserve relative bearings. Uniform scaling below still opens short hops.
+        return None;
+    }
+    let base = spread_centre(raw, hops, spread);
+    let (goal, pinned) = warp(&lines, &base, raw);
+    // A dense interior can force tracks across one another when the
+    // perimeter is fixed. Retry with more room before falling back to
+    // the geographic embedding. The same topology checks apply twice.
+    let attempt = |goal: &[Point]| relax(hops, &links, raw, &lines, goal, &pinned);
+    attempt(&goal).or_else(|| {
+        if !pinned.contains(&true) {
+            return None;
+        }
+        let expanded: Vec<_> = goal.iter().map(|&p| mul(p, 1.5)).collect();
+        attempt(&expanded)
+    })
+}
+
 /// A target for each graph node, in grid cells. A spread of zero keeps the
 /// geographic proportions. Invalid edges do not influence other stations.
 pub fn plan(graph: &Graph, options: &Options) -> Vec<Point> {
@@ -789,27 +906,7 @@ pub fn plan(graph: &Graph, options: &Options) -> Vec<Point> {
     let hops: Vec<_> = graph.edges.iter().map(|e| e.ends).filter(|&[a, b]| a < n && b < n && a != b).collect();
     let raw = coordinates(graph, &hops);
     let spread = if options.spread.is_finite() { options.spread.clamp(0.0, 1.0) } else { 0.0 };
-    let mut p = if spread > 0.0 && !hops.is_empty() {
-        let lines = services(graph, &raw);
-        let base = spread_centre(&raw, &hops, spread);
-        let (goal, pinned) = warp(&lines, &base, &raw);
-        let links: Vec<_> = graph.links.iter().copied().filter(|&[a, b]| a < n && b < n && a != b).collect();
-        // A dense interior can force tracks across one another when the
-        // perimeter is fixed. Retry with more room before falling back to
-        // the geographic embedding. The same topology checks apply twice.
-        let attempt = |goal: &[Point]| relax(&hops, &links, &raw, &lines, goal, &pinned);
-        attempt(&goal)
-            .or_else(|| {
-                if !pinned.contains(&true) {
-                    return None;
-                }
-                let expanded: Vec<_> = goal.iter().map(|&p| mul(p, 1.5)).collect();
-                attempt(&expanded)
-            })
-            .unwrap_or(raw)
-    } else {
-        raw
-    };
+    let mut p = if spread > 0.0 && !hops.is_empty() { spread_targets(graph, &hops, &raw, spread).unwrap_or(raw) } else { raw };
     let left_top = [0, 1].map(|k| p.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min));
     // Uniform scaling cannot change any heading or crossing. Preserve
     // the minimum spacing when a crowded junction resists relaxation.
@@ -998,6 +1095,78 @@ mod tests {
         let points = plan(&graph, &Options::default());
         assert_eq!(points.len(), 2);
         assert!(points.iter().all(|point| point[0].is_finite() && point[1].is_finite()));
+    }
+
+    #[test]
+    fn short_approaches_keep_the_bearing_between_transfers() {
+        // The two junctions are close together and nearly level. Pulling
+        // either towards the longer arm can tilt the shared track.
+        let nodes = [[-3., 2.], [0., 0.], [0.5, 0.05], [2., -1.], [-1., -1.], [1., 2.]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, at)| Node { at, station: Some(i), ..Default::default() })
+            .collect();
+        let edges = vec![
+            Edge { ends: [0, 1], lines: vec![0] },
+            Edge { ends: [1, 2], lines: vec![0, 1] },
+            Edge { ends: [2, 3], lines: vec![0] },
+            Edge { ends: [4, 1], lines: vec![1] },
+            Edge { ends: [2, 5], lines: vec![1] },
+        ];
+        let graph = Graph { nodes, edges, ..Graph::default() };
+        let p = plan(&graph, &Options::default());
+        assert!(distance(p[1], p[2]) >= MIN_HOP);
+        let before = unit(sub(graph.nodes[2].at, graph.nodes[1].at));
+        let after = unit(sub(p[2], p[1]));
+        assert!(distance(before, after) < EPS, "{before:?} -> {after:?}");
+    }
+
+    #[test]
+    fn crossing_trunks_still_open_the_centre() {
+        let nodes = [[-2., 0.], [0., 0.], [1., 0.], [0., -1.], [0., 1.]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, at)| Node { at, station: Some(i), ..Default::default() })
+            .collect();
+        let edges = vec![
+            Edge { ends: [0, 1], lines: vec![0] },
+            Edge { ends: [1, 2], lines: vec![0] },
+            Edge { ends: [3, 1], lines: vec![1] },
+            Edge { ends: [1, 4], lines: vec![1] },
+        ];
+        let graph = Graph { nodes, edges, ..Graph::default() };
+        let p = plan(&graph, &Options::default());
+        assert!(distance(p[0], p[1]) < 2. * distance(p[1], p[2]));
+    }
+
+    #[test]
+    fn moving_a_whole_ring_cannot_change_its_quadrants() {
+        // Leaving a gap in the survey moves its centroid off the geometric
+        // centre. A translation would move the axes with the stations.
+        for n in 9..16 {
+            let mut graph = circuit(n + 2, 1.);
+            graph.nodes.truncate(n);
+            let raw = coordinates(&graph, &[]);
+            let ids = (0..n).collect::<Vec<_>>();
+            let fitted = fit_ring(&ids, &raw);
+            assert!(distance(mean(&fitted), mean(&raw)) < EPS, "n={n}");
+        }
+    }
+
+    #[test]
+    fn isolated_ring_balances_sides_with_different_stop_counts() {
+        // A twelve-stop ring has both one-hop and two-hop sides.
+        let graph = circuit(12, 1.);
+        let p = plan(&graph, &Options::default());
+        let mut sides = [0.; 8];
+        for [a, b] in graph.edges.iter().map(|e| e.ends) {
+            let v = sub(p[b], p[a]);
+            let axis = AXES.iter().position(|&axis| distance(unit(v), axis) < EPS).unwrap();
+            sides[axis] += norm(v);
+        }
+        let shortest = sides.into_iter().fold(f64::INFINITY, f64::min);
+        let longest = sides.into_iter().fold(0., f64::max);
+        assert!(longest < 2. * shortest - EPS, "{sides:?}");
     }
 
     #[test]

@@ -1,6 +1,9 @@
 use super::*;
 
+mod bends;
 mod refine;
+
+const STEPS: [Cell; 8] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 pub(super) struct Random(pub(super) u64);
 impl Random {
@@ -114,6 +117,10 @@ impl Junction {
     }
 
     pub(super) fn cost(&self, dirs: [u8; 8], stage: Stage) -> Cost {
+        self.placement_cost(dirs, stage, true)
+    }
+
+    pub(super) fn placement_cost(&self, dirs: [u8; 8], stage: Stage, align_termini: bool) -> Cost {
         let mut cost = Cost::default();
         let n = self.ends.len();
         if n < 2 {
@@ -134,6 +141,11 @@ impl Junction {
                 cost.faults += i32::from(nearest);
             }
             cost.soft += crate::math::square(f64::from(gap(d, self.preferred[i]))) * 0.12;
+            // Keeping two terminating services aligned leaves space between
+            // their approaches. The alternative order may use separate rays.
+            if self.terminal && !align_termini {
+                continue;
+            }
             let mut pairs = self.through[i] | self.branch[i];
             while pairs != 0 {
                 let k = pairs.trailing_zeros() as usize;
@@ -141,6 +153,11 @@ impl Junction {
                 let turn = 4 - gap(d, dirs[k]);
                 if self.through[i] & (1 << k) != 0 {
                     cost.faults += i32::from(turn > 2);
+                    // At a retained geographic elbow the two chains' own
+                    // heading costs decide the turn, not a straightness prior.
+                    if self.elbow {
+                        continue;
+                    }
                     cost.soft += stage.bend_weight()
                         * match turn {
                             0 => 0.,
@@ -210,8 +227,10 @@ pub(super) struct Drawing<'a> {
     pub(super) scale: f64,
     pub(super) stage: Stage,
     pub(super) corrected: bool,
+    align_termini: bool,
     at: Vec<Cell>,
     paths: Vec<Path>,
+    index: PathIndex,
     dirs: Vec<[u8; 8]>,
 }
 
@@ -240,6 +259,135 @@ pub(super) fn blocks([a, b]: [Cell; 2], path: Path) -> bool {
     hit(c, path.bend) || path.turns() && hit(path.bend, d)
 }
 
+// Each bit represents one chain. Intersect the two axis masks before
+// checking exact boxes. Buckets wrap, so even a long chain or a sparse
+// drawing takes bounded space. Aliases only add candidates.
+#[derive(Clone)]
+struct PathIndex(Vec<[[u64; 32]; 2]>);
+
+impl PathIndex {
+    fn new(paths: &[Path]) -> Self {
+        let mut index = Self(vec![[[0; 32]; 2]; paths.len().div_ceil(64)]);
+        for (k, p) in paths.iter().enumerate() {
+            index.toggle(k, p.ends);
+        }
+        index
+    }
+
+    fn buckets(a: i32, b: i32) -> impl Iterator<Item = usize> {
+        let lo = a.min(b) >> 2;
+        let hi = (a.max(b) >> 2).min(lo + 31);
+        (lo..=hi).map(|i| (i & 31) as usize)
+    }
+
+    fn toggle(&mut self, k: usize, [a, b]: [Cell; 2]) {
+        let bit = 1 << (k % 64);
+        let block = &mut self.0[k / 64];
+        for axis in 0..2 {
+            for i in Self::buckets(a[axis], b[axis]) {
+                block[axis][i] ^= bit;
+            }
+        }
+    }
+
+    fn candidates(&self, low: Cell, high: Cell) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(move |(k, block)| {
+            let mask = |axis: usize| Self::buckets(low[axis], high[axis]).fold(0, |bits, i| bits | block[axis][i]);
+            let mut hits = mask(0) & mask(1);
+            std::iter::from_fn(move || {
+                if hits == 0 {
+                    return None;
+                }
+                let i = hits.trailing_zeros() as usize;
+                hits &= hits - 1;
+                Some(64 * k + i)
+            })
+        })
+    }
+}
+
+#[test]
+fn path_index_matches_full_scan_after_moves_and_bucket_wraps() {
+    let mut paths: Vec<_> = (-70..70).map(|x| Path::new([x, -x], [x + 3, 2 - x], 0, false)).collect();
+    let mut index = PathIndex::new(&paths);
+    for k in [0, 63, 64, 129] {
+        index.toggle(k, paths[k].ends);
+        paths[k] = Path::new([-400, -200], [500, 300], 0, true);
+        index.toggle(k, paths[k].ends);
+        for x in -80..80 {
+            let (low, high) = ([x, -x - 5], [x + 6, -x + 2]);
+            let overlaps = |&i: &usize| !separated(low, high, paths[i].ends[0], paths[i].ends[1]);
+            let actual: Vec<_> = index.candidates(low, high).filter(overlaps).collect();
+            let expected: Vec<_> = (0..paths.len()).filter(overlaps).collect();
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
+fn cooling_filter_matches_both_folds_at_a_junction() {
+    use crate::graph::{Edge, Node};
+
+    let targets = [[0., 0.], [1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
+    let mut graph = Graph::default();
+    for (v, &at) in targets.iter().enumerate() {
+        graph.nodes.push(Node { at, station: Some(v), ..Node::default() });
+        if v > 0 {
+            graph.edges.push(Edge { ends: [0, v], lines: vec![v - 1] });
+        }
+    }
+    let adj = rotation(&graph, &targets).unwrap();
+    let mesh = Mesh::new(&graph, &targets, &adj, &[], 1.);
+    let drawing = Drawing::new(&mesh, 1.);
+    for v in 1..targets.len() {
+        let e = mesh.junctions[v].ends[0];
+        for x in -3..=3 {
+            for y in -3..=3 {
+                let at = [x, y];
+                let possible = at != drawing.at[0]
+                    && [false, true].into_iter().any(|diagonal| {
+                        let path = Path::new(at, drawing.at[0], e.side, diagonal);
+                        let mut dirs = drawing.dirs[0];
+                        dirs[e.slot] = path.dirs[1 - e.side];
+                        mesh.junctions[0].cost(dirs, Stage::Cool).faults == 0
+                    });
+                assert_eq!(drawing.can_reach(v, at), possible, "arm {v} at {at:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn blocked_trial_skips_exit_scoring_but_repair_counts_the_crossing() {
+    use crate::graph::{Edge, Node};
+
+    // Both folds from (0, 0) to (4, 1) cross the vertical track.
+    let targets = [[0., -3.], [4., 1.], [2., -1.], [2., 2.]];
+    let mut graph = Graph::default();
+    for (i, &at) in targets.iter().enumerate() {
+        graph.nodes.push(Node { at, station: Some(i), lines: vec![i / 2] });
+    }
+    graph.edges.push(Edge { ends: [0, 1], lines: vec![0] });
+    graph.edges.push(Edge { ends: [2, 3], lines: vec![1] });
+    let adj = rotation(&graph, &targets).unwrap();
+    let mut mesh = Mesh::new(&graph, &targets, &adj, &[], 1.);
+    mesh.targets.copy_from_slice(&targets);
+    let mut drawing = Drawing::new(&mesh, 1.);
+    for stage in [Stage::Repair, Stage::Cool, Stage::Finish, Stage::Detail] {
+        drawing.stage = stage;
+        let mut near = Neighbourhood::new(&drawing, 0, 3);
+        let trial = drawing.try_at(0, [0, 0], &mut near, false);
+        assert!(trial.cost.faults > 0);
+        if stage == Stage::Repair {
+            assert_eq!(trial.cost.faults, 1);
+            assert!(trial.cost.soft > 0.);
+        } else {
+            assert!(near.exit_costs[0].iter().all(Option::is_none));
+        }
+    }
+}
+
+#[derive(Default)]
 struct Neighbourhood {
     // Moving a stop changes the walks from that stop against fixed tracks
     // and each incident track against both moving and fixed walks.
@@ -251,16 +399,36 @@ struct Neighbourhood {
     nearby: [Vec<(usize, Option<usize>)>; 8],
     // The other end stays fixed while all sites and exits are tried here.
     exit_costs: [[Option<Cost>; 8]; 8],
+    exits: [u8; 8],
 }
 
 impl Neighbourhood {
     fn new(d: &Drawing, v: usize, r: i32) -> Self {
+        let mut near = Self::default();
+        near.reset(d, v, d.at[v].map(|x| x - r), d.at[v].map(|x| x + r));
+        near
+    }
+
+    // Cooling and repair sample just one site. Reuse the lists and
+    // cover only the old and proposed sites, plus their incident arms.
+    fn for_move(&mut self, d: &Drawing, v: usize, at: Cell) {
+        let low = std::array::from_fn(|i| d.at[v][i].min(at[i]));
+        let high = std::array::from_fn(|i| d.at[v][i].max(at[i]));
+        self.reset(d, v, low, high);
+    }
+
+    fn reset(&mut self, d: &Drawing, v: usize, mut low: Cell, mut high: Cell) {
         let row = &d.mesh.junctions[v];
-        let mut nearby = std::array::from_fn::<_, 8, _>(|_| Vec::new());
-        let mut low = d.at[v].map(|x| x - r);
-        let mut high = d.at[v].map(|x| x + r);
+        let Self { fixed, partners, tracks, nearby, pinned, exit_costs, exits } = self;
+        *pinned = d.mesh.pinned;
+        fixed.clear();
+        partners.clear();
+        tracks.clear();
         let mut bounds = [[[0; 2]; 2]; 8];
         for (j, end) in row.ends.iter().enumerate() {
+            nearby[j].clear();
+            exit_costs[j] = [None; 8];
+            exits[j] = if matches!(d.stage, Stage::Finish | Stage::Detail) { d.exits(*end) } else { u8::MAX };
             let far = d.at[end.far];
             bounds[j] = [std::array::from_fn(|i| low[i].min(far[i])), std::array::from_fn(|i| high[i].max(far[i]))];
         }
@@ -270,9 +438,6 @@ impl Neighbourhood {
                 high[i] = high[i].max(end[i]);
             }
         }
-        let mut fixed = Vec::new();
-        let mut partners = Vec::new();
-        let mut tracks = Vec::new();
         // Repair is concerned only with track topology. A walking
         // connection across two different faces cannot be made planar.
         if d.stage != Stage::Repair {
@@ -290,7 +455,8 @@ impl Neighbourhood {
                 }
             }
         }
-        for (k, p) in d.paths.iter().enumerate() {
+        for k in d.index.candidates(low, high) {
+            let p = &d.paths[k];
             if separated(low, high, p.ends[0], p.ends[1]) || row.ends.iter().any(|end| end.chain == k) {
                 continue;
             }
@@ -312,7 +478,6 @@ impl Neighbourhood {
                 }
             }
         }
-        Self { nearby, partners, tracks, fixed, pinned: d.mesh.pinned, exit_costs: [[None; 8]; 8] }
     }
 
     fn walk_cost(&self, at: Cell) -> f64 {
@@ -370,49 +535,108 @@ impl<'a> Drawing<'a> {
             }
         }
         let heat = if mesh.pinned { 1.5 } else { 1. };
-        Self { mesh, heat, at, paths, scale, dirs, stage: Stage::Repair, corrected: false }
+        let index = PathIndex::new(&paths);
+        Self { mesh, heat, at, paths, index, scale, dirs, stage: Stage::Repair, corrected: false, align_termini: true }
     }
 
-    fn edge_cost(&self, e: End, p: Path, mut c: Cost, near: &[(usize, Option<usize>)]) -> Cost {
-        let [a, b] = p.ends;
-        if a == b {
-            c.faults += 4;
+    fn set_path(&mut self, k: usize, path: Path) {
+        if self.paths[k].ends != path.ends {
+            self.index.toggle(k, self.paths[k].ends);
+            self.index.toggle(k, path.ends);
         }
-        let n = self.mesh.chains[e.chain].edges.len() as f64;
-        if self.stage != Stage::Repair {
-            let [x, y] = delta(a, b).map(f64::from);
-            let [u, v] = self.mesh.heading[e.chain];
-            c.soft += 20. * (1. - (x * u + y * v) / (x * x + y * y).max(1.).sqrt());
-        }
-        let ratio = length(a, b) / (self.scale * n);
-        c.soft += self.stage.bend_weight()
-            * if p.turns() {
-                match self.stage {
-                    Stage::Repair | Stage::RepairDetail => 7.,
-                    Stage::Cool => 14.,
-                    Stage::Finish | Stage::Detail => 23.,
-                }
-            } else {
-                0.
-            };
-        if matches!(self.stage, Stage::Finish | Stage::Detail) {
-            c.soft += 4. * n * crate::math::square(crate::math::ln(ratio.max(0.1)));
-        }
-        c.soft += crate::math::square(ratio - 1.).min(16.) * n.sqrt() * 5. + 2. * (1. / ratio.max(0.08) - 1.).max(0.);
+        self.paths[k] = path;
+    }
+
+    fn contacts(&self, e: End, p: Path, near: &[(usize, Option<usize>)]) -> i32 {
+        let mut faults = 0;
         for &(k, side) in near {
             let other = self.paths[k];
             let hit = match side {
                 None => p.hits(other),
                 Some(s) => p.beyond(1 - e.side, other, s),
             };
-            c.faults += i32::from(hit);
+            faults += i32::from(hit);
         }
-        c
+        faults
+    }
+
+    // The two folds have the same length, heading and bend penalty.
+    // Add each term to the exit cost in its original rounding order.
+    fn penalties(&self, e: End, p: Path) -> [f64; 4] {
+        let [a, b] = p.ends;
+        let n = self.mesh.chains[e.chain].edges.len() as f64;
+        let mut terms = [0.; 4];
+        if self.stage != Stage::Repair {
+            let [x, y] = delta(a, b).map(f64::from);
+            let [u, v] = self.mesh.heading[e.chain];
+            terms[0] = 20. * (1. - (x * u + y * v) / (x * x + y * y).max(1.).sqrt());
+        }
+        let ratio = length(a, b) / (self.scale * n);
+        if p.turns() {
+            terms[1] = self.stage.bend_weight()
+                * match self.stage {
+                    Stage::Repair | Stage::RepairDetail => 7.,
+                    Stage::Cool => 14.,
+                    Stage::Finish | Stage::Detail => 23.,
+                };
+        }
+        if matches!(self.stage, Stage::Finish | Stage::Detail) {
+            terms[2] = 4. * n * crate::math::square(crate::math::ln(ratio.max(0.1)));
+        }
+        terms[3] = crate::math::square(ratio - 1.).min(16.) * n.sqrt() * 5. + 2. * (1. / ratio.max(0.08) - 1.).max(0.);
+        terms
+    }
+
+    // At the far end of a chain a replacement ray must lie strictly
+    // between its two neighbours in the cyclic order. With two arms the
+    // neighbours coincide, so every ray except that one is available.
+    fn exits(&self, e: End) -> u8 {
+        let row = &self.mesh.junctions[e.far];
+        let n = row.ends.len();
+        if n < 2 {
+            return u8::MAX;
+        }
+        let dirs = self.dirs[e.far];
+        let left = dirs[if e.slot == 0 { n - 1 } else { e.slot - 1 }];
+        let right = dirs[if e.slot + 1 == n { 0 } else { e.slot + 1 }];
+        let free = (right.wrapping_sub(left).wrapping_sub(1)) & 7;
+        let mask = ((1u8 << free) - 1).rotate_left(u32::from(left) + 1);
+        if row.fixed && row.allowed[e.slot] != 0 {
+            mask & row.allowed[e.slot]
+        } else {
+            mask
+        }
+    }
+
+    // Cooling moves only free junctions. Both shortest folds approach
+    // the far end on the axial or diagonal ray of the same octant.
+    fn can_reach(&self, v: usize, at: Cell) -> bool {
+        self.mesh.junctions[v].ends.iter().all(|&e| {
+            let far = self.at[e.far];
+            if at == far {
+                return false;
+            }
+            let rays = self.exits(e);
+            if rays == u8::MAX {
+                return true;
+            }
+            let [x, y] = delta(far, at);
+            let mut mask = 1 << direction(far, at);
+            if x.abs() != y.abs() {
+                let axis = if x.abs() > y.abs() { [x, 0] } else { [0, y] };
+                mask |= 1 << direction([0, 0], axis);
+            }
+            rays & mask != 0
+        })
     }
 
     // Moving a site may change all its ports at once. Score each fold
     // against fixed paths once, then enumerate only the bent chains.
     fn try_at(&self, v: usize, at: Cell, near: &mut Neighbourhood, current: bool) -> Move {
+        self.try_below(v, at, near, current, f64::INFINITY)
+    }
+
+    fn try_below(&self, v: usize, at: Cell, near: &mut Neighbourhood, current: bool, ceiling: f64) -> Move {
         let row = &self.mesh.junctions[v];
         let n = row.ends.len();
         // A non-repair trial is accepted only with zero faults. As soon as
@@ -421,34 +645,62 @@ impl<'a> Drawing<'a> {
         let mut paths = [[Path::default(); 2]; 8];
         let mut costs = [[Cost::default(); 2]; 8];
         let mut variants = 0;
+        let mut possible = 0u8;
         for (i, &e) in row.ends.iter().enumerate() {
-            let mut course_cost = |p: Path| {
-                let direction = p.dirs[1 - e.side];
-                let exit = *near.exit_costs[i][direction as usize].get_or_insert_with(|| {
-                    let mut dirs = self.dirs[e.far];
-                    dirs[e.slot] = direction;
-                    self.mesh.junctions[e.far].cost(dirs, self.stage)
-                });
-                let mut cost = self.edge_cost(e, p, exit, &near.nearby[i]);
-                cost.soft += near.walk_crossings(at, p);
-                cost
-            };
             let fixed = self.mesh.pins[self.mesh.chains[e.chain].edges[0]].is_some();
             let p = if current || fixed { self.paths[e.chain] } else { Path::new(at, self.at[e.far], e.side, false) };
             paths[i][0] = p;
-            costs[i][0] = course_cost(p);
-            if !current && !fixed && p.turns() {
+            let folds = if !current && !fixed && p.turns() {
                 variants |= 1 << i;
-                let q = Path::new(at, self.at[e.far], e.side, true);
-                paths[i][1] = q;
-                costs[i][1] = course_cost(q);
+                paths[i][1] = Path::new(at, self.at[e.far], e.side, true);
+                2
+            } else {
+                1
+            };
+            if legal_only {
+                // Every arm needs a distinct ray. Even allowing both folds
+                // cannot rescue a prefix with too few available directions.
+                let q = paths[i][folds - 1];
+                possible |= (1 << p.dirs[e.side]) | (1 << q.dirs[e.side]);
+                let exits = (1 << p.dirs[1 - e.side]) | (1 << q.dirs[1 - e.side]);
+                if near.exits[i] & exits == 0 || possible.count_ones() as usize <= i || p.ends[0] == p.ends[1] {
+                    return Move { cost: Cost { faults: 1, soft: 0. }, ..Move::default() };
+                }
             }
-            if legal_only && costs[i][0].faults > 0 && (variants & (1 << i) == 0 || costs[i][1].faults > 0) {
+            let mut blocked = true;
+            for (&path, cost) in paths[i][..folds].iter().zip(&mut costs[i]) {
+                // Only the soft cost of the current site enters a cooling delta.
+                if !current || self.stage != Stage::Cool {
+                    cost.faults = 4 * i32::from(path.ends[0] == path.ends[1]) + self.contacts(e, path, &near.nearby[i]);
+                }
+                blocked &= cost.faults != 0;
+            }
+            if legal_only && blocked {
+                return Move { cost: costs[i][0], ..Move::default() };
+            }
+            // A faulty fold can still win the weighted comparison, causing
+            // rejection. Keep both scores if either fold is possible.
+            let terms = self.penalties(e, p);
+            blocked = true;
+            for (&path, cost) in paths[i][..folds].iter().zip(&mut costs[i]) {
+                let direction = path.dirs[1 - e.side];
+                let exit = *near.exit_costs[i][direction as usize].get_or_insert_with(|| {
+                    let mut dirs = self.dirs[e.far];
+                    dirs[e.slot] = direction;
+                    self.mesh.junctions[e.far].placement_cost(dirs, self.stage, self.align_termini)
+                });
+                cost.faults += exit.faults;
+                cost.soft = terms.into_iter().fold(exit.soft, |sum, term| sum + term) + near.walk_crossings(at, path);
+                blocked &= cost.faults != 0;
+            }
+            if legal_only && blocked {
                 return Move { cost: costs[i][0], ..Move::default() };
             }
         }
         let mut best = Move { at, ..Move::default() };
-        let mut best_value = f64::INFINITY;
+        // The remaining turn, contact, walk and displacement terms
+        // are nonnegative. A tie never replaces the incumbent in climb.
+        let mut best_value = ceiling;
         let mut choice = variants;
         let mut winning = 0;
         loop {
@@ -461,11 +713,15 @@ impl<'a> Drawing<'a> {
                 dirs[i] = p.dirs[row.ends[i].side];
                 cost = cost.plus(costs[i][j]);
             }
-            cost = cost.plus(row.cost(dirs, self.stage));
             if cost.score() < best_value {
-                for (i, e) in row.ends.iter().enumerate() {
-                    for (j, f) in row.ends[..i].iter().enumerate() {
-                        cost.faults += i32::from(selected(i).beyond(e.side, selected(j), f.side));
+                cost = cost.plus(row.placement_cost(dirs, self.stage, self.align_termini));
+            }
+            if cost.score() < best_value {
+                if !current || self.stage != Stage::Cool {
+                    for (i, e) in row.ends.iter().enumerate() {
+                        for (j, f) in row.ends[..i].iter().enumerate() {
+                            cost.faults += i32::from(selected(i).beyond(e.side, selected(j), f.side));
+                        }
                     }
                 }
                 if cost.score() < best_value {
@@ -478,6 +734,9 @@ impl<'a> Drawing<'a> {
                 break;
             }
             choice = (choice - 1) & variants;
+        }
+        if best_value == ceiling && ceiling.is_finite() {
+            return Move { cost: Cost { faults: 1, soft: f64::INFINITY }, ..Move::default() };
         }
         for (i, pair) in paths[..n].iter().enumerate() {
             best.paths[i] = pair[(winning >> i) & 1];
@@ -496,7 +755,7 @@ impl<'a> Drawing<'a> {
         self.at[v] = m.at;
         for (i, e) in self.mesh.junctions[v].ends.iter().enumerate() {
             let p = m.paths[i];
-            self.paths[e.chain] = p;
+            self.set_path(e.chain, p);
             self.dirs[v][i] = p.dirs[e.side];
             self.dirs[e.far][e.slot] = p.dirs[1 - e.side];
         }
@@ -528,7 +787,7 @@ impl<'a> Drawing<'a> {
         let mut bad = Vec::new();
         for &v in &self.mesh.active {
             let row = &self.mesh.junctions[v];
-            let mut faults = contacts[v] + row.cost(self.dirs[v], self.stage).faults;
+            let mut faults = contacts[v] + row.placement_cost(self.dirs[v], self.stage, self.align_termini).faults;
             for (i, e) in row.ends.iter().enumerate() {
                 let p = self.paths[e.chain];
                 faults += i32::from(p.ends[0] == p.ends[1]);
@@ -551,7 +810,7 @@ impl<'a> Drawing<'a> {
         let mut best = self.try_at(v, [x, y], &mut near, true);
         for dx in -r..=r {
             for dy in -r..=r {
-                let m = self.try_at(v, [x + dx, y + dy], &mut near, false);
+                let m = self.try_below(v, [x + dx, y + dy], &mut near, false, best.cost.score());
                 if (matches!(self.stage, Stage::Repair | Stage::RepairDetail) || m.cost.faults == 0)
                     && m.cost.score() < best.cost.score()
                 {
@@ -571,6 +830,7 @@ impl<'a> Drawing<'a> {
         let (mut energy, mut minimum) = (0., 0.);
 
         let mut bends = 0isize;
+        let mut near = Neighbourhood::default();
         for sweep in 0..140 {
             let heat = if sweep < 80 {
                 10. * crate::math::square(1. - sweep as f64 / 80.)
@@ -587,13 +847,19 @@ impl<'a> Drawing<'a> {
                 }
                 let [x, y] = self.at[v];
                 let r = if sweep < 80 { 1 } else { 2 };
-                let mut near = Neighbourhood::new(self, v, r);
-                let old = self.try_at(v, [x, y], &mut near, true);
                 let size = (2 * r + 1) as usize;
                 let at = [x + rng.index(size) as i32 - r, y + rng.index(size) as i32 - r];
+                if !self.can_reach(v, at) {
+                    continue;
+                }
+                near.for_move(self, v, at);
                 let m = self.try_at(v, at, &mut near, false);
+                if m.cost.faults != 0 {
+                    continue;
+                }
+                let old = self.try_at(v, [x, y], &mut near, true);
                 let delta = m.cost.soft - old.cost.soft;
-                if m.cost.faults == 0 && (delta < 0. || rng.unit() < crate::math::exp(-delta / heat)) {
+                if delta < 0. || rng.unit() < crate::math::exp(-delta / heat) {
                     let count = |x: Move| x.paths.iter().filter(|p| p.turns()).count() as isize;
                     bends += count(m) - count(old);
                     self.apply(v, m);
@@ -617,6 +883,10 @@ impl<'a> Drawing<'a> {
     }
 
     pub(super) fn solve(&mut self, rng: &mut Random) -> bool {
+        self.solve_in_order(rng, false)
+    }
+
+    fn solve_in_order(&mut self, rng: &mut Random, junctions_first: bool) -> bool {
         // Verify an exact unit grid before accepting it unchanged.
         // There are no interior bends or spacing errors to improve.
         if self.mesh.walks.is_empty()
@@ -640,10 +910,15 @@ impl<'a> Drawing<'a> {
             return true;
         }
         let mut order = self.mesh.active.clone();
+        if junctions_first {
+            order.sort_by_key(|&v| std::cmp::Reverse(self.mesh.junctions[v].ends.len() + self.mesh.walk_degree[v]));
+        }
         for pass in 0..5 {
             for i in 0..order.len() {
-                let j = i + rng.index(order.len() - i);
-                order.swap(i, j);
+                if !junctions_first || pass != 0 {
+                    let j = i + rng.index(order.len() - i);
+                    order.swap(i, j);
+                }
                 self.climb(order[i], if pass == 0 { 2 } else { 1 });
             }
         }
@@ -663,7 +938,7 @@ impl<'a> Drawing<'a> {
             for v in bad {
                 self.climb(v, 3);
                 for end in &self.mesh.junctions[v].ends {
-                    if self.mesh.junctions[v].cost(self.dirs[v], self.stage).faults == 0 {
+                    if self.mesh.junctions[v].placement_cost(self.dirs[v], self.stage, self.align_termini).faults == 0 {
                         break;
                     }
                     self.climb(end.far, 3);
@@ -689,6 +964,7 @@ impl<'a> Drawing<'a> {
         let (mut best_count, mut bad) = self.conflicts();
         let mut best = self.clone();
         let pinned = self.mesh.pins.iter().any(Option::is_some);
+        let mut near = Neighbourhood::default();
         for round in 0..if pinned { 45 } else { 90 } {
             if bad.is_empty() {
                 break;
@@ -703,10 +979,10 @@ impl<'a> Drawing<'a> {
                 if self.mesh.junctions[v].fixed {
                     continue;
                 }
-                let mut near = Neighbourhood::new(self, v, 1);
                 let [x, y] = self.at[v];
-                let old = self.try_at(v, [x, y], &mut near, true);
                 let at = [x + rng.index(3) as i32 - 1, y + rng.index(3) as i32 - 1];
+                near.for_move(self, v, at);
+                let old = self.try_at(v, [x, y], &mut near, true);
                 let m = self.try_at(v, at, &mut near, false);
                 let diff = m.cost.score() - old.cost.score();
                 if diff < 0. || rng.unit() < crate::math::exp(-diff / temp) {

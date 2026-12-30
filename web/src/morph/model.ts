@@ -39,10 +39,18 @@ export interface Map {
   attribution: string
   lines: MapLine[]
   stations: MapStation[]
+  links?: [number, number][]
+  /** Indices into stations. Markers share an ID, the first owns the label. */
+  station_groups?: number[][]
   tracks: Track[]
   labels: Label[]
   water?: Water[]
   aspect?: { target: number; actual: number; relative_error: number }
+  label_coverage?: { labelled: number; stations: number }
+  paper_omissions?: {
+    termini: [station: string, line: string][]
+    walks: [from: string, to: string][]
+  }
 }
 
 export interface MapLine {

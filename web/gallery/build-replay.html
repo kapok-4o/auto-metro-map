@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build replay · auto-metro-map</title>
+<style>
+  body { margin: 0; font: 1rem/1.45 system-ui, sans-serif; background: #f1f4f4; color: #122e36 }
+  main { max-width: 60rem; margin: clamp(1rem, 6vh, 4rem) auto; padding: 0 1rem }
+  header, h1, label, figcaption, #routes, .replay-buttons { display: flex; align-items: center; gap: .65rem }
+  header, figcaption { justify-content: space-between; flex-wrap: wrap }
+  header { margin-bottom: 1.25rem }
+  h1 { margin: 0; letter-spacing: -.045em; font-size: clamp(1.7rem, 5vw, 2.4rem) }
+  label, [data-position] { color: #536970; text-transform: uppercase; letter-spacing: .1em;
+    font-size: .75rem; font-weight: 700 }
+  button, select { padding: .65rem 1rem; background: white; border: 1px solid #cad5d8;
+    border-radius: .55rem; color: inherit; font: 600 .95rem system-ui, sans-serif; cursor: pointer }
+  select { color: #122e36 }
+  button:disabled { opacity: .45; cursor: default }
+  button:enabled:hover, select:hover { border-color: #006b61 }
+  :focus-visible { outline: 3px solid #2970d5; outline-offset: 3px }
+  section { background: white; border: 1px solid #d3dfe1; border-radius: 1rem;
+    box-shadow: 0 .5rem 2rem #122e3609; overflow: hidden }
+  figure { margin: 0; background: radial-gradient(#dbe5e7 .8px, transparent 1px) 50% 50% / 20px 20px }
+  figcaption { padding: 1.2rem 1.5rem 0; font-size: .9rem; font-weight: 650; background: white }
+  #routes span, [data-line] { border-radius: .4rem; padding: .18rem .5rem; color: white }
+  #map { display: block; width: 100%; fill: #122e36; font-size: 15px; font-weight: 600 }
+  .build-replay { border-top: 1px solid #d3dfe1; padding: 1.3rem 1.5rem; display: grid;
+    grid-template-columns: 11rem 1fr auto; gap: 0 1.5rem; align-items: center }
+  [data-position] { display: block; margin-bottom: .4rem }
+  [data-line] { background: #122e36; font-size: .95rem }
+  [data-name] { font-weight: 650 }
+  input { width: 100%; margin: 0; accent-color: #00796d; cursor: pointer; min-height: 2rem }
+  [data-play] { background: #006b61; color: white; border-color: #006b61; min-width: 6rem }
+  [data-play]:enabled:hover { background: #005149 }
+  [role=status], [role=alert] { grid-column: 1 / -1; color: #536970 }
+  [role=alert] { margin-top: 1rem; color: #ad3520 }
+  @media (max-width: 46rem) {
+    figcaption, .build-replay { padding: 1rem }
+    #routes { gap: .35rem }
+    .build-replay { grid-template-columns: 8rem minmax(0, 1fr); column-gap: .75rem }
+    .replay-buttons { grid-column: 1 / -1; margin-top: 1rem }
+    button { flex: 1 }
+    #map { font-size: 22px }
+  }
+</style>
+<main>
+  <header>
+    <h1>
+      <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true" fill="none" stroke-width="5">
+        <path d="M3 30L14 19H35" stroke="#235bbd"/>
+        <path d="M14 4V19L29 34" stroke="#00816d"/>
+        <circle cx="14" cy="19" r="5" fill="white" stroke="#122e36" stroke-width="3"/>
+      </svg>
+      Build replay
+    </h1>
+    <label>Project <select id="project"></select></label>
+  </header>
+  <section>
+    <figure>
+      <figcaption><div id="routes"></div><span id="stations"></span></figcaption>
+      <svg id="map" viewBox="0 0 800 380" role="img" stroke-linecap="round" stroke-linejoin="round"></svg>
+    </figure>
+    <div id="replay"></div>
+  </section>
+</main>
+<script type="module">
+  import { mountBuildReplay } from '../src/widgets/build-replay.js'
+
+  // Each new station has a fixed position and a label offset in this sample.
+  const stop = (name, x, y, dx = 18, dy = 5) => ({ id: name, name, at: [x, y], dx, dy })
+  const route = (short, name, color, stops) => ({ id: short, short, name, color, stops })
+  function addLine(map, { stops, ...line }) {
+    const index = map.lines.length
+    const stations = map.stations.slice()
+    const labels = map.labels.slice()
+    const points = stops.map(({ id, name, at, dx, dy }) => {
+      const i = stations.findIndex(s => s.id === id)
+      if (i >= 0) {
+        const station = stations[i]
+        stations[i] = { ...station, lines: [...station.lines, index] }
+        return station.at
+      }
+      stations.push({ id, at, lines: [index] })
+      labels.push({ station: id, text: [name], at: [at[0] + dx, at[1] + dy], angle: 0,
+        anchor: dx === 0 ? 'middle' : dx < 0 ? 'end' : 'start' })
+      return at
+    })
+    return { ...map, stations, labels, lines: [...map.lines, { ...line, mode: 'metro' }],
+      tracks: [...map.tracks, { lines: [index], points }] }
+  }
+
+  function project(name, first, ...lines) {
+    const empty = { name, attribution: 'Fictional network', lines: [], tracks: [], stations: [], labels: [] }
+    return { base: addLine(empty, first), lines }
+  }
+  const projects = [
+    project('Juniper Bay',
+      route('B1', 'Bay', '#235bbd', [
+        stop('West Pier', 75, 184, 0, -20), stop('Quay', 225, 184, -18, 32),
+        stop('Central', 400, 184, 18, -18), stop('Market', 555, 184, 18, 28),
+        stop('East Pier', 725, 184, 0, -20),
+      ]),
+      route('R4', 'Ridge', '#c84328', [
+        stop('Ridge', 312, 40), stop('Museum', 400, 128), { id: 'Central' },
+        stop('Old Town', 400, 264, -18, -40), stop('South', 465, 329),
+      ]),
+      route('T2', 'Garden', '#007b67', [
+        stop('Gardens', 97, 56), { id: 'Quay' }, stop('Grove', 305, 264, -18, 24),
+        { id: 'Old Town' }, stop('Harbor', 555, 264),
+      ]),
+      route('G8', 'Hill', '#a86200', [
+        stop('Heights', 685, 54, -18), stop('Observatory', 620, 119, 18, 16),
+        { id: 'Market' }, { id: 'Harbor' }, stop('Dunes', 620, 329),
+      ])),
+    project('Elm Point', route('P3', 'Park', '#734db1', [
+      stop('Meadow', 160, 260, 0, -20), stop('Park', 390, 260, 0, 30), stop('Elm Point', 570, 80),
+    ])),
+  ]
+
+  const svg = document.querySelector('#map')
+  const routes = document.querySelector('#routes')
+  function draw(tag, attributes) {
+    const node = document.createElementNS(svg.namespaceURI, tag)
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value)
+    svg.append(node)
+    return node
+  }
+  function render(map) {
+    svg.replaceChildren()
+    svg.setAttribute('aria-label', map.name + ' metro map')
+    document.querySelector('#stations').textContent = map.stations.length + ' stations'
+    routes.replaceChildren()
+    for (const line of map.lines) {
+      const badge = document.createElement('span')
+      badge.textContent = line.short
+      badge.style.backgroundColor = line.color
+      badge.title = line.name
+      routes.append(badge)
+    }
+    for (const { lines, points } of map.tracks) {
+      const line = map.lines[lines[0]]
+      draw('polyline', { points: points.join(' '), stroke: line.color, 'stroke-width': 10,
+        fill: 'none', 'data-line': line.short })
+    }
+    for (const { id, at: [cx, cy], lines } of map.stations) {
+      const transfer = lines.length > 1
+      draw('circle', { cx, cy, r: transfer ? 10 : 7, fill: 'white', 'data-station': id,
+        stroke: transfer ? '#122e36' : map.lines[lines[0]].color, 'stroke-width': 4 })
+    }
+    for (const { at: [x, y], text, anchor } of map.labels) {
+      draw('text', { x, y, 'text-anchor': anchor }).textContent = text.join(' ')
+    }
+  }
+  const picker = document.querySelector('#project')
+  for (const { base } of projects) picker.add(new Option(base.name))
+  const replay = mountBuildReplay(document.querySelector('#replay'), { ...projects[0], step: addLine, render })
+  picker.addEventListener('change', () => {
+    const { base, lines } = projects[picker.selectedIndex]
+    replay.setProject(base, lines)
+  })
+</script>
+</html>

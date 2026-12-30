@@ -143,6 +143,13 @@ fn river() -> Water {
         .unwrap()
 }
 
+fn measured_river(width: f64) -> Water {
+    let mut item = river();
+    let Geometry::River { width_m, .. } = &mut item.geometry else { unreachable!() };
+    *width_m = Some(width);
+    item
+}
+
 fn octilinear(line: &[Point]) {
     for e in line.windows(2) {
         let [x, y] = sub(e[0], e[1]).map(f64::abs);
@@ -210,6 +217,94 @@ fn lake_contains_the_same_station_and_omits_slivers() {
     for station in &map.stations {
         assert_eq!(inside(station.at, ring), station.id == "4");
     }
+}
+
+#[test]
+fn the_point_limit_counts_duplicates_before_closing_the_ring() {
+    let (net, graph, map) = rectangle();
+    let frame = Frame::new(&net, &graph, &map).unwrap();
+    let [a, b, c] = [[0.004, -0.004], [0.016, -0.004], [0.016, -0.016]];
+    let [p, q, r] = [a, b, c].map(|point| frame.project(point).unwrap());
+    let mut points = vec![a; 512 - 2];
+    points.extend([b, c]);
+    assert_eq!(frame.project_line(&points, false).unwrap(), [p, q, r]);
+    assert_eq!(frame.project_line(&points, true).unwrap(), [p, q, r, p]);
+    assert_eq!(frame.project_line(&[a, b, c, a], true).unwrap(), [p, q, r, p]);
+
+    points.push(c);
+    assert!(frame.project_line(&points, false).is_none());
+    assert!(frame.project_line(&points, true).is_none());
+}
+
+#[test]
+fn rivers_below_eight_metres_leave_all_six_drawing_slots_free() {
+    let (mut net, graph, map) = rectangle();
+    let options = Options::default();
+    net.water.push(measured_river(8.0_f64.next_down()));
+    assert!(place(&net, &graph, &map, &options).is_empty());
+
+    let river = measured_river(8.);
+    for name in ["A", "B", "C", "D", "E", "F", "G"] {
+        net.water.push(Water { name: name.into(), ..river.clone() });
+    }
+    let drawn = place(&net, &graph, &map, &options);
+    let names: Vec<_> = drawn.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["A", "B", "C", "D", "E", "F"]);
+    for item in drawn {
+        assert!(matches!(item.geometry, Geometry::River { points, width_m: Some(8.) } if points.len() >= 2));
+    }
+}
+
+#[test]
+fn a_lake_with_two_rings_leaves_room_for_four_rivers() {
+    let (mut net, graph, map) = rectangle();
+    let shore = vec![[-0.005, 0.005], [0.025, 0.005], [0.025, -0.025], [-0.005, -0.025]];
+    let island = vec![[0.004, -0.004], [0.016, -0.004], [0.016, -0.016], [0.004, -0.016]];
+    net.water.push(Water {
+        name: "Lake".into(),
+        names: BTreeMap::new(),
+        geometry: Geometry::Area { rings: vec![shore, island] },
+    });
+    net.water.extend(vec![river(); 6]);
+    let drawn = place(&net, &graph, &map, &Options::default());
+    let (lake, rivers) = drawn.split_first().unwrap();
+    assert!(matches!(&lake.geometry, Geometry::Area { rings } if rings.len() == 2));
+    assert_eq!(rivers.len(), 4);
+    assert!(rivers.iter().all(|w| matches!(w.geometry, Geometry::River { .. })));
+}
+
+#[test]
+fn filtered_rivers_count_towards_the_first_32_inputs_without_changing_the_map() {
+    use crate::model::{Label, MapLine};
+    let (mut net, graph, mut map) = rectangle();
+    map.lines.push(MapLine { id: "1".into(), color: "#336699".into(), ..MapLine::default() });
+    map.labels.push(Label { station: "0".into(), text: vec!["North".into()], at: [0., -0.6], ..Label::default() });
+    let options = Options::default();
+    let theme = svg::Theme::light();
+    let original = serde_json::to_vec(&map).unwrap();
+    let drawing = svg::render(&map, &theme);
+
+    let valid = measured_river(8.);
+    net.water.push(valid.clone());
+    let reference = place(&net, &graph, &map, &options);
+    assert_eq!(reference.len(), 1);
+
+    net.water = vec![measured_river(8.0_f64.next_down()); 33];
+    net.water[31] = valid;
+    map.water = place(&net, &graph, &map, &options);
+    assert_eq!(serde_json::to_vec(&map.water).unwrap(), serde_json::to_vec(&reference).unwrap());
+    let wet = svg::render(&map, &theme);
+    let (before, layer) = wet.split_once(r#"<g id="water""#).unwrap();
+    let (_, after) = layer.split_once("</g>").unwrap();
+    assert_eq!(format!("{before}{after}"), drawing);
+    map.water.clear();
+    assert_eq!(serde_json::to_vec(&map).unwrap(), original);
+
+    net.water.swap(31, 32);
+    map.water = place(&net, &graph, &map, &options);
+    assert!(map.water.is_empty());
+    assert_eq!(serde_json::to_vec(&map).unwrap(), original);
+    assert_eq!(svg::render(&map, &theme), drawing);
 }
 
 #[test]

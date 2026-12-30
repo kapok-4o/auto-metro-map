@@ -14,6 +14,7 @@ use crate::{
 use std::{collections::BTreeMap, f64::consts::SQRT_2};
 
 pub(crate) mod compact;
+mod intervals;
 mod packing;
 pub(crate) mod paper;
 
@@ -165,6 +166,13 @@ impl Problem {
                 return None;
             }
             let rows = [[1., 0.], [0., 1.]].map(|axis| self.reduce(&distance([a, b], axis)));
+            if graph.nodes[a].station == graph.nodes[b].station && graph.nodes[a].station.is_some() {
+                for (row, v) in rows.iter().zip([x, y]) {
+                    self.goals.push((row.clone(), v * 0.65 / d, 40.));
+                }
+                self.walks.push(Walk { axes: rows, cap: 0.9, limit: 1.45 });
+                continue;
+            }
             for (row, v) in rows.iter().zip([x, y]) {
                 self.goals.push((
                     row.clone(),
@@ -196,6 +204,10 @@ impl Problem {
     // of the preferred spacing makes very short hops more expensive,
     // without forcing the whole map to expand around one tight corner.
     fn solve(&self, initial: &[f64]) -> Option<Vec<Point>> {
+        self.solve_with_limit(initial, f64::INFINITY)
+    }
+
+    fn solve_with_limit(&self, initial: &[f64], limit: f64) -> Option<Vec<Point>> {
         const PENALTY: f64 = 8.;
         let n = initial.len();
         let mut matrix = vec![BTreeMap::<usize, f64>::new(); n];
@@ -302,6 +314,7 @@ impl Problem {
             }
             scale = f64::max(scale, min / d);
         }
+        scale = scale.min(limit);
         // Scaling up for a tight lower bound must not stretch a walk.
         // The motion check below rechecks all physical clearances.
         for walk in &self.walks {
@@ -385,6 +398,10 @@ impl Mesh {
     }
 
     fn basis(&self, graph: &Graph) -> Option<Basis> {
+        self.ring_basis(graph, false)
+    }
+
+    fn ring_basis(&self, graph: &Graph, slide_crossings: bool) -> Option<Basis> {
         let mut basis = Basis(vec![None; 2 * self.points.len()]);
         let mut lines = BTreeMap::<_, BTreeMap<usize, Vec<usize>>>::new();
         for (p, edge) in self.paths.iter().zip(&graph.edges) {
@@ -400,14 +417,37 @@ impl Mesh {
             }
         }
         for adj in lines.into_values() {
-            self.rings(adj, &mut basis);
+            self.rings(adj, &mut basis, graph, slide_crossings);
         }
         Some(basis)
     }
 
-    // Peel off tails to find rings even on lines with a spur. Only corners
-    // share a scale; intermediate stops remain free to slide along a side.
-    fn rings(&self, mut adj: BTreeMap<usize, Vec<usize>>, basis: &mut Basis) {
+    // At least one interchange per side on average. Keep room for
+    // outside connections on sparse or elongated rings instead of
+    // freezing an uneven pitch. The square root of two allows the
+    // difference between a diagonal and an axial grid step.
+    fn balanced_ring(&self, graph: &Graph, outline: &[usize], corners: &[usize]) -> bool {
+        if corners.len() != 8 || outline.iter().filter(|&&i| graph.nodes.get(i).is_some_and(|v| v.lines.len() > 1)).count() < 8 {
+            return false;
+        }
+        let side = |i: usize| delta(self.points[corners[i]], self.points[corners[(i + 1) % 8]]);
+        let mut lo = f64::INFINITY;
+        let mut hi = 0_f64;
+        for i in 0..4 {
+            let (a, b) = (side(i), side(i + 4));
+            if (a[0] + b[0]).abs() > 1e-7 || (a[1] + b[1]).abs() > 1e-7 {
+                return false;
+            }
+            lo = lo.min(dot(a, a));
+            hi = hi.max(dot(a, a));
+        }
+        hi <= 2. * lo
+    }
+
+    // Peel off tails to find rings even on lines with a spur.
+    // The corners always share a scale. On a busy, balanced perimeter
+    // also preserve the spacing established before fitting names.
+    fn rings(&self, mut adj: BTreeMap<usize, Vec<usize>>, basis: &mut Basis, graph: &Graph, slide_crossings: bool) {
         let mut leaves: Vec<_> = adj.iter().filter_map(|(&v, ns)| (ns.len() < 2).then_some(v)).collect();
         while let Some(v) = leaves.pop() {
             for u in adj.remove(&v).unwrap_or_default() {
@@ -421,10 +461,12 @@ impl Mesh {
         }
         while let Some((&start, _)) = adj.first_key_value() {
             let mut corners = Vec::new();
+            let mut outline = Vec::new();
             let (mut last, mut v) = (start, start);
             let mut turn = 0.;
             while let Some(ns) = adj.remove(&v) {
                 let &[a, b] = ns.as_slice() else { break };
+                outline.push(v);
                 let (prev, next) = if last == b { (b, a) } else { (a, b) };
                 let [x, y] = delta(self.points[v], self.points[prev]);
                 let [u, w] = delta(self.points[next], self.points[v]);
@@ -439,6 +481,16 @@ impl Mesh {
                 (last, v) = (v, next);
                 if v == start {
                     if matches!(corners.len(), 4 | 8) {
+                        if !graph.local_refinements() && self.balanced_ring(graph, &outline, &corners) {
+                            // A through track may slide along a side without
+                            // changing either the corners or the station pitch.
+                            if slide_crossings {
+                                outline.retain(|&i| {
+                                    corners.contains(&i) || graph.nodes.get(i).is_some_and(|node| node.station.is_some())
+                                });
+                            }
+                            corners = outline;
+                        }
                         corners.push(corners[0]);
                         let mut sides = corners.windows(2).map(|w| {
                             let [x, y] = delta(self.points[w[1]], self.points[w[0]]);
@@ -705,26 +757,38 @@ fn check_motion(mesh: &Mesh, bodies: &[Body], points: &[Point], problem: &mut Pr
     let steps = movement.ceil().clamp(1., 8.) as usize;
     let count = problem.bounds.len();
     let mut from = mesh.points.clone();
+    let mut to = Vec::with_capacity(points.len());
+    let mut sweep = Vec::with_capacity(bodies.len());
+    let mut bounds = vec![[[0.; 2]; 2]; bodies.len()];
     for step in 1..=steps {
         let t = step as f64 / steps as f64;
-        let to: Vec<_> =
-            mesh.points.iter().zip(points).map(|(p, q)| std::array::from_fn(|k| (1. - t) * p[k] + t * q[k])).collect();
-        let mut sweep: Vec<_> = bodies.iter().map(|&body| (body.bounds(&from, &to), body)).collect();
-        sweep.sort_by(|a, b| a.0[0][0].total_cmp(&b.0[0][0]));
-        for (i, &([lo, hi], a)) in sweep.iter().enumerate() {
-            for &([low, high], b) in &sweep[i + 1..] {
-                if low[0] > hi[0] {
+        to.clear();
+        to.extend(mesh.points.iter().zip(points).map(|(p, q)| std::array::from_fn(|k| (1. - t) * p[k] + t * q[k])));
+        // Sort only the left edge and body number. Equal edges keep the
+        // input order so constraints still enter the solver in the same order.
+        sweep.clear();
+        for (i, &body) in bodies.iter().enumerate() {
+            bounds[i] = body.bounds(&from, &to);
+            sweep.push((bounds[i][0][0], i));
+        }
+        sweep.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        for (i, &(_, u)) in sweep.iter().enumerate() {
+            let [lo, hi] = bounds[u];
+            for &(left, v) in &sweep[i + 1..] {
+                if left > hi[0] {
                     break;
                 }
-                if low[1] > hi[1] || high[1] < lo[1] {
+                let [low, high] = bounds[v];
+                if (low[1] > hi[1]) | (high[1] < lo[1]) {
                     continue;
                 }
+                let (a, b) = (bodies[u], bodies[v]);
                 if let Some(row) = conflict(a, b, &mesh.points, &from, &to, step == steps)? {
                     problem.require(&row, a.radius + b.radius + 0.005);
                 }
             }
         }
-        from = to;
+        std::mem::swap(&mut from, &mut to);
     }
     Some(problem.bounds.len() == count)
 }
@@ -802,11 +866,15 @@ pub(crate) fn adjust(
     if retry && !graph.links.is_empty() {
         prefer_clearance(&mesh, &stops, &mut bodies, &initial, &mut problem)?;
     }
-    // Most pairs never approach one another. Add separation constraints
-    // only for pairs that would collide on the way to the proposed solution.
+    solve_clear(&mesh, graph, &bodies, &initial, problem)
+}
+
+// Most pairs never approach one another. Add separation constraints
+// only for pairs that would collide on the way to the proposed solution.
+fn solve_clear(mesh: &Mesh, graph: &Graph, bodies: &[Body], initial: &[f64], mut problem: Problem) -> Option<Routed> {
     for _ in 0..8 {
-        let points = problem.solve(&initial)?;
-        if check_motion(&mesh, &bodies, &points, &mut problem)? {
+        let points = problem.solve(initial)?;
+        if check_motion(mesh, bodies, &points, &mut problem)? {
             return Some(mesh.routed(graph.nodes.len(), &points));
         }
     }

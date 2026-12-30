@@ -162,9 +162,17 @@ pub struct Map {
     pub stations: Vec<MapStation>,
     pub tracks: Vec<Track>,
     pub labels: Vec<Label>,
+    /// Scale of the station symbols, lanes and line widths on the page.
+    /// Label sizes already include this factor in their individual font scales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_scale: Option<f64>,
     /// Walking transfers, as indices into [`Map::stations`].
     #[serde(default)]
     pub links: Vec<[usize; 2]>,
+    /// Marker indices in connector order. The first is the original station
+    /// index. Each marker lists the services calling on its own tracks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub station_groups: Vec<Vec<usize>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water: Vec<crate::water::Water>,
     /// The fit of the SVG at the requested text size.
@@ -308,6 +316,10 @@ pub enum Error {
     InvalidLabelScales,
     /// The retained station and omitted terminus do not define a cut.
     InvalidCut(Cut),
+    /// The available marker arrangements all failed the layout checks.
+    HubLayout { station: String, directions: usize },
+    /// A preview cannot identify a unique marker for a stop with several.
+    SplitStationEdit,
     /// No layout keeps the network's topology on this grid.
     NoLayout,
 }
@@ -323,6 +335,10 @@ impl fmt::Display for Error {
             Self::InvalidAspectRatio => write!(f, "the target aspect ratio must be positive and finite"),
             Self::InvalidLabelScales => write!(f, "label scales must be positive, nondecreasing and yield 1 to 256 pixels"),
             Self::InvalidCut(cut) => write!(f, "line {} cannot end at {} toward {}", cut.line, cut.station, cut.toward),
+            Self::HubLayout { station, directions } => write!(f, "cannot place station {station} with {directions} directions"),
+            Self::SplitStationEdit => {
+                write!(f, "this map contains split stations; add the line to the network and lay it out again")
+            }
             Self::NoLayout => write!(f, "no layout fits this network"),
         }
     }
@@ -331,6 +347,14 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Map {
+    pub(crate) fn pen_scale(&self) -> f64 {
+        self.ink_scale.filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.)
+    }
+
+    pub(crate) fn internal_link(&self, ends: [usize; 2]) -> bool {
+        self.station_groups.iter().any(|group| group.array_windows().any(|&pair| pair == ends))
+    }
+
     pub(crate) fn assemble(network: &Network, graph: &Graph, routed: &Routed, order: &[Vec<usize>], labels: Vec<Label>) -> Self {
         let lines = network.lines.iter().map(|l| MapLine {
             id: l.id.clone(),
@@ -361,7 +385,9 @@ impl Map {
             stations: stations.collect(),
             tracks: tracks.collect(),
             labels,
+            ink_scale: None,
             links,
+            station_groups: graph.station_groups.clone(),
             water: Vec::new(),
             aspect: None,
             continuations: Vec::new(),

@@ -1,0 +1,39 @@
+{
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "arch": "aarch64",
+  "stations": 256,
+  "warmup": 1,
+  "rounds": 7,
+  "cases": [
+    {
+      "network": "ring",
+      "spread": 0.0,
+      "median_us": 15.125
+    },
+    {
+      "network": "ring",
+      "spread": 0.5,
+      "median_us": 568.833
+    },
+    {
+      "network": "ring",
+      "spread": 1.0,
+      "median_us": 565.417
+    },
+    {
+      "network": "chain",
+      "spread": 0.0,
+      "median_us": 4.125
+    },
+    {
+      "network": "chain",
+      "spread": 0.5,
+      "median_us": 1145.833
+    },
+    {
+      "network": "chain",
+      "spread": 1.0,
+      "median_us": 2373.708
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "arch": "aarch64",
+  "cases": [
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 0,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 0
+      },
+      "language": "zh",
+      "length": "short",
+      "median_us": 361.542,
+      "name": "东门",
+      "spacing": 0.75
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 0,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 60
+      },
+      "language": "zh",
+      "length": "long",
+      "median_us": 2580.333,
+      "name": "滨江国际会展中心",
+      "spacing": 0.75
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 0,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 0
+      },
+      "language": "en",
+      "length": "short",
+      "median_us": 480.375,
+      "name": "Park",
+      "spacing": 0.75
+    },
+    {
+      "coverage": {
+        "missing": 3,
+        "multiline": 13,
+        "placed": 57,
+        "stations": 60,
+        "tilted": 57
+      },
+      "language": "en",
+      "length": "long",
+      "median_us": 32656.667,
+      "name": "Riverside Convention Center",
+      "spacing": 0.75
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 0,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 0
+      },
+      "language": "zh",
+      "length": "short",
+      "median_us": 433.5,
+      "name": "东门",
+      "spacing": 2.0
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 36,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 0
+      },
+      "language": "zh",
+      "length": "long",
+      "median_us": 1227.666,
+      "name": "滨江国际会展中心",
+      "spacing": 2.0
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 0,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 0
+      },
+      "language": "en",
+      "length": "short",
+      "median_us": 441.166,
+      "name": "Park",
+      "spacing": 2.0
+    },
+    {
+      "coverage": {
+        "missing": 0,
+        "multiline": 32,
+        "placed": 60,
+        "stations": 60,
+        "tilted": 20
+      },
+      "language": "en",
+      "length": "long",
+      "median_us": 14458.042,
+      "name": "Riverside Convention Center",
+      "spacing": 2.0
+    }
+  ],
+  "coverage_changes": [],
+  "parameters": {
+    "columns": 10,
+    "rounds": 7,
+    "row_spacing": 2.5,
+    "rows": 6,
+    "text_size": 0.3,
+    "warmup": 1
+  },
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)"
+}

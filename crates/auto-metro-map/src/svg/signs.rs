@@ -109,7 +109,9 @@ fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -
     let mut best = None;
     let mut cost = f64::INFINITY;
     let h = dims[1];
-    for step in 0..=16 {
+    // A dense interchange can fill the first four badge heights.
+    // Continue outwards only while no closer clear slot has won.
+    for step in 0..=32 {
         let distance = gap * 0.55 + step as f64 * 0.25 * h;
         if distance >= cost {
             break;
@@ -175,6 +177,11 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                     continue;
                 }
                 let owner = stations.get(point).filter(|(_, s)| s.lines.contains(&index));
+                // At a split interchange an end badge can land among the
+                // other marker's tracks. Keep the far terminus sign instead.
+                if owner.is_some_and(|(i, _)| map.station_groups.iter().any(|g| g.contains(i))) {
+                    continue;
+                }
                 let id = owner.map(|(_, s)| s.id.as_str());
                 if map.continuations.iter().any(|c| c.line == index && Some(c.station.as_str()) == id) {
                     continue;

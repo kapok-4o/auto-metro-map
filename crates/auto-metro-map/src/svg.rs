@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 #[cfg(test)]
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 mod legend;
@@ -118,6 +119,17 @@ impl Color {
         }
     }
 
+    fn high_contrast_lettering(self) -> &'static str {
+        let light = self.light();
+        let black = (light + 0.05) / 0.05;
+        let white = 1.05 / (light + 0.05);
+        if black >= white {
+            "#000"
+        } else {
+            "#fff"
+        }
+    }
+
     // Keep the hue by mixing toward black or white. Only the hairline
     // under the original route colour uses this shade.
     fn edge(self, light: f64, paper: f64) -> Option<Self> {
@@ -170,21 +182,42 @@ struct LinePaint<'a> {
     color: Cow<'a, str>,
     edge: Option<Color>,
     lettering: &'static str,
+    construction: bool,
 }
 
 impl<'a> LinePaint<'a> {
-    fn new(line: &'a MapLine, ink: Color, bg: Color, transit: bool) -> Self {
+    fn new(line: &'a MapLine, ink: Color, bg: Color, transit: bool, construction: bool, high_contrast: bool) -> Self {
         let parsed = Color::parse(&line.color);
         let color = parsed.unwrap_or(ink);
         if !transit {
             let color = color.on(bg);
-            return Self { color: color.to_string().into(), edge: None, lettering: color.lettering() };
+            return Self {
+                color: color.to_string().into(),
+                edge: None,
+                lettering: if high_contrast { color.high_contrast_lettering() } else { color.lettering() },
+                construction,
+            };
         }
         let light = color.light();
         Self {
             color: if parsed.is_some() { Cow::Borrowed(&line.color) } else { ink.to_string().into() },
             edge: color.edge(light, bg.light()),
-            lettering: if light > 0.179 { "#000" } else { "#fff" },
+            lettering: if high_contrast {
+                color.high_contrast_lettering()
+            } else if light > 0.179 {
+                "#000"
+            } else {
+                "#fff"
+            },
+            construction,
+        }
+    }
+
+    // Use the outer width for both strokes so an inset colour and its
+    // contrast edge break at the same places, even on the inside of a bend.
+    fn dashes(&self, out: &mut impl Write, width: f64) {
+        if self.construction {
+            let _ = write!(out, r#" stroke-dasharray="{} {}" stroke-linecap="butt""#, Num(3. * width), Num(2. * width));
         }
     }
 }
@@ -213,7 +246,14 @@ impl fmt::Display for Num {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static ESCAPE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn escape(s: &str) -> String {
+    #[cfg(test)]
+    ESCAPE_CALLS.set(ESCAPE_CALLS.get() + 1);
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -418,6 +458,10 @@ impl Default for Markup {
 }
 
 impl Markup {
+    fn is_enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
     fn push_str(&mut self, text: &str) {
         if let Some(body) = &mut self.0 {
             body.push_str(text);
@@ -447,13 +491,15 @@ impl Write for Markup {
 }
 
 #[derive(Default)]
-struct Drawing {
+struct Drawing<'a> {
+    config: Option<&'a dyn RenderConfig>,
     paper_color: Option<Color>,
     rails: Vec<Rail>,
     body: Markup,
     badges: Vec<[usize; 2]>,
     missing_badges: Vec<[usize; 2]>,
     drawn_walks: Vec<[usize; 2]>,
+    anchors: Vec<Point>,
     occupied: Vec<Rect>,
     names: Vec<NameBox>,
     name_area: f64,
@@ -461,7 +507,7 @@ struct Drawing {
     painted: Vec<Label>,
 }
 
-impl Drawing {
+impl Drawing<'_> {
     fn clear(&self, rect: Rect) -> bool {
         !self.occupied.iter().any(|b| b.overlaps(rect))
             && !self.names.iter().any(|name| name.hits(rect))
@@ -535,12 +581,17 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64, hub: bool)
     let [x, y] = at.map(Num);
     let angle = if label.angle.is_finite() { label.angle % 360.0 } else { 0.0 };
     let (sin, cos) = crate::math::sin_cos(angle.to_radians());
+    let rtl = drawing.config.is_some_and(|config| config.is_rtl(&label.station));
+    // SVG start/end follow the reading direction. The layout factor stays
+    // relative to the physical left edge, including on a rotated baseline.
     let (anchor, factor) = match label.anchor {
-        Anchor::Start => ("start", 0.0),
+        Anchor::Start => (if rtl { "end" } else { "start" }, 0.0),
         Anchor::Middle => ("middle", 0.5),
-        Anchor::End => ("end", 1.0),
+        Anchor::End => (if rtl { "start" } else { "end" }, 1.0),
     };
-    let _ = write!(drawing.body, r#"<text x="{x}" y="{y}" text-anchor="{anchor}""#);
+    // unicode-bidi is not inherited. Isolate each tspan independently.
+    let bidi = if rtl { r#" direction="rtl" unicode-bidi="isolate""# } else { "" };
+    let _ = write!(drawing.body, r#"<text x="{x}" y="{y}" text-anchor="{anchor}"{bidi}"#);
     if hub {
         drawing.body.push_str(r#" font-weight="700""#);
     }
@@ -565,21 +616,23 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64, hub: bool)
         let size = label.row_size(i, size);
         let w = text_width(row, size);
         widest = widest.max(w);
-        if !single {
-            let _ = write!(drawing.body, r#"<tspan x="{x}" y="{}""#, Num(at[1] + dy));
-        }
-        if label.bilingual && i == 1 {
-            let _ = write!(drawing.body, r#" font-size="{}" font-weight="400""#, Num(size));
-        }
-        // Give each row its own length so a fallback font uses the same
-        // horizontal space that placement and collision checks reserved.
-        if w > 0.0 {
-            let _ = write!(drawing.body, r#" textLength="{}" lengthAdjust="spacingAndGlyphs""#, Num(w));
-        }
-        drawing.body.push('>');
-        drawing.body.push_str(&escape(row));
-        if !single {
-            drawing.body.push_str("</tspan>");
+        if drawing.body.is_enabled() {
+            if !single {
+                let _ = write!(drawing.body, r#"<tspan x="{x}" y="{}"{bidi}"#, Num(at[1] + dy));
+            }
+            if label.bilingual && i == 1 {
+                let _ = write!(drawing.body, r#" font-size="{}" font-weight="400""#, Num(size));
+            }
+            // Give each row its own length so a fallback font uses the same
+            // horizontal space that placement and collision checks reserved.
+            if w > 0.0 {
+                let _ = write!(drawing.body, r#" textLength="{}" lengthAdjust="spacingAndGlyphs""#, Num(w));
+            }
+            drawing.body.push('>');
+            drawing.body.push_str(&escape(row));
+            if !single {
+                drawing.body.push_str("</tspan>");
+            }
         }
         let center = along(along(at, [cos, sin], w * (0.5 - factor)), [-sin, cos], dy - size * 0.3);
         let (s, c) = (sin.abs(), cos.abs());
@@ -681,21 +734,50 @@ fn continuations(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], scale: 
 fn platforms(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing) -> (Junctions, Vec<crate::label::Walk>) {
     let Ink { scale, width, ink, bg, .. } = theme;
     let ends = tracks(drawing, map, colors, scale, width);
+    let mut visible = stations::visible_walks(map);
+    if !map.station_groups.is_empty() {
+        // Paint the link over the tracks' white casing, under both circles.
+        let mut internal = Vec::new();
+        visible.retain(|&ends| {
+            if !map.internal_link(ends) {
+                return true;
+            }
+            internal.push(crate::label::Walk { ends, points: ends.map(|i| map.stations[i].at).to_vec() });
+            false
+        });
+        let paths = walks(drawing, &internal, scale, width, ink, bg, true);
+        drawing.body.push_str(&paths);
+    }
     if drawing.paper_color.is_some() {
         let _ = write!(drawing.body, r#"<g id="stations" fill="{bg}" stroke="{ink}">"#);
     } else {
         drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
     }
     let mut anchors = Vec::with_capacity(map.stations.len());
-    for s in &map.stations {
+    for (i, s) in map.stations.iter().enumerate() {
         let at = pixels(s.at, scale);
+        if map.station_groups.iter().any(|g| g.contains(&i)) {
+            let radius = width * 1.05;
+            let [x, y] = at.map(Num);
+            let _ = write!(
+                drawing.body,
+                r#"<g class="transfer" data-station="{}"><circle cx="{x}" cy="{y}" r="{}" stroke-width="{}"/></g>"#,
+                escape(&s.id),
+                Num(radius * 0.85),
+                Num(radius * 0.3)
+            );
+            drawing.occupied.push(Rect::centered(at, [2. * radius; 2]));
+            anchors.push(at);
+            continue;
+        }
         let arms = ends.get(&key(at)).map_or(&[][..], Vec::as_slice);
         anchors.push(station(drawing, s, at, arms, width));
     }
-    let links: Vec<_> = stations::visible_walks(map)
+    let links: Vec<_> = visible
         .into_iter()
         .map(|ends| crate::label::Walk { ends, points: ends.map(|i| anchors[i].map(|x| x / scale)).to_vec() })
         .collect();
+    drawing.anchors = anchors;
     (ends, links)
 }
 
@@ -725,7 +807,7 @@ fn network(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing, p
     let Ink { scale, width, size, ink, bg } = theme;
     let (ends, mut links) = platforms(map, colors, theme, drawing);
     let labels = crate::label::avoid_walks(map, &mut links, width / scale, size / scale);
-    let walks = walks(drawing, &links, scale, width, ink, bg);
+    let paths = walks(drawing, &links, scale, width, ink, bg, false);
     #[cfg(test)]
     drawing.painted.extend_from_slice(&labels);
     let _ = write!(
@@ -750,7 +832,7 @@ fn network(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing, p
     drawing.body.push_str("</g>");
     continuations(drawing, map, colors, scale, size);
     signs(drawing, &ends, map, colors, theme, paper);
-    walks
+    paths
 }
 
 #[derive(Clone, Copy)]
@@ -762,8 +844,8 @@ struct Ink {
     ink: Color,
 }
 
-struct Page {
-    drawing: Drawing,
+struct Page<'a> {
+    drawing: Drawing<'a>,
     walks: String,
     water_bounds: Rect,
     bounds: Rect,
@@ -771,7 +853,18 @@ struct Page {
     ink: Ink,
 }
 
-fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
+fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool, position: LegendPosition) -> Page<'static> {
+    page_with(map, theme, target, emit, position, None)
+}
+
+fn page_with<'a>(
+    map: &Map,
+    theme: &Theme,
+    target: Option<f64>,
+    emit: bool,
+    position: LegendPosition,
+    config: Option<&'a dyn RenderConfig>,
+) -> Page<'a> {
     let defaults = Theme::default();
     let scale = positive(theme.scale, defaults.scale);
     let modern = map.style == crate::Style::Transit;
@@ -784,12 +877,25 @@ fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
     let bg = Color::parse(&theme.background).unwrap_or(Color([255; 3]));
     let ink = Color::parse(&theme.ink).unwrap_or(Color([28, 28, 30])).on(bg);
     let colors: Vec<_> = if emit {
-        map.lines.iter().map(|line| LinePaint::new(line, ink, bg, modern)).collect()
+        map.lines
+            .iter()
+            .map(|line| {
+                LinePaint::new(
+                    line,
+                    ink,
+                    bg,
+                    modern,
+                    config.is_some_and(|c| c.is_under_construction(&line.id)),
+                    config.is_some_and(RenderConfig::high_contrast_badges),
+                )
+            })
+            .collect()
     } else {
         vec![LinePaint::default(); map.lines.len()]
     };
-    let ink = Ink { scale, width, size, bg, ink };
+    let ink = Ink { scale, width: width * map.pen_scale(), size, bg, ink };
     let mut drawing = Drawing {
+        config,
         paper_color: modern.then_some(bg),
         body: if emit { Markup::default() } else { Markup(None) },
         ..Drawing::default()
@@ -799,7 +905,8 @@ fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool) -> Page {
     // Water ends at the network margin even if the legend needs more space.
     let foreground = drawing.bounds();
     let water_bounds = foreground.grow(margin);
-    let ordinary_legend = legend(&mut drawing, map, &colors, size, target.map(|ratio| (ratio, margin)));
+    let paper = target.map(|ratio| (ratio, margin));
+    let ordinary_legend = legend(&mut drawing, map, &colors, size, foreground, paper, position);
     if modern && emit {
         signs::repeat(&mut drawing, map, &colors, ink, foreground);
     }
@@ -833,6 +940,8 @@ fn paper(mut bounds: Rect, target: Option<f64>, final_margin: bool) -> Rect {
 }
 
 pub(crate) struct PageDetails {
+    // Painted platform centres in pixels, in station order.
+    pub anchors: Vec<Point>,
     pub size: Point,
     pub nominal_size: Point,
     pub name_area: f64,
@@ -867,17 +976,18 @@ impl PageDetails {
     }
 }
 
-fn measure_page(map: &Map, text_size: f64, target: Option<f64>) -> Page {
+fn measure_page(map: &Map, text_size: f64, target: Option<f64>) -> Page<'static> {
     let (local, _) = local_map(map, DEFAULT_SCALE);
-    page(&local, &Theme { text_size, ..Theme::default() }, target, false)
+    page(&local, &Theme { text_size, ..Theme::default() }, target, false, LegendPosition::Auto)
 }
 
-impl Page {
+impl Page<'_> {
     fn details(self) -> PageDetails {
         PageDetails {
             size: delta(self.bounds.max, self.bounds.min),
             nominal_size: delta(self.nominal.max, self.nominal.min),
             name_area: self.drawing.name_area,
+            anchors: self.drawing.anchors,
             badges: self.drawing.badges,
             walks: self.drawing.drawn_walks,
             missing_badges: self.drawing.missing_badges,
@@ -945,12 +1055,188 @@ fn local_map(map: &Map, scale: f64) -> (std::borrow::Cow<'_, Map>, Point) {
     (std::borrow::Cow::Owned(map), origin)
 }
 
+/// Placement of the line list, map name and attribution in the exported SVG.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LegendPosition {
+    /// Find free space in the drawing or extend the page as needed.
+    #[default]
+    Auto,
+    /// Omit the line list, automatically placing any map name and attribution.
+    Hidden,
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// Optional plain text for screen readers. Blank fields count as absent.
+/// Use [`Self::with_legend`] to control the printed legend,
+/// [`Self::with_construction`] to mark lines under construction and
+/// [`Self::with_rtl`] to set the reading direction of station names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RenderOptions {
+    /// Accessible name. A description without a title uses the map name, if available.
+    pub title: Option<String>,
+    /// A longer introduction to the network.
+    pub description: Option<String>,
+}
+
+impl RenderOptions {
+    /// Choose the legend after layout. A side places it outside the foreground
+    /// without rerouting lines. The final SVG dimensions can therefore differ
+    /// from the aspect ratio reported for the original layout.
+    pub fn with_legend(self, legend: LegendPosition) -> RenderOptionsWithLegend {
+        RenderOptionsWithLegend { options: self, legend, ..Default::default() }
+    }
+
+    /// Draw the given [`MapLine`] IDs as dashed routes and show their line
+    /// samples in the legend. Unknown IDs are ignored.
+    pub fn with_construction(self, ids: impl IntoIterator<Item = impl Into<String>>) -> RenderOptionsWithLegend {
+        self.with_legend(LegendPosition::Auto).with_construction(ids)
+    }
+
+    /// Render each row of the given station IDs right to left, preserving
+    /// character order and the space reserved by layout. Unknown IDs are ignored.
+    pub fn with_rtl(self, ids: impl IntoIterator<Item = impl Into<String>>) -> RenderOptionsWithLegend {
+        self.with_legend(LegendPosition::Auto).with_rtl(ids)
+    }
+
+    /// Use whichever black or white badge lettering has the higher contrast.
+    pub fn with_high_contrast_badges(self) -> RenderOptionsWithLegend {
+        self.with_legend(LegendPosition::Auto).with_high_contrast_badges()
+    }
+
+    fn metadata(&self, map_name: &str) -> String {
+        let title = self.title.as_deref().filter(|s| !s.trim().is_empty());
+        let description = self.description.as_deref().filter(|s| !s.trim().is_empty());
+        let mut xml = String::new();
+        if title.is_none() && description.is_none() {
+            return xml;
+        }
+        let title = title.unwrap_or(map_name);
+        if !title.trim().is_empty() {
+            let _ = write!(xml, "<title>{}</title>", escape(title));
+        }
+        if let Some(description) = description {
+            let _ = write!(xml, "<desc>{}</desc>", escape(description));
+        }
+        // XML parsers normalize literal CR and CRLF to LF before decoding character references.
+        if xml.contains('\r') {
+            xml = xml.replace('\r', "&#13;");
+        }
+        xml
+    }
+}
+
+/// Extended rendering options. Keeping them separate preserves existing
+/// two-field [`RenderOptions`] literals.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RenderOptionsWithLegend {
+    #[serde(flatten)]
+    pub options: RenderOptions,
+    #[serde(default)]
+    pub legend: LegendPosition,
+    /// Exact line IDs to show under construction.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub construction: BTreeSet<String>,
+    /// Exact station IDs whose name rows use a right-to-left base direction.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub rtl: BTreeSet<String>,
+    /// Choose black or white lettering by the relative luminance of each badge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub high_contrast_badges: bool,
+}
+
+impl RenderOptionsWithLegend {
+    /// Set the legend position while retaining the line and station selections.
+    pub fn with_legend(mut self, legend: LegendPosition) -> Self {
+        self.legend = legend;
+        self
+    }
+
+    /// Replace the construction selection while retaining other options.
+    pub fn with_construction(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.construction = ids.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Replace the right-to-left station selection while retaining other options.
+    pub fn with_rtl(mut self, ids: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.rtl = ids.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Enable or retain higher-contrast lettering on line-number badges.
+    pub fn with_high_contrast_badges(mut self) -> Self {
+        self.high_contrast_badges = true;
+        self
+    }
+}
+
+/// Options accepted by [`render_with`], with or without a legend override.
+pub trait RenderConfig {
+    fn settings(&self) -> (&RenderOptions, LegendPosition);
+
+    fn is_under_construction(&self, _id: &str) -> bool {
+        false
+    }
+
+    /// Whether this station's name rows read right to left.
+    fn is_rtl(&self, _station: &str) -> bool {
+        false
+    }
+
+    fn high_contrast_badges(&self) -> bool {
+        false
+    }
+}
+
+impl RenderConfig for RenderOptions {
+    fn settings(&self) -> (&RenderOptions, LegendPosition) {
+        (self, LegendPosition::Auto)
+    }
+}
+
+impl RenderConfig for RenderOptionsWithLegend {
+    fn settings(&self) -> (&RenderOptions, LegendPosition) {
+        (&self.options, self.legend)
+    }
+
+    fn is_under_construction(&self, id: &str) -> bool {
+        self.construction.contains(id)
+    }
+
+    fn is_rtl(&self, station: &str) -> bool {
+        self.rtl.contains(station)
+    }
+
+    fn high_contrast_badges(&self) -> bool {
+        self.high_contrast_badges
+    }
+}
+
 /// Render a self-contained SVG with editable text and no external resources.
 pub fn render(map: &Map, theme: &Theme) -> String {
+    render_with(map, theme, &RenderOptions::default())
+}
+
+/// Render the map as one accessible image when a title or description is supplied.
+/// With default options or an explicit [`LegendPosition::Auto`] and no
+/// accessibility text, construction lines or RTL stations the SVG is byte-for-byte identical to [`render`].
+///
+/// ```
+/// use auto_metro_map::svg::{render_with, LegendPosition, RenderOptions, Theme};
+/// # let map = auto_metro_map::Map::default();
+/// let options = RenderOptions::default().with_legend(LegendPosition::Right).with_construction(["L2"]);
+/// let svg = render_with(&map, &Theme::light(), &options);
+/// ```
+pub fn render_with(map: &Map, theme: &Theme, config: &impl RenderConfig) -> String {
+    let (options, position) = config.settings();
     let (map, [ox, oy]) = local_map(map, positive(theme.scale, DEFAULT_SCALE));
     let target = map.aspect.map(|fit| fit.target);
     let Page { drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
-        page(&map, theme, target, true);
+        page_with(&map, theme, target, true, position, Some(config));
     let Rect { min: [x, y], max: [x2, y2] } = paper(bounds, target, true);
     let clear = |a, b| drawing.clear(Rect::between(a, b));
     let Rect { min: [left, top], max: [right, bottom] } = water_bounds;
@@ -959,8 +1245,15 @@ pub fn render(map: &Map, theme: &Theme) -> String {
     let [x, y] = [x, y].map(Num);
     let origin = if ox != 0. || oy != 0. { format!(r#" data-origin="{ox} {oy}""#) } else { String::new() };
     let cell = if scale != DEFAULT_SCALE { format!(r#" data-cell="{scale}""#) } else { String::new() };
+    let metadata = if !map.station_groups.is_empty() && options.description.is_none() {
+        let names = map.labels.iter().map(|label| label.text.join(" ")).collect::<Vec<_>>().join(", ");
+        RenderOptions { title: options.title.clone(), description: Some(names) }.metadata(&map.name)
+    } else {
+        options.metadata(&map.name)
+    };
+    let role = if metadata.is_empty() { "" } else { r#" role="img""# };
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"{origin}{cell}><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"{origin}{cell}{role}>{metadata}<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
         escape(&theme.font),
         Num(size),
         drawing.body.0.unwrap_or_default()

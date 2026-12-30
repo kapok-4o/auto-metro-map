@@ -166,7 +166,7 @@ pub(super) fn visible_walks(map: &Map) -> Vec<[usize; 2]> {
     edges.sort_unstable_by(|(d, p), (e, q)| d.total_cmp(e).then(p.cmp(q)));
     let mut parent: Vec<_> = (0..map.stations.len()).collect();
     let mut tree = Vec::new();
-    for &[a, b] in &map.protected_walks {
+    for &[a, b] in map.protected_walks.iter().chain(map.station_groups.iter().flat_map(|g| g.array_windows())) {
         if a != b && a.max(b) < parent.len() {
             let left = root(&mut parent, a);
             let right = root(&mut parent, b);
@@ -195,10 +195,17 @@ pub(super) fn walks(
     width: f64,
     ink: Color,
     bg: Color,
+    internal: bool,
 ) -> String {
     let mut path = super::Markup(drawing.body.0.is_some().then(String::new));
-    let modern = drawing.paper_color.is_some();
-    let outer = if modern { 0.82 } else { 0.6 } * width;
+    let modern = drawing.paper_color.is_some() && !internal;
+    let outer = if internal {
+        0.9
+    } else if modern {
+        0.82
+    } else {
+        0.6
+    } * width;
     for walk in links {
         let mut points = walk.points.iter().map(|&p| pixels(p, scale));
         let Some(mut a) = points.next() else { continue };
@@ -230,9 +237,10 @@ pub(super) fn walks(
             Num(0.65 * width)
         );
     }
+    let id = if internal { "station-connectors" } else { "walks" };
     format!(
-        r#"<g id="walks" fill="none" stroke-linejoin="round"><path stroke="{ink}" stroke-width="{}" d="{path}"/><path stroke="{bg}" stroke-width="{}" d="{path}"/></g>"#,
+        r#"<g id="{id}" fill="none" stroke-linejoin="round"><path stroke="{ink}" stroke-width="{}" d="{path}"/><path stroke="{bg}" stroke-width="{}" d="{path}"/></g>"#,
         Num(outer),
-        Num(0.32 * width)
+        Num(if internal { 0.43 * width } else { 0.32 * width })
     )
 }

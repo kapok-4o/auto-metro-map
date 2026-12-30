@@ -169,3 +169,128 @@ pub(crate) fn head([a, b]: [Point; 2]) -> Option<[Point; 3]> {
         [base[0] + HEAD_HALF_WIDTH * y, base[1] - HEAD_HALF_WIDTH * x],
     ])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        graph, lay_out,
+        model::{Line, Options, Station},
+    };
+
+    fn path(ids: &str) -> Vec<String> {
+        ids.chars().map(|id| id.to_string()).collect()
+    }
+
+    fn network(paths: &[&str]) -> Network {
+        let stations = ('a'..='g')
+            .enumerate()
+            .map(|(i, id)| Station {
+                id: id.to_string(),
+                name: id.to_ascii_uppercase().to_string(),
+                lon: i as f64,
+                ..Default::default()
+            })
+            .collect();
+        let paths = paths.iter().map(|ids| path(ids)).collect();
+        let line = Line { id: "M".into(), color: "#0077aa".into(), paths, ..Default::default() };
+        Network { stations, lines: vec![line], ..Default::default() }
+    }
+
+    fn cut(station: &str, toward: &str) -> Cut {
+        Cut { line: "M".into(), station: station.into(), toward: toward.into() }
+    }
+
+    fn trimmed<'a>(net: &mut Network, cuts: &'a [Cut]) -> Result<Vec<Tail<'a>>, Error> {
+        let coordinates = Coordinates::new(net);
+        trim(net, cuts, "", coordinates)
+    }
+
+    #[test]
+    fn repeated_stops_are_matched_from_the_end_being_cut() {
+        for (cuts, kept) in [
+            (vec![cut("b", "a")], "bcdbecfg"),
+            (vec![cut("c", "g")], "abcdbec"),
+            (vec![cut("b", "a"), cut("c", "g")], "bcdbec"),
+            (vec![cut("b", "a"), cut("b", "g")], "bcdb"),
+        ] {
+            let mut net = network(&["abcdbecfg"]);
+            trimmed(&mut net, &cuts).unwrap();
+            assert_eq!(net.lines[0].paths, [path(kept)], "{cuts:?}");
+        }
+    }
+
+    #[test]
+    fn cuts_meeting_at_one_stop_keep_both_requests() {
+        let mut net = network(&["abcdefg"]);
+        net.lines.insert(0, Line { id: "L".into(), paths: vec![path("ef")], ..Default::default() });
+        net.links = vec![["c".into(), "d".into()], ["d".into(), "e".into()]];
+        let cuts = [cut("d", "g"), cut("d", "a")];
+        let tails = trimmed(&mut net, &cuts).unwrap();
+        assert_eq!(net.lines[1].paths, [path("d")]);
+        assert_eq!(net.links, [["d", "e"]]);
+
+        let graph = graph::build(&net).unwrap();
+        assert_eq!(graph.edges.len(), 1);
+        let node = graph.node_of[station(&net, "d").unwrap()].unwrap();
+        let arrows = requests(&net, &graph, tails).unwrap();
+        let signs: Vec<_> = arrows.iter().map(|r| (r.node, r.line, r.toward.as_str(), r.text.as_str(), r.dir)).collect();
+        assert_eq!(signs, [(node, 1, "a", "往 A", [-1., 0.]), (node, 1, "g", "往 G", [1., 0.])]);
+    }
+
+    #[test]
+    fn crossing_cuts_are_invalid() {
+        let mut net = network(&["abcdefg"]);
+        let cuts = [cut("e", "a"), cut("c", "g")];
+        assert!(matches!(trimmed(&mut net, &cuts), Err(Error::InvalidCut(c)) if cuts.contains(&c)));
+    }
+
+    #[test]
+    fn a_cut_cannot_hide_an_unknown_station() {
+        let mut net = network(&["abcdexg"]);
+        let error = trimmed(&mut net, &[cut("d", "g")]).err();
+        assert_eq!(error, Some(Error::UnknownStation { line: "M".into(), station: "x".into() }));
+    }
+
+    #[test]
+    fn a_cut_cannot_hide_an_invalid_latitude() {
+        let mut net = network(&["abcdefg"]);
+        net.stations[1].lat = 91.;
+        assert_eq!(trimmed(&mut net, &[cut("d", "a")]).err(), Some(Error::NoLayout));
+    }
+
+    #[test]
+    fn reversing_and_repeating_cuts_does_not_duplicate_arrows() {
+        let net = network(&["abcdefg", "gfedcba"]);
+        let draw = |cuts| lay_out(&net, &Options { cuts, ..Default::default() }).unwrap();
+        let once = draw(vec![cut("c", "a"), cut("e", "g")]);
+        let repeated = draw(vec![cut("e", "g"), cut("c", "a"), cut("e", "g"), cut("c", "a")]);
+        let arrows: Vec<_> = repeated.continuations.iter().map(|r| (r.station.as_str(), r.toward.as_str())).collect();
+        assert_eq!(arrows, [("c", "a"), ("e", "g")]);
+        assert_eq!(serde_json::to_vec(&once).unwrap(), serde_json::to_vec(&repeated).unwrap());
+    }
+
+    #[test]
+    fn shared_cuts_use_the_smallest_adjacent_id_in_either_path_order() {
+        let cuts = [cut("d", "a")];
+        for paths in [["abcdefg", "abdcefg"], ["abdcefg", "abcdefg"]] {
+            let mut net = network(&paths);
+            net.stations[3].lat = 60.;
+            net.stations[1].lat = 61.;
+            // From d to b, two degrees west at 60 degrees north and one degree north.
+            let [dx, dy] = trimmed(&mut net, &cuts).unwrap()[0].dir;
+            assert!((dx + 1.).abs() < 1e-12);
+            assert_eq!(dy, -1.);
+        }
+    }
+
+    #[test]
+    fn the_first_omitted_hop_wraps_at_the_date_line() {
+        let mut net = network(&["abcdefg"]);
+        let east = 179.9;
+        net.stations[3].lon = east;
+        net.stations[4].lon = -east;
+        let dir = trimmed(&mut net, &[cut("d", "g")]).unwrap()[0].dir;
+        assert_eq!(dir, [2. * (180. - east), 0.]);
+    }
+}

@@ -1,0 +1,140 @@
+{
+  "name": "Uniform spacing",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s1",
+      "name": "星浜",
+      "lon": 136.97842,
+      "lat": 35.07656,
+      "names": {
+        "en": "Hoshiumi",
+        "zh-Hans": "星滨"
+      }
+    },
+    {
+      "id": "s2",
+      "name": "森丘",
+      "lon": 136.97823,
+      "lat": 35.08612,
+      "names": {
+        "en": "Morio",
+        "zh-Hans": "森丘"
+      }
+    },
+    {
+      "id": "s3",
+      "name": "青岬",
+      "lon": 136.97937,
+      "lat": 35.09534,
+      "names": {
+        "en": "Aomisaki",
+        "zh-Hans": "青岬"
+      }
+    },
+    {
+      "id": "s4",
+      "name": "若葉公園",
+      "lon": 136.97988,
+      "lat": 35.10525,
+      "names": {
+        "en": "Wakabano Koen",
+        "zh-Hans": "若叶公园"
+      }
+    },
+    {
+      "id": "s5",
+      "name": "若葉神社",
+      "lon": 136.98701,
+      "lat": 35.11007,
+      "names": {
+        "en": "Wakabano Yashiro",
+        "zh-Hans": "若叶神社"
+      }
+    },
+    {
+      "id": "s6",
+      "name": "夕凪",
+      "lon": 136.99215,
+      "lat": 35.11451,
+      "names": {
+        "en": "Yunagi",
+        "zh-Hans": "夕凪"
+      }
+    },
+    {
+      "id": "s7",
+      "name": "水島",
+      "lon": 137.00257,
+      "lat": 35.11505,
+      "names": {
+        "en": "Mizujima",
+        "zh-Hans": "水岛"
+      }
+    },
+    {
+      "id": "s8",
+      "name": "花見台",
+      "lon": 137.00832,
+      "lat": 35.10878,
+      "names": {
+        "en": "Hanami",
+        "zh-Hans": "花见台"
+      }
+    },
+    {
+      "id": "s66",
+      "name": "朝風通",
+      "lon": 136.99824,
+      "lat": 35.10512,
+      "names": {
+        "en": "Asahi-dori",
+        "zh-Hans": "朝风通"
+      }
+    },
+    {
+      "id": "s67",
+      "name": "西港センター",
+      "lon": 137.01457,
+      "lat": 35.10964,
+      "names": {
+        "en": "Nishiko Center",
+        "zh-Hans": "西港中心"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "H",
+      "name": "Line H",
+      "short": "H",
+      "color": "#f0b54a",
+      "paths": [
+        [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8"
+        ]
+      ]
+    },
+    {
+      "id": "S",
+      "name": "Line S",
+      "short": "S",
+      "color": "#d9283a",
+      "paths": [
+        [
+          "s66",
+          "s8",
+          "s67"
+        ]
+      ]
+    }
+  ],
+  "links": []
+}

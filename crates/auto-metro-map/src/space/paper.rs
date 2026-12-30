@@ -476,6 +476,10 @@ fn route_for_paper(
     route::for_paper(graph, &targets, options).ok()
 }
 
+pub(super) fn many_walks(graph: &Graph) -> bool {
+    graph.links.len() as f64 >= graph.nodes.len() as f64 * 0.045
+}
+
 struct Sheet<'a> {
     net: &'a Network,
     graph: &'a Graph,
@@ -562,8 +566,7 @@ impl Sheet<'_> {
         let narrowing = target <= 1. && ratio < 0.85;
         let tails = tails::Tails::new(self.graph);
         // A squeezed lattice needs room for short walking transfers.
-        let many_walks = self.graph.links.len() as f64 >= self.graph.nodes.len() as f64 * 0.045;
-        let minimum = if many_walks { 0.39 } else { 0.27 };
+        let minimum = if many_walks(self.graph) { 0.39 } else { 0.27 };
         let mut factor = (ratio * if narrowing { 0.78 + 0.14 * ratio } else { 1. }).clamp(minimum, 3.75);
         if narrowing && ratio < 0.72 && self.graph.links.len() > 20 {
             // A connected centre can afford a stronger initial projection.

@@ -1,7 +1,15 @@
-"""Builds example networks from OpenStreetMap route relations.
+"""Builds networks from OpenStreetMap route relations.
+
+    python3 tools/osm.py --overpass saved.json --name "My City" > network.json
+
+Offline conversion reads a saved Overpass response with route relations and
+their stop nodes in `elements`. It writes only the network JSON to stdout.
+Subway, light rail, tram, monorail and train routes are supported.
+
+To rebuild the preset examples:
 
     python3 tools/osm.py vienna chengdu
-    python3 tools/osm.py --water london vienna chengdu guangzhou newyork
+    python3 tools/osm.py --water london vienna chengdu
     python3 tools/osm.py --water --output-dir tools/cache/water-test paris
 
 Writes examples/<city>.json. Data © OpenStreetMap contributors, ODbL.
@@ -18,8 +26,9 @@ in tools/fixes/<city>.json and are applied on every run, each with its source:
      "links": [["A", "B"]],
      "attribution": "A credit the other sources ask for"}
 
-`near` is only needed when a name occurs twice. `paths` and `links` use station
-names, or [name, near] for a name that occurs twice.
+`near` disambiguates a station, and `into_near` disambiguates a merge target.
+`paths` and `links` use station names or [name, near]. They follow merges and
+cannot reference dropped stations. Both ends of a link must remain on a line.
 """
 
 import argparse
@@ -32,17 +41,23 @@ import time
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 API = "https://overpass-api.de/api/interpreter"
-# Where to look, as a box (south, west, north, east) or a point with a radius.
-CITIES = json.loads((Path(__file__).parent / "cities.json").read_text(encoding="utf-8"))
 ROUTES = '["route"~"^(subway|light_rail|monorail)$"]'
+MODES = {"subway": "metro", "light_rail": "tram", "tram": "tram", "monorail": "monorail", "train": "rail"}
 LANGUAGES = ("en", "zh-Hans", "ja", "de", "fr")
 STOP_ROLES = ("stop", "stop_entry_only", "stop_exit_only")
 
 
 ROOT = Path(__file__).parent
+
+
+@lru_cache(maxsize=1)
+def cities():
+    """Where to look, as a box (south, west, north, east) or a point with a radius."""
+    return json.loads((ROOT / "cities.json").read_text(encoding="utf-8"))
 
 
 def fetch(city):
@@ -56,7 +71,7 @@ def fetch(city):
 
 
 def download(city):
-    place = CITIES[city]
+    place = cities()[city]
     area = ",".join(map(str, place["box"] if "box" in place else ["around:%d" % (place["km"] * 1000), *place["at"]]))
     query = f"[out:json][timeout:120];relation{place.get('filter', ROUTES)}({area});out body;node(r);out body;"
     return overpass(city, query)["elements"]
@@ -83,56 +98,143 @@ def metres(a, b):
 
 
 def build(city):
-    elements = fetch(city)
-    nodes = {e["id"]: e for e in elements if e["type"] == "node"}
-    routes = [e for e in elements if e["type"] == "relation" and e["tags"].get("ref") or e["type"] == "relation" and e["tags"].get("name")]
+    place = cities()[city]
+    network = route_network(fetch(city), place["name"], preset=True)
+    if "names" in place:
+        network["names"] = place["names"]
+    correct(network, ROOT / "fixes" / f"{city}.json")
+    tidy_names(network)
+    target = ROOT.parent / "examples" / f"{city}.json"
+    target.write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(city, len(network["stations"]), "stations", len(network["lines"]), "lines:", " ".join(line["id"] for line in network["lines"]))
+
+
+def from_overpass(data, name):
+    """Convert a saved Overpass response without fetching data or applying city fixes."""
+    if not isinstance(data, dict):
+        raise ValueError("expected an Overpass object with elements")
+    if "remark" in data:
+        raise ValueError(f"Overpass remark: {data['remark']}")
+    if not isinstance(data.get("elements"), list):
+        raise ValueError("expected an elements array")
+    network = route_network(data["elements"], name)
+    if not network["lines"]:
+        raise ValueError("no supported route with at least two named stops")
+    tidy_names(network)
+    return network
+
+
+def stop_nodes(relation, nodes, *, preset):
+    members = relation.get("members")
+    if not isinstance(members, list):
+        raise ValueError(f"relation {relation['id']}: expected members array")
+    for i, member in enumerate(members):
+        if not isinstance(member, dict):
+            raise ValueError(f"relation {relation['id']}: invalid member {i}")
+        if member.get("type") != "node" or member.get("role") not in STOP_ROLES:
+            continue
+        ref = member.get("ref")
+        if type(ref) is not int:
+            raise ValueError(f"relation {relation['id']}: invalid node ref at member {i}")
+        node = nodes.get(ref)
+        if node is None:
+            if preset:
+                continue
+            raise ValueError(f"relation {relation['id']}: missing stop node {ref} at member {i}")
+        tags = node.get("tags", {})
+        if not isinstance(tags.get("name"), str) or not tags["name"].strip():
+            continue
+        for key, limit in (("lon", 180), ("lat", 90)):
+            value = node.get(key)
+            if type(value) not in (float, int) or not -limit <= value <= limit:
+                raise ValueError(f"relation {relation['id']}: node {ref} has invalid {key}")
+        yield node
+
+
+def route_network(elements, name, *, preset=False):
+    """Group nearby stops and keep services that contribute distinct track."""
+    nodes, routes = {}, []
+    for i, e in enumerate(elements):
+        if not isinstance(e, dict) or "type" not in e or type(e.get("id")) is not int:
+            raise ValueError(f"elements[{i}]: expected type and numeric id")
+        if not isinstance(e.get("tags", {}), dict):
+            raise ValueError(f"elements[{i}]: invalid tags")
+        if e["type"] == "node":
+            nodes[e["id"]] = e
+        elif e["type"] == "relation":
+            routes.append(e)
     stations, by_name = [], defaultdict(list)
 
     def station(node):
         """Stops with the same name within 400 m are one station."""
-        name = node["tags"].get("name", "").strip()
+        tags = node["tags"]
+        name = tags["name"].strip()
+        names = {}
+        for language in LANGUAGES:
+            translation = tags.get("name:" + language)
+            if isinstance(translation, str) and translation and translation != name:
+                names[language] = translation
+        point = (node["lon"], node["lat"])
         for s in by_name[name]:
             if metres(s, node) < 400:
-                s["points"].append((node["lon"], node["lat"]))
+                s["points"].append(point)
+                if not preset:
+                    for language, translation in names.items():
+                        s["names"].setdefault(language, translation)
                 return s
-        s = {"id": f"s{len(stations) + 1}", "name": name, "lon": node["lon"], "lat": node["lat"], "points": [(node["lon"], node["lat"])],
-             "names": {k: node["tags"][f"name:{k}"] for k in LANGUAGES if node["tags"].get(f"name:{k}", name) != name}}
+        s = {"id": f"s{len(stations) + 1}", "name": name, "lon": node["lon"], "lat": node["lat"],
+             "points": [point], "names": names}
         stations.append(s)
         by_name[name].append(s)
         return s
 
     lines = {}
     for r in sorted(routes, key=lambda r: r["id"]):
-        tags = r["tags"]
+        tags = r.get("tags", {})
+        key = tags.get("ref") or tags.get("name")
+        if not isinstance(key, str) or not key.strip():
+            continue
+        # Presets already select routes in the query and assign modes in fixes.
+        mode = None
+        if not preset:
+            kind = tags.get("route")
+            if tags.get("type", "route") != "route" or not isinstance(kind, str) or kind not in MODES:
+                continue
+            mode = MODES[kind]
         if "disused" in tags or tags.get("state") in ("proposed", "construction") or tags.get("opening_date"):
             continue
-        stops = [nodes[m["ref"]] for m in r["members"] if m["type"] == "node" and m["role"] in STOP_ROLES and m["ref"] in nodes]
-        stops = [n for n in stops if n.get("tags", {}).get("name")]
         path = []
-        for n in stops:
+        for n in stop_nodes(r, nodes, preset=preset):
             s = station(n)
             if not path or path[-1] != s["id"]:
                 path.append(s["id"])
         if len(path) < 2:
             continue
-        key = tags.get("ref") or tags["name"]
-        line = lines.setdefault(key, {"id": key, "name": key, "short": key, "colors": Counter(), "paths": []})
-        if tags.get("colour"):
-            line["colors"][tags["colour"]] += 1
+        line = lines.setdefault((key, mode), {"id": key, "name": key, "short": key, "colors": Counter(), "paths": []})
+        if mode:
+            line["mode"] = mode
+        color = tags.get("colour")
+        if isinstance(color, str) and re.fullmatch("#[0-9a-fA-F]{6}", color):
+            line["colors"][color] += 1
         line["paths"].append(path)
 
     fallback = ["#d7263d", "#1b998b", "#2e86ab", "#f46036", "#5b3f8c", "#e2a400", "#3a7d44", "#8c5e3c"]
     out = []
+    line_ids = set()
     for i, line in enumerate(sorted(lines.values(), key=lambda l: l["id"])):
-        paths = []
+        # Distinct modes can share a badge. Only disambiguate the internal id.
+        while line["id"] in line_ids:
+            line["id"] = f"{line['mode']}:{line['id']}"
+        line_ids.add(line["id"])
+        paths, known = [], set()
         for p in sorted(line.pop("paths"), key=len, reverse=True):
             hops = {frozenset(h) for h in zip(p, p[1:])}
-            known = {frozenset(h) for q in paths for h in zip(q, q[1:])}
             if not hops <= known:
                 paths.append(p)
+                known.update(hops)
         colors = line.pop("colors")
         color = colors.most_common(1)[0][0] if colors else fallback[i % len(fallback)]
-        out.append({**line, "color": color if color.startswith("#") else fallback[i % len(fallback)], "paths": paths})
+        out.append({**line, "color": color, "paths": paths})
     used = {s for line in out for p in line["paths"] for s in p}
     for s in stations:
         points = s.pop("points")
@@ -140,17 +242,14 @@ def build(city):
         s["lat"] = round(sum(p[1] for p in points) / len(points), 5)
         if not s["names"]:
             del s["names"]
-    network = {"name": CITIES[city]["name"], "attribution": "© OpenStreetMap contributors, ODbL",
-               "stations": [s for s in stations if s["id"] in used], "lines": out}
-    if "names" in CITIES[city]:
-        network["names"] = CITIES[city]["names"]
-    correct(network, ROOT / "fixes" / f"{city}.json")
+    return {"name": name, "attribution": "© OpenStreetMap contributors, ODbL",
+            "stations": [s for s in stations if s["id"] in used], "lines": out}
+
+
+def tidy_names(network):
     for s in network["stations"]:
         if "zh-Hans" in s.get("names", {}):
             s["names"]["zh-Hans"] = tidy(s["names"]["zh-Hans"], s["name"])
-    target = ROOT.parent / "examples" / f"{city}.json"
-    target.write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(city, len(network["stations"]), "stations", len(network["lines"]), "lines:", " ".join(line["id"] for line in network["lines"]))
 
 
 def tidy(name, local):
@@ -166,34 +265,65 @@ def correct(network, path):
     if not path.exists():
         return
     fixes = json.loads(path.read_text(encoding="utf-8"))
-    if "attribution" in fixes:
-        network["attribution"] += ". " + fixes["attribution"]
 
-    def find(name, near=None):
-        found = [s for s in network["stations"] if s["name"] == name]
-        if near:
-            found.sort(key=lambda s: metres(s, {"lon": near[0], "lat": near[1]}))
-        elif len(found) > 1:
-            sys.exit(f"{path.name}: {name} occurs {len(found)} times, add `near`")
+    def fail(where, message):
+        sys.exit(f"{path.name}: {where}: {message}")
+
+    # Keep the original names available for matching, including merged and
+    # dropped stops. Only the final IDs may appear in paths and walking links.
+    stations = [s.copy() for s in network["stations"]]
+    final_ids = {}
+    for i, station in enumerate(stations):
+        sid = station["id"]
+        if sid in final_ids:
+            fail(f"network.stations[{i}].id", f"duplicate station id {sid}")
+        final_ids[sid] = sid
+
+    def find(name, where, near=None):
+        found = [s for s in stations if s["name"] == name]
         if not found:
-            sys.exit(f"{path.name}: no station called {name}")
+            fail(where, f"no station called {name}")
+        if len(found) > 1:
+            if near is None:
+                field = "into_near" if where.endswith(".merge_into") else "near"
+                fail(where, f"ambiguous station {name} occurs {len(found)} times, add `{field}`")
+            if not isinstance(near, list) or len(near) != 2 or not all(type(n) in (int, float) for n in near):
+                fail(where, f"expected [lon, lat] to disambiguate {name}")
+            point = {"lon": near[0], "lat": near[1]}
+            found.sort(key=lambda s: metres(s, point))
+            if math.isclose(metres(found[0], point), metres(found[1], point)):
+                fail(where, f"ambiguous station {name} near {near}")
         return found[0]
 
     renamed = []
-    for fix in fixes.get("stations", []):
+    for i, fix in enumerate(fixes.get("stations", [])):
+        where = f"stations[{i}]"
         if fix.get("add"):
-            added = {"id": f"a{len(network['stations']) + 1}", **{k: fix[k] for k in ("name", "lon", "lat", "names") if k in fix}}
-            network["stations"].append(added)
+            # Some sources supply their own IDs. Keep the preset numbering.
+            sid = f"a{len(stations) + 1}"
+            if sid in final_ids:
+                fail(where, f"duplicate station id {sid}")
+            final_ids[sid] = sid
+            stations.append({"id": sid, **{k: fix[k] for k in ("name", "lon", "lat", "names") if k in fix}})
             continue
-        station = find(fix["match"], fix.get("near"))
-        if "merge_into" in fix:
-            into = find(fix["merge_into"], fix.get("into_near"))["id"]
-            for line in network["lines"]:
-                line["paths"] = [[into if s == station["id"] else s for s in p] for p in line["paths"]]
-                line["paths"] = [[s for i, s in enumerate(p) if i == 0 or p[i - 1] != s] for p in line["paths"]]
-        elif fix.get("drop"):
-            for line in network["lines"]:
-                line["paths"] = [[s for s in p if s != station["id"]] for p in line["paths"]]
+        station = find(fix["match"], where + ".match", fix.get("near"))
+        sid = station["id"]
+        if final_ids[sid] is None:
+            fail(where + ".match", f"dropped station {station['name']}")
+        if "merge_into" in fix or fix.get("drop"):
+            if final_ids[sid] != sid:
+                fail(where + ".match", f"{station['name']} already merged")
+            into = None
+            if "merge_into" in fix:
+                target = find(fix["merge_into"], where + ".merge_into", fix.get("into_near"))
+                into = final_ids[target["id"]]
+                if into is None:
+                    fail(where + ".merge_into", f"dropped station {target['name']}")
+                if into == sid:
+                    fail(where + ".merge_into", f"cyclic merge of {station['name']}")
+            for original, current in final_ids.items():
+                if current == sid:
+                    final_ids[original] = into
         else:
             renamed.append((station, fix))
             if fix.get("names"):
@@ -202,25 +332,76 @@ def correct(network, path):
                 station[key] = fix.get(key, station[key])
     for station, fix in renamed:
         station["name"] = fix.get("name", station["name"])
-    def stop(name):
-        return (find(*name) if isinstance(name, list) else find(name))["id"]
 
-    for fix in fixes.get("lines", []):
-        lines = [line for line in network["lines"] if line["id"] == fix["match"]]
-        if not lines and not fix.get("paths"):
-            sys.exit(f"{path.name}: no line {fix['match']}")
-        line = lines[0] if lines else {"id": fix["match"], "name": fix["match"], "short": fix["match"], "color": "#808080", "paths": []}
+    def stop(ref, where):
+        if isinstance(ref, list) and len(ref) != 2:
+            fail(where, "expected [name, near]")
+        name, near = ref if isinstance(ref, list) else (ref, None)
+        sid = final_ids[find(name, where, near)["id"]]
+        if sid is None:
+            fail(where, f"dropped station {name}")
+        return sid
+
+    def compact(ids):
+        result = []
+        for sid in ids:
+            if sid is not None and (not result or result[-1] != sid):
+                result.append(sid)
+        return result
+
+    lines = [line.copy() for line in network["lines"]]
+    by_id = {}
+    for i, line in enumerate(lines):
+        if line["id"] in by_id:
+            fail(f"network.lines[{i}].id", f"duplicate line id {line['id']}")
+        by_id[line["id"]] = line
+        line["paths"] = [compact(final_ids[s] for s in p) for p in line["paths"]]
+
+    for i, fix in enumerate(fixes.get("lines", [])):
+        where = f"lines[{i}]"
+        match = fix["match"]
+        line = by_id.pop(match, None)
+        new_line = line is None
+        if new_line:
+            if fix.get("drop") or not fix.get("paths"):
+                fail(where + ".match", f"no line {match}")
+            line = {"id": match, "name": match, "short": match, "color": "#808080", "paths": []}
+            lines.append(line)
         if fix.get("drop"):
-            network["lines"].remove(line)
+            lines.remove(line)
             continue
-        if not lines:
-            network["lines"].append(line)
         line.update({k: fix[k] for k in ("id", "name", "short", "color", "mode") if k in fix})
+        if line["id"] in by_id:
+            fail(where + ".id", f"duplicate line id {line['id']}")
+        by_id[line["id"]] = line
         if fix.get("paths"):
-            line["paths"] = [[stop(n) for n in p] for p in fix["paths"]]
-    network["links"] = [[stop(a), stop(b)] for a, b in fixes.get("links", [])]
-    used = {s for line in network["lines"] for p in line["paths"] for s in p}
-    network["stations"] = [s for s in network["stations"] if s["id"] in used]
+            line["paths"] = [
+                compact(stop(ref, f"{where}.paths[{j}][{k}]") for k, ref in enumerate(p))
+                for j, p in enumerate(fix["paths"])
+            ]
+            if new_line and not any(len(p) >= 2 for p in line["paths"]):
+                fail(where + ".paths", f"new line {match} needs a path connecting two stations")
+
+    used = {s for line in lines for p in line["paths"] for s in p}
+    links = []
+    for i, pair in enumerate(fixes.get("links", [])):
+        if not isinstance(pair, list) or len(pair) != 2:
+            fail(f"links[{i}]", "expected two stations")
+        link = []
+        for j, ref in enumerate(pair):
+            where = f"links[{i}][{j}]"
+            sid = stop(ref, where)
+            if sid not in used:
+                fail(where, f"station {ref} ({sid}) is not on any line")
+            link.append(sid)
+        if link[0] != link[1]:
+            links.append(link)
+
+    if "attribution" in fixes:
+        network["attribution"] += ". " + fixes["attribution"]
+    network["stations"] = [s for s in stations if s["id"] in used]
+    network["lines"] = lines
+    network["links"] = links
 
 
 # Only the named trunks near each network. Different local names may refer
@@ -382,22 +563,44 @@ def add_water(city, output):
     (output / source.name).write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--overpass", type=Path, metavar="FILE", help="convert a saved Overpass response to stdout offline")
+    parser.add_argument("--name", help="network name for --overpass")
     parser.add_argument("--water", action="store_true", help="add water to an existing example without rebuilding routes")
     parser.add_argument("--output-dir", type=Path, help="write water examples here instead of examples/")
-    parser.add_argument("cities", nargs="+", choices=sorted(CITIES.keys() | RIVERS.keys()))
-    args = parser.parse_args()
+    parser.add_argument("cities", nargs="*", help="preset cities to rebuild")
+    args = parser.parse_args(argv)
+    if args.overpass:
+        if args.cities or args.water or args.output_dir:
+            parser.error("--overpass cannot be combined with cities, --water or --output-dir")
+        if not args.name or not args.name.strip():
+            parser.error("--overpass requires --name")
+        try:
+            data = json.loads(args.overpass.read_text(encoding="utf-8"))
+            network = from_overpass(data, args.name)
+        except (OSError, ValueError) as error:
+            parser.error(f"{args.overpass}: {error}")
+        print(json.dumps(network, ensure_ascii=False, indent=1))
+        return
+    if args.name is not None:
+        parser.error("--name requires --overpass")
+    if not args.cities:
+        parser.error("provide a preset city or --overpass FILE --name NAME")
     if args.output_dir and not args.water:
         parser.error("--output-dir requires --water")
+    choices = RIVERS if args.water else cities()
+    for name in args.cities:
+        if name not in choices:
+            parser.error(f"no {'water' if args.water else 'route'} selection for {name}")
     for index, name in enumerate(args.cities):
         if index:
             time.sleep(3)
         if args.water:
-            if name not in RIVERS:
-                parser.error(f"no water selection for {name}")
             add_water(name, args.output_dir or ROOT.parent / "examples")
         else:
-            if name not in CITIES:
-                parser.error(f"no route selection for {name}")
             build(name)
+
+
+if __name__ == "__main__":
+    main()

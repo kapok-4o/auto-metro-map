@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { defaults, draw, paperPresets, renderer, renderMap, wrap } from '../src/engine.ts'
 import { appendStop, newLine } from '../src/editor.ts'
 import { rememberLine, replayLine } from '../src/replay.ts'
@@ -8,9 +8,10 @@ import { bounds } from '../src/view.ts'
 import { pngSize } from '../src/export.ts'
 import { createMorph } from '../src/morph/index.ts'
 import { parseNetwork } from '../src/network.ts'
+import { explain } from '../src/copy.ts'
 
 const bytes = readFileSync(new URL('../src/metro.wasm', import.meta.url))
-const { instance } = await WebAssembly.instantiate(bytes)
+const { instance, module } = await WebAssembly.instantiate(bytes)
 const core = wrap(instance)
 const examples = new URL('../../examples/', import.meta.url)
 const load = file => parseNetwork(readFileSync(new URL(file, examples), 'utf8'))
@@ -28,27 +29,35 @@ function checksum(bytes) {
   return hash.toString(16).padStart(16, '0')
 }
 
-function layoutChecksums(api, network, style) {
-  const input = Buffer.from(`{"network":${network},"options":{"style":"${style}"}}`)
+function requestBytes(api, method, input, length = input.length) {
   const ptr = api.alloc(input.length)
   assert.ok(ptr)
   new Uint8Array(api.memory.buffer, ptr, input.length).set(input)
-  const out = api.layout(ptr, input.length)
-  const bytes = Buffer.from(api.memory.buffer, out, api.result_len())
-  // Rendering reuses the Wasm result buffer. Hash the map first.
+  const out = api[method](ptr, length)
+  assert.ok(out)
+  // Both calls can grow memory. Copy the current view before another request reuses it.
+  return Buffer.from(new Uint8Array(api.memory.buffer, out, api.result_len()))
+}
+
+function layoutBytes(api, network, style) {
+  const input = Buffer.from(`{"network":${network},"options":{"style":"${style}"}}`)
+  return requestBytes(api, 'layout', input)
+}
+
+function layoutChecksums(api, network, style) {
+  const bytes = layoutBytes(api, network, style)
   const map = checksum(bytes)
   const drawing = JSON.parse(bytes.toString('utf8'))
   assert.ok(drawing.stations?.length)
   return { map, svg: checksum(Buffer.from(core.render(drawing, defaults))) }
 }
 
-const cities = ['berlin', 'chengdu', 'guangzhou', 'london', 'newyork', 'paris', 'tokyo', 'vienna']
-test('all reference cities have native and Wasm checksums', () => {
+const cities = ['chengdu', 'london', 'tiny', 'vienna']
+test('all bundled examples have native and Wasm checksums', () => {
   assert.deepEqual(Object.keys(checksums).sort(), cities)
 })
 
-for (const file of readdirSync(examples).filter(file => file.endsWith('.json'))) {
-  test(file, t => {
+function testExample(file, t) {
     const network = load(file)
     const start = performance.now()
     const result = draw(core, network, defaults)
@@ -56,12 +65,11 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     const { map, svg, geoSvg, spread, languages } = result
     assert.equal(map.name, network.names?.local ?? network.name)
     const expected = checksums[file.slice(0, -5)]
-    if (expected) {
-      assert.equal(spread, defaults.spread)
-      const original = readFileSync(new URL(file, examples), 'utf8')
-      for (const style of ['classic', 'transit']) {
-        assert.deepEqual(layoutChecksums(instance.exports, original, style), expected[style])
-      }
+    assert.ok(expected, `missing checksum for ${file.slice(0, -5)}`)
+    assert.equal(spread, defaults.spread)
+    const original = readFileSync(new URL(file, examples), 'utf8')
+    for (const style of ['classic', 'transit']) {
+      assert.deepEqual(layoutChecksums(instance.exports, original, style), expected[style])
     }
     const options = { ...defaults, spread }
     assert.deepEqual(map, core.layout(network, options))
@@ -108,8 +116,36 @@ for (const file of readdirSync(examples).filter(file => file.endsWith('.json')))
     assert.ok(preview.geoSvg.includes('data-line="' + draft.id + '"'))
     t.diagnostic(`${map.stations.length} stations, ${map.labels.length} labels, spread ${spread}, ` +
       `draw ${elapsed.toFixed(1)} ms, add ${added.toFixed(1)} ms`)
-  })
 }
+
+for (const city of cities) {
+  const file = `${city}.json`
+  test(file, t => testExample(file, t))
+}
+
+test('an unserved station is identified safely and removing it restores the exact drawing', () => {
+  const network = load('tiny.json')
+  const raw = () => layoutBytes(instance.exports, JSON.stringify(network), defaults.style)
+  const original = raw()
+  const before = draw(core, network, defaults)
+  const index = network.stations.length
+  network.stations.push({ id: 'private-id', name: 'private-name', lon: 10, lat: 50 })
+  assert.throws(() => draw(core, network, defaults), problem => {
+    assert.deepEqual(problem, { code: 'missing_stations', field: `stations[${index}]`, count: 1 })
+    return true
+  })
+  network.stations.pop()
+  assert.deepEqual(raw(), original)
+  const restored = draw(core, network, defaults)
+  assert.equal(restored.spread, defaults.spread)
+  assert.equal(restored.svg, before.svg)
+  assert.equal(restored.geoSvg, before.geoSvg)
+})
+
+test('an invalid paper ratio is reported as a setting error', () => {
+  assert.throws(() => draw(core, load('tiny.json'), { ...defaults, target_aspect_ratio: 0 }),
+    { code: 'invalid_aspect_ratio', field: '' })
+})
 
 test('spread is applied by the core and rendering leaves the original colours intact', () => {
   const network = load('vienna.json')
@@ -260,6 +296,83 @@ test('a collapsed return trip reports its interval instead of confirming an empt
   assert.throws(() => core.addLine(map, line, defaults), { code: 'route', field: '1:2' })
 })
 
+function referenceRequest(method, input) {
+  const api = new WebAssembly.Instance(module).exports
+  return { method, input, expected: requestBytes(api, method, input) }
+}
+
+function tinyRequests() {
+  const network = { ...load('tiny.json'), name: '小站' }
+  const layout = referenceRequest('layout', Buffer.from(JSON.stringify({ network, options: defaults })))
+  const map = JSON.parse(layout.expected)
+  assert.ok(map.stations.length)
+  const render = referenceRequest('render', layout.expected)
+  assert.match(render.expected.toString(), /^<svg\b/)
+  const line = { id: 'new', short: 'N', name: 'New', color: '#009988',
+    stops: [{ id: 'h' }, { id: 'new-stop', name: '新站' }] }
+  const addLine = referenceRequest('add_line', Buffer.from(JSON.stringify({ map, line, options: defaults })))
+  assert.equal(JSON.parse(addLine.expected).lines.at(-1).id, line.id)
+  return { layout, render, addLine }
+}
+
+test('saved layout, render and add_line bytes survive repeated requests and Wasm memory growth', () => {
+  const api = new WebAssembly.Instance(module).exports
+  const { layout, render, addLine } = tinyRequests()
+  const preview = referenceRequest('render', addLine.expected)
+  assert.match(preview.expected.toString(), /data-line="new"/)
+  const saved = []
+  function run({ method, input, expected }) {
+    const result = requestBytes(api, method, input)
+    assert.deepEqual(result, expected, method)
+    saved.push({ method, result, expected })
+  }
+  function checkCopies() {
+    for (const { method, result, expected } of saved) {
+      assert.deepEqual(result, expected, `saved ${method}`)
+    }
+  }
+
+  for (const request of [layout, render, addLine, preview]) run(request)
+  checkCopies()
+  const before = api.memory.buffer
+  const size = before.byteLength
+  api.memory.grow(1)
+  assert.notEqual(api.memory.buffer, before)
+  assert.ok(api.memory.buffer.byteLength > size)
+  checkCopies()
+  for (const request of [layout, addLine, preview, layout, render]) run(request)
+  checkCopies()
+})
+
+test('each malformed request returns a JSON error and the next valid request succeeds', () => {
+  const api = new WebAssembly.Instance(module).exports
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const { layout, render, addLine } = tinyRequests()
+  const original = requestBytes(api, 'layout', layout.input)
+  for (const { method, input, expected } of [layout, render, addLine]) {
+    function rejectThenRetry(bad, length = bad.length) {
+      const reply = requestBytes(api, method, bad, length)
+      const { error } = JSON.parse(decoder.decode(reply))
+      assert.match(error, /\S/, method)
+      if (length !== bad.length) assert.equal(error, 'Invalid input buffer')
+      assert.deepEqual(requestBytes(api, method, input), expected, `retry ${method}`)
+    }
+
+    // Truncate a character both at EOF and with the rest of the JSON intact.
+    const start = input.indexOf('小站')
+    assert.notEqual(start, -1)
+    const end = start + Buffer.byteLength('小站')
+    const truncated = input.subarray(0, end - 1)
+    rejectThenRetry(truncated)
+    rejectThenRetry(Buffer.concat([truncated, input.subarray(end)]))
+    rejectThenRetry(input, input.length - 1)
+    rejectThenRetry(input, input.length + 1)
+    const field = { layout: 'network', render: 'stations', add_line: 'line' }[method]
+    rejectThenRetry(Buffer.from(JSON.stringify({ ...JSON.parse(input), [field]: false })))
+  }
+  assert.deepEqual(original, layout.expected)
+})
+
 test('invalid buffers and malformed requests return errors without trapping', () => {
   const api = instance.exports
   for (const method of ['layout', 'render', 'add_line']) {
@@ -268,5 +381,40 @@ test('invalid buffers and malformed requests return errors without trapping', ()
       const text = new TextDecoder().decode(new Uint8Array(api.memory.buffer, out, api.result_len()))
       assert.ok(JSON.parse(text).error)
     }
+  }
+})
+
+test('split station markers survive rendering and reject ambiguous edits', () => {
+  const stations = [{ id: 'hub', name: 'Central', lon: 0, lat: 0 }]
+  const lines = []
+  for (let i = 0; i < 9; i++) {
+    const id = 's' + i
+    const angle = 2 * Math.PI * i / 9
+    stations.push({ id, name: id, lon: Math.cos(angle) / 100, lat: Math.sin(angle) / 100 })
+    lines.push({ id, name: id, color: '#237080', paths: [['hub', id]] })
+  }
+  const network = { name: 'Star', stations, lines }
+  const { map, svg, geoSvg } = draw(core, network, defaults)
+  assert.equal(map.station_groups.length, 1)
+  const [a, b] = map.station_groups[0]
+  assert.equal(map.stations[a].id, 'hub')
+  assert.equal(map.stations[b].id, 'hub')
+  assert.deepEqual(map.links, [[a, b]])
+  assert.equal(map.labels.filter(l => l.station === 'hub').length, 1)
+  assert.equal(svg.match(/<desc>(.*?)<\/desc>/)[1].match(/Central/g).length, 1)
+  assert.doesNotMatch(geoSvg, /NaN|Infinity/)
+  assert.equal(core.render(createMorph(network, map).frame(1), defaults), svg)
+  const line = { id: 'extra', name: 'Extra', color: '#004488', short: 'X', stops: [{ id: 'hub' }, { id: 's0' }] }
+  assert.throws(() => core.addLine(map, line, defaults), e => e.code === 'split')
+  assert.throws(() => replayLine(core, map, line, defaults), e => e.code === 'split')
+})
+
+test('split station errors use the selected interface language', () => {
+  const hub = { code: 'hub', field: 'Central', directions: 9 }
+  const split = { code: 'split', field: '' }
+  const words = { en: 'station', zh: '车站', ja: '駅', de: 'Station', fr: 'station', es: 'estación' }
+  for (const [locale, word] of Object.entries(words)) {
+    assert.match(explain(hub, locale), new RegExp(word, 'i'))
+    if (locale !== 'en') assert.notEqual(explain(split, locale), explain(split, 'en'), locale)
   }
 })

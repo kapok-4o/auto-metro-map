@@ -292,26 +292,28 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], sca
                     let _ = drawing.body.write_str(r#"<path stroke-linecap="butt" stroke=""#);
                     if let Some(bg) = paper {
                         let _ = write!(drawing.body, "{bg}");
+                    } else if lines.iter().any(|&i| colors[i].construction) {
+                        // A centreline dash cannot follow offset lanes around
+                        // a bend. Keep the path but omit the coloured backing.
+                        drawing.body.push_str("none");
                     } else {
                         drawing.body.push_str(&paint.color);
                     }
-                    write!(
-                        drawing.body,
-                        r#"" stroke-width="{}" d="M{x} {y}"#,
-                        Num(step * if paper.is_some() { n + 0.48 } else { n - 0.5 })
-                    )
+                    write!(drawing.body, r#"" stroke-width="{}""#, Num(step * if paper.is_some() { n + 0.48 } else { n - 0.5 }))
                 }
-                Layer::Edge(edge) => {
-                    write!(drawing.body, r#"<path stroke="{edge}" stroke-width="{}" d="M{x} {y}"#, Num(stroke_width))
-                }
+                Layer::Edge(edge) => write!(drawing.body, r#"<path stroke="{edge}" stroke-width="{}""#, Num(stroke_width)),
                 Layer::Route => write!(
                     drawing.body,
-                    r#"<path data-line="{}" stroke="{}" stroke-width="{}" d="M{x} {y}"#,
+                    r#"<path data-line="{}" stroke="{}" stroke-width="{}""#,
                     escape(&map.lines[line].id),
                     paint.color,
                     Num(if paint.edge.is_some() { stroke_width * 0.875 } else { stroke_width })
                 ),
             };
+            if !matches!(layer, Layer::Backing) {
+                paint.dashes(&mut drawing.body, stroke_width);
+            }
+            let _ = write!(drawing.body, r#" d="M{x} {y}"#);
             let mut record = |point: Point, arc_radius: f64| {
                 if matches!(layer, Layer::Route) && point != pen {
                     let half = distance(pen, point) / 2.0;

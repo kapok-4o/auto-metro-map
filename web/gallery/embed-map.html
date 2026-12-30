@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedded maps · auto-metro-map</title>
+<style>
+  body {
+    margin: 0; background: #f1f4f7; color: #172d42;
+    font: 1rem/1.5 system-ui, sans-serif;
+  }
+  main { max-width: 72rem; margin: clamp(1.5rem, 7vh, 6rem) auto; padding: 0 1.25rem }
+  header, footer, .legend, .legend span { display: flex; align-items: center; gap: .6rem }
+  header, footer { justify-content: space-between }
+  header { flex-wrap: wrap; margin: 0 0 1.6rem; gap: 1rem }
+  h1, h2, p { margin: 0 }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.055em }
+  h2 { font-size: 1.5rem; letter-spacing: -.035em; margin: 1.25rem 1.5rem .5rem }
+  p { color: #516377 }
+  button {
+    font: inherit; font-weight: 600; font-size: .9rem; padding: .6rem 1rem;
+    background: #172d42; color: white; border: 0; border-radius: .6rem; cursor: pointer;
+  }
+  button:hover { background: #2d506e }
+  section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1.25rem }
+  article { background: white; border: 1px solid #d5dee6; border-radius: 1rem; overflow: hidden }
+  .legend { margin: 0 1.5rem; gap: 1.25rem; font-size: .875rem; font-weight: 600 }
+  .legend b { color: white; line-height: 1.6rem; width: 1.6rem; text-align: center; border-radius: 50% }
+  auto-metro-map { height: clamp(16rem, 32vw, 24rem); margin: 1rem .5rem .5rem }
+  footer { background: #f9fbfd; padding: 1rem 1.5rem; border-top: 1px solid #e1e7ed; font-size: .9rem }
+  output { font: 600 1rem ui-monospace, monospace; color: #164f95 }
+  /* These page styles intentionally conflict with the embedded drawings. */
+  svg { display: none !important }
+  circle, polyline, text { fill: magenta !important; stroke: lime !important; font-size: 80px !important }
+  small { visibility: hidden }
+</style>
+<main>
+  <header>
+    <div>
+      <h1>Embedded maps</h1>
+      <p>Choose a station or its name to send the station ID to this page.</p>
+    </div>
+    <button type="button">Swap maps</button>
+  </header>
+  <section aria-label="Transit networks">
+    <article>
+      <h2></h2>
+      <div class="legend"></div>
+      <auto-metro-map></auto-metro-map>
+      <footer>Selected station ID <output>—</output></footer>
+    </article>
+    <article>
+      <h2></h2>
+      <div class="legend"></div>
+      <auto-metro-map></auto-metro-map>
+      <footer>Selected station ID <output>—</output></footer>
+    </article>
+  </section>
+</main>
+<script type="module">
+  import '../src/widgets/embed-map.js'
+
+  function network(name, attribution, services, routes, stops) {
+    return {
+      name, attribution,
+      lines: services.map(([short, name, color]) => ({ id: short, short, name, color, mode: 'metro' })),
+      tracks: routes.map(([lines, points]) => ({ lines, points })),
+      stations: stops.map(([id, at, lines]) => ({ id, at, lines })),
+      labels: stops.map(([station, , , name, at, anchor = 'middle']) =>
+        ({ station, text: [name], at, angle: 0, anchor, font_scale: 1.25 })),
+    }
+  }
+
+  const bay = network('Alder Bay', 'Fictional map · Alder Bay Transit', [
+    ['B', 'Bayside', '#1264bc'], ['F', 'Foundry', '#cf4825'],
+  ], [
+    [[0], [[0, 2], [2, 0], [3, 0], [6, 3]]],
+    [[1], [[0, 6], [3, 6], [6, 3]]],
+    [[0, 1], [[6, 3], [8.5, 3]]],
+    [[0], [[8.5, 3], [10.5, 1], [12, 1]]],
+    [[1], [[8.5, 3], [11.5, 6]]],
+  ], [
+    ['AB-01', [0, 2], [0], 'Marina', [0, 2.85]],
+    ['AB-02', [2, 0], [0], 'Seacliff', [2, -.48]],
+    ['AB-03', [4.5, 1.5], [0], 'Canal', [4, 1.95], 'end'],
+    ['AB-04', [6, 3], [0, 1], 'Central', [6.1, 2.35]],
+    ['AB-05', [8.5, 3], [0, 1], 'Arcade', [8.25, 4]],
+    ['AB-06', [10.5, 1], [0], 'Pier', [10.5, .48]],
+    ['AB-07', [12, 1], [0], 'Ferry', [12, 1.86]],
+    ['AB-08', [0, 6], [1], 'Quarry', [0, 5.48]],
+    ['AB-09', [3, 6], [1], 'Mill', [3, 5.48]],
+    ['AB-10', [10, 4.5], [1], 'Willow', [10.55, 4.55], 'start'],
+    ['AB-11', [11.5, 6], [1], 'Docks', [10.95, 6.15], 'end'],
+  ])
+
+  const hills = network('Juniper Hills', 'Fictional map · Juniper Rail', [
+    ['C', 'Circle', '#007e67'], ['S', 'Summit', '#7851ba'],
+  ], [
+    [[0], [[2, 3], [2, 2], [4, 0], [7, 0], [9, 2], [9, 4.5], [7.5, 6],
+      [3.5, 6], [2, 4.5], [2, 3]]],
+    [[1], [[0, 5], [2, 3], [9, 3], [11, 1]]],
+  ], [
+    ['JH-01', [2, 3], [0, 1], 'West End', [1.5, 3], 'end'],
+    ['JH-02', [4, 0], [0], 'Pines', [4, -.5]],
+    ['JH-03', [7, 0], [0], 'Garden', [7, -.5]],
+    ['JH-04', [9, 3], [0, 1], 'Museum', [9.55, 3.4], 'start'],
+    ['JH-05', [7.5, 6], [0], 'Oak', [7.5, 5.45]],
+    ['JH-06', [3.5, 6], [0], 'Meadow', [3.7, 5.45]],
+    ['JH-07', [0, 5], [1], 'Glen', [0, 5.85]],
+    ['JH-08', [5.5, 3], [1], 'Library', [5.5, 2.47]],
+    ['JH-09', [11, 1], [1], 'Peak', [11, .5]],
+  ])
+
+  function show(host, map) {
+    host.map = map
+    const card = host.parentElement
+    card.querySelector('h2').textContent = map.name
+    card.querySelector('output').textContent = '—'
+    card.querySelector('.legend').replaceChildren(...map.lines.map(line => {
+      const item = document.createElement('span')
+      const badge = document.createElement('b')
+      badge.style.backgroundColor = line.color
+      badge.textContent = line.short
+      item.append(badge, line.name)
+      return item
+    }))
+  }
+
+  const [left, right] = document.querySelectorAll('auto-metro-map')
+  show(left, bay)
+  show(right, hills)
+  document.querySelector('section').addEventListener('station-select', event => {
+    event.target.parentElement.querySelector('output').textContent = event.detail.stationId
+  })
+  document.querySelector('button').addEventListener('click', () => {
+    const previous = left.map
+    show(left, right.map)
+    show(right, previous)
+  })
+</script>
+</html>

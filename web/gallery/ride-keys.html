@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>键盘走站 · 潮湾地铁</title>
+<style>
+  :root { font: 16px/1.5 system-ui, sans-serif; color: #142f43; background: #eff4f5 }
+  main { max-width: 54rem; margin: clamp(1rem, 6vh, 4rem) auto; padding: 0 1rem }
+  header, ul, li, [role="status"], [role="group"] { display: flex; align-items: center }
+  header, [role="status"] { justify-content: space-between; gap: 1rem }
+  small { color: #10665e; font-weight: 700; letter-spacing: .12em }
+  h1 { font-size: clamp(1.75rem, 5vw, 2.25rem); margin: .15rem 0 0 }
+  ul { gap: .8rem 1rem; flex-wrap: wrap; padding: 0; font-size: .88rem; color: #405968 }
+  li { gap: .3rem }
+  kbd { border: 1px solid #b7cad0; border-bottom-width: 3px; border-radius: .35rem;
+    padding: .05rem .35rem; background: white; font: 600 .85rem/1.5 system-ui, sans-serif }
+  #ride { margin-top: 1.25rem; background: white; border-radius: 1rem; padding-bottom: 1rem;
+    box-shadow: 0 .5rem 1.5rem #16303d0d }
+  [role="status"] { background: #15354c; border-radius: 1rem 1rem 0 0; color: white;
+    padding: 1.25rem 1.75rem }
+  [data-service], [data-transfers] { color: #b9e5e1; font-size: .92rem }
+  [data-station] { display: block; font-size: 2rem; letter-spacing: .08em }
+  [data-direction] { margin-bottom: .3rem; font-size: 1.15rem; font-weight: 600 }
+  [data-routes] { padding: 0 1.5rem }
+  [role="group"] { border-bottom: 1px solid #dce5ea; padding: .75rem 0 }
+  [role="group"] span { flex: 0 0 10rem; font-weight: 650; padding-left: .7rem;
+    border-left: .4rem solid var(--line-color) }
+  button { cursor: pointer; background: transparent; font: inherit; color: inherit;
+    border: 0; border-radius: .5rem }
+  [data-station-id] { flex: 1; position: relative; padding: 2rem 0 .35rem; font-size: .95rem }
+  [data-station-id]::before, [data-station-id]::after { content: ""; position: absolute;
+    top: 1.1rem; background: var(--line-color); transform: translateY(-50%) }
+  [data-station-id]::before { height: .3rem; left: 0; right: 0 }
+  [data-station-id]:first-of-type::before { left: 50% }
+  [data-station-id]:last-of-type::before { right: 50% }
+  [data-station-id]::after { left: 50%; transform: translate(-50%, -50%);
+    width: .7rem; height: .7rem; border-radius: 50%; background: white;
+    border: .2rem solid var(--line-color) }
+  [aria-current] { font-weight: 750; background: #e8f1f7 }
+  [aria-current]::after { background: var(--line-color); border-color: white;
+    box-shadow: 0 0 0 .2rem var(--line-color) }
+  [data-back] { display: block; margin: 1rem 1.5rem 0 auto; padding: .45rem .9rem;
+    font-size: .92rem; font-weight: 600; border: 1px solid #abc1cd }
+  button:disabled { cursor: default; color: #657c8b; border-color: #dce5ea }
+  button:enabled:hover { background: #edf5f6 }
+  button:focus-visible { outline: .16rem solid #15354c; outline-offset: .1rem }
+  p { color: #496473; font-size: .9rem }
+  @media (max-width: 49rem) {
+    header, [role="group"] { flex-wrap: wrap; gap: .5rem }
+    ul { margin: 0 }
+    [role="group"] { gap: 0 }
+    [role="group"] span { flex-basis: 100%; margin-bottom: .4rem }
+    [data-routes] { padding: 0 .8rem }
+    [role="status"] { display: block; padding: 1rem }
+    [data-direction] { margin-top: .5rem; font-size: 1rem }
+  }
+</style>
+<main>
+  <header>
+    <div><small>潮湾地铁</small><h1>键盘走站</h1></div>
+    <ul>
+      <li><kbd>←</kbd><kbd>→</kbd> 逐站移动</li>
+      <li><kbd>↑</kbd><kbd>↓</kbd> 同站换交路</li>
+      <li><kbd>Tab</kbd> 选行</li>
+      <li><kbd>Backspace</kbd> 回退</li>
+    </ul>
+  </header>
+  <div id="ride"></div>
+  <p>点击车站或按 Tab 开始。试试从码头出发，经过两次鱼市后，换乘城环线。</p>
+</main>
+<script type="module">
+  import { mountRideKeys } from '../src/widgets/ride-keys.js'
+
+  const network = {
+    name: '潮湾地铁',
+    stations: [
+      { id: 'wharf', name: '码头', lon: 121.4, lat: 31.22 },
+      { id: 'market', name: '鱼市', lon: 121.42, lat: 31.23 },
+      { id: 'cape', name: '灯塔', lon: 121.41, lat: 31.26 },
+      { id: 'bay', name: '东湾', lon: 121.47, lat: 31.22 },
+      { id: 'hill', name: '青山', lon: 121.45, lat: 31.27 },
+      { id: 'garden', name: '公园', lon: 121.39, lat: 31.24 },
+      { id: 'bridge', name: '南桥', lon: 121.38, lat: 31.21 },
+      { id: 'island', name: '离岛', lon: 121.421, lat: 31.23 },
+      { id: 'beach', name: '沙滩', lon: 121.425, lat: 31.23 },
+    ],
+    lines: [
+      { id: 'H', name: '港湾线', color: '#1368b8', paths: [
+        ['wharf', 'market', 'cape', 'market', 'bay'],
+        ['hill', 'market', 'wharf'],
+      ] },
+      { id: 'C', name: '城环线', color: '#008372', paths: [['market', 'garden', 'bridge', 'market']] },
+      { id: 'S', name: '海岛线', color: '#cb5424', paths: [['island', 'beach']] },
+    ],
+    links: [['market', 'island']],
+  }
+  mountRideKeys(document.querySelector('#ride'), network)
+</script>
+</html>

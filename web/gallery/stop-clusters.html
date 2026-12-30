@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop clusters · auto-metro-map</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f4f5f7; color: #162b43; font: 1rem/1.5 system-ui, sans-serif }
+  main { width: min(1000px, 94%); margin: clamp(1rem, 5vh, 4rem) auto }
+  small, svg text { font-weight: 700; letter-spacing: .14em; text-transform: uppercase }
+  small { font-size: .75rem; color: #47637c }
+  h1 { font-size: clamp(2rem, 5vw, 2.65rem); letter-spacing: -.045em; margin: 0 }
+  p { margin: .15rem 0 1.2rem; color: #47637c }
+  section { background: white; border-radius: 1rem; box-shadow: 0 0 0 1px #d6dee7; overflow: hidden }
+  header, footer, label, nav, fieldset { display: flex; align-items: center; gap: .75rem }
+  header, footer { justify-content: space-between; flex-wrap: wrap; padding: .9rem 1.25rem }
+  fieldset { border: 0; padding: 0; margin: 0; gap: 1.25rem; flex-wrap: wrap }
+  label, button { cursor: pointer; font-weight: 600 }
+  label { gap: .4rem }
+  input { accent-color: var(--line); margin: 0; width: 1.15rem; height: 1.15rem }
+  button { border: 0; background: white; color: inherit; font: inherit }
+  :focus-visible { outline: 3px solid #185bdd; outline-offset: 3px }
+  nav { font-weight: 600; font-variant-numeric: tabular-nums }
+  nav button { border: 1px solid #d6dee7; border-radius: .5rem; width: 2.25rem; font-size: 1.25rem }
+  nav button:disabled { color: #aab7c4; cursor: default }
+  nav button:enabled:hover, .stop-picker button:hover { background: #e6effb }
+  #zoom { min-width: 4ch; text-align: center }
+  #viewport { overflow: auto; background: #f6f5f0 }
+  #map { position: relative; min-width: 660px }
+  svg { display: block; width: 100%; fill: #79848b; font-size: 11px; text-anchor: middle }
+  #markers, #empty { position: absolute; inset: 0 }
+  [data-cluster] {
+    font-size: .8rem; font-weight: 700; padding: 0; min-width: 24px; height: 24px;
+    border: 2px solid #162b43; border-radius: 50%;
+    box-shadow: 0 1px 4px #142d4726;
+  }
+  [data-cluster][aria-expanded] { background: #162b43; color: white; border-color: white; min-width: 32px; height: 32px }
+  [data-cluster]:is(:hover, [aria-current], [aria-expanded=true]) { background: #ffcd53; color: #162b43 }
+  [data-cluster][aria-current] { box-shadow: 0 0 0 3px #162b43 }
+  .stop-picker {
+    z-index: 1; width: 13rem; padding: .4rem; background: white;
+    border-radius: .75rem; box-shadow: 0 4px 22px #162b433d;
+  }
+  .stop-picker button { display: block; width: 100%; padding: .55rem; text-align: left; border-radius: .4rem }
+  .stop-picker button:focus-visible { outline-offset: -3px }
+  #empty { text-align: center; margin: auto; height: fit-content; padding: .8rem; background: #ffffffe6 }
+  #selection { font-weight: 700 }
+  #totals { color: #47637c }
+</style>
+<main>
+  <small>Bayview Metro · Stop clusters</small>
+  <h1>Choose a station</h1>
+  <p>Each number counts nearby stations. Click a marker to choose one, or zoom in to separate them.</p>
+  <section>
+    <header>
+      <fieldset aria-label="Visible lines">
+        <label style="--line:#008074"><input type="checkbox" value="A" checked>Harbor</label>
+        <label style="--line:#d84d26"><input type="checkbox" value="B" checked>Central</label>
+        <label style="--line:#7953be"><input type="checkbox" value="C" checked>Garden</label>
+      </fieldset>
+      <nav aria-label="Map zoom">
+        <button id="out" aria-label="Zoom out">−</button>
+        <output id="zoom">100%</output>
+        <button id="in" aria-label="Zoom in">+</button>
+      </nav>
+    </header>
+    <div id="viewport">
+      <div id="map">
+        <svg viewBox="0 0 1000 440" role="img" aria-label="Fictional Bayview transit network">
+          <defs>
+            <pattern id="blocks" width="52" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+              <path d="M52 0H0V40" fill="none" stroke="white" stroke-width="5"/>
+            </pattern>
+          </defs>
+          <path fill="url(#blocks)" d="M-400 -200h1800v840H-400z"/>
+          <path fill="#dcebdc" d="M545 76h144v72l-24 24H545zM154 308h114v62H154z"/>
+          <path fill="none" stroke="#c5e4f1" stroke-width="54" d="M-400 83H98L318 303H568L882 -11H1400"/>
+          <text x="198" y="150">West Bay</text>
+          <text x="490" y="125">Old Town</text>
+          <text x="618" y="128">Gardens</text>
+          <text x="745" y="321">East End</text>
+          <g fill="none" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+            <path data-line="A" stroke="#008074" d="M210 256H358L420 194H628L690 256H790"/>
+            <path data-line="B" stroke="#d84d26" d="M270 110H336L510 284V330"/>
+            <path data-line="C" stroke="#7953be" d="M308 330H408L454 284H584L708 160V110"/>
+          </g>
+        </svg>
+        <div id="markers" role="group" aria-label="Station markers"></div>
+        <p id="empty" hidden>Select a line to see its stations.</p>
+      </div>
+    </div>
+    <footer>
+      <output id="selection">No station selected</output>
+      <span id="totals"></span>
+    </footer>
+  </section>
+</main>
+<script type="module">
+  import { mountStopClusters } from '../src/widgets/stop-clusters.js'
+
+  const stops = [
+    ['a01', 'West Pier', 210, 256, 'A'], ['a02', 'Ferry Hall', 236, 256, 'A'],
+    ['a03', 'Beacon', 300, 256, 'A'], ['a04', 'Lower Hill', 358, 256, 'A'],
+    ['a05', 'Old Town', 420, 194, 'AB'], ['a06', 'Market', 446, 194, 'A'],
+    ['a07', 'City Hall', 526, 194, 'A'], ['a08', 'Quay', 602, 194, 'A'],
+    ['a09', 'Parkside', 651, 217, 'AC'], ['a10', 'Stadium', 718, 256, 'A'],
+    ['a11', 'East End', 790, 256, 'A'],
+    ['b01', 'Museum', 270, 110, 'B'], ['b02', 'Archive', 296, 110, 'B'],
+    ['b03', 'Mill', 336, 110, 'B'], ['b04', 'North Gate', 402, 176, 'B'],
+    ['b05', 'Birch', 468, 242, 'B'], ['b06', 'Junction', 510, 284, 'BC'],
+    ['b07', 'South Bank', 510, 330, 'B'],
+    ['c01', 'Docks', 308, 330, 'C'], ['c02', 'Arena', 382, 330, 'C'],
+    ['c03', 'Theatre', 408, 330, 'C'], ['c04', 'Park', 584, 284, 'C'],
+    ['c05', 'Gardens', 708, 160, 'C'], ['c06', 'University', 708, 134, 'C'],
+    ['c07', 'Heights', 708, 110, 'C'],
+  ].map(([id, name, x, y, lines]) => ({ id, name, x, y, lines }))
+
+  const svg = document.querySelector('svg')
+  const layer = document.querySelector('#markers')
+  const clusters = mountStopClusters(layer, { radius: 34 })
+  const selection = document.querySelector('#selection')
+  const levels = [.6, 1, 1.5]
+  let level = 1
+
+  function draw() {
+    const lines = [...document.querySelectorAll('input:checked')].map(input => input.value)
+    for (const path of svg.querySelectorAll('[data-line]')) {
+      path.style.display = lines.includes(path.dataset.line) ? '' : 'none'
+    }
+    // Use the actual SVG projection, including the viewBox origin and CSS size.
+    const matrix = svg.getScreenCTM()
+    const rect = layer.getBoundingClientRect()
+    const visible = stops.filter(stop => lines.some(line => stop.lines.includes(line)))
+    const { groups, byId } = clusters.update(visible.map(stop => {
+      const point = new DOMPoint(stop.x, stop.y).matrixTransform(matrix)
+      return { ...stop, x: point.x - rect.left, y: point.y - rect.top }
+    }))
+    document.querySelector('#empty').hidden = byId.size > 0
+    document.querySelector('#totals').textContent = `${byId.size} stations · ${groups.length} markers`
+    if (!byId.has(selection.dataset.stationId)) {
+      delete selection.dataset.stationId
+      selection.value = 'No station selected'
+    }
+  }
+
+  function zoom(delta) {
+    level += delta
+    const scale = levels[level]
+    const w = 1000 / scale, h = 440 / scale
+    svg.setAttribute('viewBox', [500 - w / 2, 220 - h / 2, w, h].join(' '))
+    document.querySelector('#zoom').value = scale * 100 + '%'
+    document.querySelector('#out').disabled = level === 0
+    document.querySelector('#in').disabled = level === levels.length - 1
+    draw()
+  }
+
+  layer.addEventListener('station-select', ({ detail: { stationId } }) => {
+    selection.dataset.stationId = stationId
+    selection.value = stops.find(stop => stop.id === stationId).name
+  })
+  document.querySelector('fieldset').addEventListener('change', draw)
+  document.querySelector('#in').addEventListener('click', () => zoom(1))
+  document.querySelector('#out').addEventListener('click', () => zoom(-1))
+  new ResizeObserver(draw).observe(layer)
+</script>
+</html>

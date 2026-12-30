@@ -3,7 +3,7 @@ use super::*;
 impl Scene {
     pub(super) fn witness(&self, map: &Map, a: Point, b: Point) -> String {
         if a == b {
-            if let Some(t) = self.tracks.iter().position(|s| s.gap(a) <= s.radius + MARKER + EPS) {
+            if let Some(t) = self.tracks.iter().position(|s| s.gap(a) <= s.radius + self.marker + EPS) {
                 return format!("track segment {t} at click");
             }
             if let Some(sign) = self.signs.iter().find(|l| l.hides(a)) {
@@ -51,7 +51,11 @@ impl Scene {
             let local = self.nearby(Area::new(a, b, 1. + 0.5 * RELAXED * span));
             local.join_rays(a, b, &mut paths);
         }
-        if paths.is_empty() && (self.level == 5 || (self.level == 1 && parts > 1) || (self.level == 2 && span < 10.)) {
+        // A short hop through closely spaced stations can still need a
+        // detour. Try the bounded search before relaxing its clearance.
+        if paths.is_empty()
+            && (self.level == 5 || (self.level == 1 && parts > 1) || ((1..=2).contains(&self.level) && span < 10.))
+        {
             self.search(a, b, parts, &mut paths, None);
         }
         paths
@@ -88,7 +92,7 @@ impl Scene {
                         let q = add(p, scale(v, t));
                         let remain = sub(b, q);
                         let estimate = used + t + octile(remain);
-                        if estimate > limit + EPS || !self.clear(Stroke::new(p, q, INK), a, b) {
+                        if estimate > limit + EPS || !self.clear(Stroke::new(p, q, self.ink), a, b) {
                             continue;
                         }
                         if depth < 3 {
@@ -114,8 +118,8 @@ impl Scene {
                                 }
                                 let r = add(q, scale(u, h));
                                 if used + t + h + distance(r, b) > limit + EPS
-                                    || !self.clear(Stroke::new(r, b, INK), a, b)
-                                    || !self.clear(Stroke::new(q, r, INK), a, b)
+                                    || !self.clear(Stroke::new(r, b, self.ink), a, b)
+                                    || !self.clear(Stroke::new(q, r, self.ink), a, b)
                                 {
                                     continue;
                                 }
@@ -168,7 +172,7 @@ impl Scene {
             let reach = |p, u, used: f64| {
                 let open = |t| {
                     let q = add(p, scale(u, t));
-                    used + t + octile(sub(q, to)) <= limit + EPS && self.clear(Stroke::new(p, q, INK), from, to)
+                    used + t + octile(sub(q, to)) <= limit + EPS && self.clear(Stroke::new(p, q, self.ink), from, to)
                 };
                 if !open(MIN) {
                     return 0.;
@@ -263,7 +267,7 @@ impl Scene {
                             return;
                         }
                         budget -= 1;
-                        if !self.clear(Stroke::new(p, q, INK), a, b) {
+                        if !self.clear(Stroke::new(p, q, self.ink), a, b) {
                             continue;
                         }
                         let mut line = vec![a];
@@ -277,7 +281,7 @@ impl Scene {
                         line.push(b);
                         // Turns within an interchange circle can hide the
                         // actual departure direction.
-                        if (self.level < 5 && distance(a, line[1]) < MARKER && self.tracks.iter().any(|t| t.ends_at(a)))
+                        if (self.level < 5 && distance(a, line[1]) < self.marker && self.tracks.iter().any(|t| t.ends_at(a)))
                             || !self.accepts(&line)
                         {
                             continue;
@@ -480,7 +484,7 @@ impl Scene {
                             if shift > 1.
                                 || used + t > RELAXED * octile(sub(q, start))
                                 || !self.site_free(usize::MAX, q)
-                                || !self.clear(Stroke::new(p, q, INK), start, q)
+                                || !self.clear(Stroke::new(p, q, self.ink), start, q)
                             {
                                 continue;
                             }
@@ -511,7 +515,7 @@ impl Scene {
                         let cost = used + t;
                         let estimate = cost + octile(sub(goal, q));
                         if estimate > RELAXED * (octile(sub(goal, start)) + 1.)
-                            || !self.clear(Stroke::new(p, q, INK), start, goal)
+                            || !self.clear(Stroke::new(p, q, self.ink), start, goal)
                         {
                             continue;
                         }
@@ -576,7 +580,7 @@ impl Scene {
             let mut best = None;
             let mut chosen = original;
             let mut sites = Vec::new();
-            for r in [0.32, 0.64, 0.99] {
+            for r in [0.16, 0.32, 0.48, 0.64, 0.83, 0.99] {
                 sites.extend(DIR.iter().map(|&dir| add(original, scale(dir, r))));
             }
             if self.level == 1 {
@@ -588,7 +592,7 @@ impl Scene {
                         continue;
                     }
                     let n = normal(t.axis);
-                    for d in [t.radius + INK + 0.02, 1.] {
+                    for d in [t.radius + self.ink + 0.02, 1.] {
                         let side = dot(n, sub(original, t.a));
                         let p = add(original, scale(n, d.copysign(side) - side));
                         if distance(p, original) > 1. {
@@ -635,7 +639,7 @@ impl Scene {
                     let count = DIR
                         .iter()
                         .filter(|&&u| {
-                            dot(u, sub(next, p)) > EPS && local.clear(Stroke::new(p, add(p, scale(u, 0.36)), INK), p, next)
+                            dot(u, sub(next, p)) > EPS && local.clear(Stroke::new(p, add(p, scale(u, 0.36)), self.ink), p, next)
                         })
                         .count();
                     score += count;
@@ -674,20 +678,20 @@ impl Scene {
     }
 
     pub(super) fn search(&self, a: Point, b: Point, parts: usize, paths: &mut Vec<Course>, incoming: Option<Point>) {
-        self.walk(&[a], b, parts, paths, incoming);
+        self.walk(&[a], b, parts, paths, incoming, false);
     }
 
     pub(super) fn short_exits(&self, a: Point, b: Point, parts: usize) -> Vec<Course> {
         let local = self.nearby(Area::new(a, a, 2.));
         let mut found = Vec::new();
         for u in DIR {
-            if local.clear(Stroke::new(a, add(a, scale(u, 0.27)), INK), a, b) {
+            if local.clear(Stroke::new(a, add(a, scale(u, 0.27)), self.ink), a, b) {
                 continue;
             }
             let mut options = Vec::new();
             for t in [0.21, 0.17, 0.14, 0.115, 0.08, 0.045] {
                 let p = add(a, scale(u, t));
-                if !local.clear(Stroke::new(a, p, INK), a, b) {
+                if !local.clear(Stroke::new(a, p, self.ink), a, b) {
                     continue;
                 }
                 for v in DIR {
@@ -696,7 +700,7 @@ impl Scene {
                     }
                     for h in [0.46, 0.24, 0.13] {
                         let q = add(p, scale(v, h));
-                        if !local.clear(Stroke::new(p, q, INK), a, b) {
+                        if !local.clear(Stroke::new(p, q, self.ink), a, b) {
                             continue;
                         }
                         options.push([a, p, q]);
@@ -707,7 +711,7 @@ impl Scene {
             options.sort_by(|l, r| distance(l[2], b).total_cmp(&distance(r[2], b)));
             for stub in options.iter().take(2) {
                 let mut more = Vec::new();
-                self.walk(stub, b, parts, &mut more, None);
+                self.walk(stub, b, parts, &mut more, None, false);
                 if !more.is_empty() {
                     found.extend(more);
                     break;
@@ -717,7 +721,15 @@ impl Scene {
         found
     }
 
-    fn walk(&self, prefix: &[Point], b: Point, parts: usize, paths: &mut Vec<Course>, incoming: Option<Point>) {
+    pub(super) fn walk(
+        &self,
+        prefix: &[Point],
+        b: Point,
+        parts: usize,
+        paths: &mut Vec<Course>,
+        incoming: Option<Point>,
+        repair: bool,
+    ) {
         let a = prefix[0];
         let start = prefix[prefix.len() - 1];
         let incoming = prefix.last_chunk::<2>().map(|&[p, q]| sub(q, p)).or(incoming);
@@ -725,11 +737,23 @@ impl Scene {
             cmp::Reverse,
             collections::{BinaryHeap, HashMap},
         };
-        let limit = (octile(sub(b, a)) * self.factor()).max(if self.level == 5 { 8. } else { 0. });
+        let limit = (octile(sub(b, a)) * self.factor()).max(if repair {
+            16.
+        } else if self.level == 5 {
+            8.
+        } else {
+            0.
+        });
         let goal = self.nearby(Area::new(b, b, 7.));
         let short = distance(a, b) < 10.;
-        let first = if self.level == 2 { 0.19 } else { 0.46 };
-        for pitch in [first, 0.27, 0.18].into_iter().take(if self.level != 5 {
+        let first = if repair {
+            0.21
+        } else if self.level == 2 {
+            0.19
+        } else {
+            0.46
+        };
+        for pitch in [first, if repair { 0.135 } else { 0.27 }, 0.18].into_iter().take(if self.level != 5 {
             1
         } else if short {
             2
@@ -743,7 +767,9 @@ impl Scene {
             let mut tiles = HashMap::new();
             // The heap resolves equal costs by position and heading. The
             // tables are only used for direct lookups, never for iteration.
-            let budget = if self.level == 2 {
+            let budget = if repair {
+                9000
+            } else if self.level == 2 {
                 140
             } else if short {
                 640
@@ -782,8 +808,8 @@ impl Scene {
                                     return;
                                 }
                                 let corner = add(p, scale(u, d));
-                                if !goal.clear(Stroke::new(p, corner, INK), a, b)
-                                    || (side.abs() > 1e-9 && !goal.clear(Stroke::new(corner, b, INK), a, b))
+                                if !goal.clear(Stroke::new(p, corner, self.ink), a, b)
+                                    || (side.abs() > 1e-9 && !goal.clear(Stroke::new(corner, b, self.ink), a, b))
                                 {
                                     return;
                                 }
@@ -831,7 +857,7 @@ impl Scene {
                     if h + octile(sub(q, a)) > limit {
                         continue;
                     }
-                    let s = Stroke::new(p, q, INK);
+                    let s = Stroke::new(p, q, self.ink);
                     let g = cost + (s.len * 100.).round() as i64 + if j == k || k == 8 { 0 } else { 65 };
                     if visited.get(&next).is_some_and(|&(prev, _)| prev <= g) || !local.clear(s, a, b) {
                         continue;
@@ -853,7 +879,7 @@ impl Scene {
         let z = x.abs().min(y.abs());
         let p = add(a, [x.signum() * z, y.signum() * z]);
         for (from, to) in [(a, p), (p, b)] {
-            let s = Stroke::new(from, to, INK);
+            let s = Stroke::new(from, to, self.ink);
             if s.len <= EPS {
                 continue;
             }
@@ -908,7 +934,7 @@ impl Scene {
         }
         for sign in self.signs.iter().filter(|l| bounds.intersects(l.area)) {
             for dir in [axis, sign.axis, normal(sign.axis)] {
-                let r = sign.extent(dir) + INK + 0.005;
+                let r = sign.extent(dir) + self.ink + 0.005;
                 for (at, velocity) in corners {
                     let speed = dot(velocity, dir);
                     if speed.abs() > EPS {
@@ -918,13 +944,13 @@ impl Scene {
                     }
                 }
             }
-            for point in [sign.sight.b, add(sign.owner, scale(sign.sight.axis, MARKER))] {
+            for point in [sign.sight.b, add(sign.owner, scale(sign.sight.axis, self.marker))] {
                 edge(dot(sub(point, p), axis) / dot(u, axis));
             }
         }
         for track in self.tracks.iter().filter(|s| bounds.intersects(s.area)) {
             if det(middle, track.axis).abs() < EPS {
-                let gap = track.radius + INK;
+                let gap = track.radius + self.ink;
                 for side in [-1., 1.] {
                     for margin in [gap + EPS, gap + 0.06, 1.] {
                         edge((dot(sub(track.a, p), axis) + side * margin) / dot(u, axis));
@@ -987,7 +1013,7 @@ impl Scene {
         }
         const MIN: f64 = 0.12;
         let free = |p, u| {
-            let s = Stroke::new(p, add(p, scale(u, MIN)), INK);
+            let s = Stroke::new(p, add(p, scale(u, MIN)), self.ink);
             !nearby.signs.iter().any(|sign| sign.hits(s))
                 && !nearby
                     .tracks
@@ -1035,7 +1061,7 @@ impl Scene {
                     }
                     // Offset measured perpendicular to the shared lane.
                     for lanes in 1..=4 {
-                        let offset = (lanes as f64 * INK + INK + 0.02) / det(u, v).abs();
+                        let offset = (lanes as f64 * self.ink + self.ink + 0.02) / det(u, v).abs();
                         if offset >= range.lo && offset <= range.hi {
                             sample(offset);
                         }

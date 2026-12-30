@@ -1,0 +1,96 @@
+name: Bindings
+
+"on":
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      # The npm prepack script builds offline, so fetch the locked dependencies first.
+      - run: cargo build --locked --release --target wasm32-unknown-unknown -p auto-metro-map-wasm
+      - run: cargo run --locked --release -p auto-metro-map --example draw -- examples/tiny.json "$RUNNER_TEMP/native.svg"
+      - name: Install the tarball and compare tiny with Rust
+        working-directory: bindings/node
+        run: |
+          npm pack --offline --pack-destination "$RUNNER_TEMP"
+          cd "$(mktemp -d "$RUNNER_TEMP/node.XXXXXXXX")"
+          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/auto-metro-map-*.tgz
+          cmp "$GITHUB_WORKSPACE/bindings/node/index.d.ts" node_modules/auto-metro-map/index.d.ts
+
+          cp "$GITHUB_WORKSPACE/examples/tiny.json" .
+          cat > check.mjs <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { layout, render } from 'auto-metro-map'
+
+          const pkg = JSON.parse(readFileSync('node_modules/auto-metro-map/package.json'))
+          assert.equal(pkg.types, './index.d.ts')
+          assert.equal(pkg.exports['.'].types, pkg.types)
+          process.stdout.write(render(layout(JSON.parse(readFileSync('tiny.json')))))
+          JS
+          node check.mjs > tiny.svg
+          cmp "$RUNNER_TEMP/native.svg" tiny.svg
+
+          mv node_modules/auto-metro-map/dist/metro.wasm missing.wasm
+          if node check.mjs 2>error.log; then
+            echo "Rendering succeeded without the bundled Wasm" >&2
+            exit 1
+          fi
+          grep -qE 'ENOENT: .*dist/metro\.wasm' error.log
+      - run: npm test
+        working-directory: bindings/node
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: cargo build --locked --release --target wasm32-unknown-unknown -p auto-metro-map-wasm
+      - run: cargo run --locked --release -p auto-metro-map --example draw -- examples/tiny.json "$RUNNER_TEMP/native.svg"
+      - run: python3 build_wheel.py
+        working-directory: bindings/python
+      - name: Install the wheel and compare tiny with Rust
+        run: |
+          dist="$GITHUB_WORKSPACE/bindings/python/dist"
+          cd "$(mktemp -d "$RUNNER_TEMP/python.XXXXXXXX")"
+          python3 -m venv --without-pip venv
+          python3 -m pip --python venv install --no-index --no-cache-dir --find-links "$dist/deps" "$dist"/auto_metro_map-*.whl
+
+          cp "$GITHUB_WORKSPACE/examples/tiny.json" .
+          cat > check.py <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from metro_map import layout, render
+
+          network = json.loads(Path("tiny.json").read_bytes())
+          sys.stdout.buffer.write(render(layout(network)).encode("utf-8"))
+          PY
+          venv/bin/python -I check.py > tiny.svg
+          cmp "$RUNNER_TEMP/native.svg" tiny.svg
+
+          wasm=$(venv/bin/python -I -c 'from importlib.resources import files; print(files("metro_map") / "metro.wasm")')
+          mv "$wasm" missing.wasm
+          if venv/bin/python -I check.py 2>error.log; then
+            echo "Rendering succeeded without the bundled Wasm" >&2
+            exit 1
+          fi
+          grep -qE 'FileNotFoundError: .*metro_map/metro\.wasm' error.log
+      - run: python3 test_wheel.py
+        working-directory: bindings/python

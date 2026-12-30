@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行程尺 · auto-metro-map</title>
+<style>
+  body { margin: 0; background: #f1f5f6; color: #122f39; font: 1rem/1.55 system-ui, sans-serif }
+  main { max-width: 60rem; margin: clamp(1.5rem, 8vh, 6rem) auto; padding: 0 1rem }
+  header { display: flex; align-items: center; gap: .8rem; font-weight: 650; color: #166956 }
+  svg { width: 2.2rem; height: 2.2rem }
+  h1 { font-size: clamp(2rem, 6vw, 2.7rem); margin: 1rem 0 .25rem; line-height: 1.25 }
+  p { color: #526871; margin: 0 }
+  #ruler { margin-top: 1.75rem; display: grid; grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr);
+    background: white; border: 1px solid #d6e2e4; border-radius: 1.2rem; box-shadow: 0 .5rem 2rem #193c4909;
+    font-variant-numeric: tabular-nums }
+  .controls, .itinerary { padding: clamp(1.2rem, 3vw, 2.25rem) }
+  .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 1.25rem 1rem }
+  .controls > :not(label), label:has(+ [hidden]) { grid-column: 1 / -1 }
+  label { display: grid; gap: .4rem; min-width: 0; font-weight: 650; font-size: .9rem }
+  select, button { padding: .65rem .8rem; border-radius: .55rem; cursor: pointer; background: white;
+    color: inherit; font: inherit; border: 1px solid #bbcdd0 }
+  select { width: 100%; min-width: 0; font-weight: 450; font-size: 1rem; text-overflow: ellipsis }
+  select:hover, button:enabled:hover { border-color: #097363; background: #f2faf8 }
+  :focus-visible { outline: 3px solid #3385d6; outline-offset: 3px }
+  .endpoints { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem }
+  .actions { display: flex; gap: .75rem }
+  button { font-weight: 650; padding: .55rem 1.2rem }
+  button[data-swap]:enabled { background: #096853; color: white; border-color: transparent }
+  button[data-swap]:enabled:hover { background: #064d3e }
+  button:disabled { color: #697b83; background: #eff3f4; cursor: default }
+  output { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; padding: 1.2rem;
+    color: #355e57; background: #e9f6f1; border-radius: .8rem; font-size: .85rem }
+  output small { font-size: .8rem }
+  strong { display: block; color: #0b4d41; white-space: nowrap; font-weight: 550 }
+  strong b { font-size: clamp(1.3rem, 2.6vw, 1.8rem); letter-spacing: -.03em; font-weight: 700 }
+  #ruler p { font-size: .88rem }
+  .itinerary { border-left: 1px dashed #c4d3d6 }
+  h2 { font-size: 1.1rem; margin: 0 0 1.5rem }
+  ol { list-style: none; padding: 0; margin: 0 }
+  li { display: flex; align-items: center; position: relative; gap: .9rem; font-weight: 650; overflow-wrap: anywhere }
+  li + li { margin-top: 2rem }
+  li + li::before { content: ''; position: absolute; left: .875rem; bottom: 100%; width: .25rem;
+    height: 2rem; background: var(--line) }
+  li span { box-sizing: border-box; display: grid; place-items: center; flex: none; width: 2rem; height: 2rem;
+    border-radius: 50%; color: #122f39; border: 3px solid var(--line); font-size: .875rem }
+  li:first-child span, li:last-child span { background: var(--line); color: white }
+  li small { position: absolute; top: -1.65rem; left: 2.9rem; font-weight: 450; color: #526871 }
+  [hidden] { display: none }
+  @media (max-width: 48rem) {
+    #ruler { grid-template-columns: minmax(0, 1fr) }
+    .itinerary { border-left: 0; border-top: 1px dashed #c4d3d6 }
+  }
+  @media (max-width: 32rem) {
+    .controls, .endpoints, output { grid-template-columns: minmax(0, 1fr) }
+    output span { display: grid; grid-template-columns: 1fr auto; align-items: baseline }
+    output small { grid-column: 1 / -1 }
+  }
+  @media (max-width: 22rem) {
+    main { padding: 0 .75rem }
+    .controls, .itinerary { padding: .875rem }
+    select { padding-inline: .5rem }
+  }
+</style>
+<main>
+  <header>
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="10" fill="currentColor"/>
+      <path d="M8 24h5L23 12h5" fill="none" stroke="white" stroke-width="3"/>
+      <circle cx="8" cy="24" r="3.5" fill="white"/>
+      <circle cx="28" cy="12" r="3.5" fill="white"/>
+    </svg>
+    潮汐湾地铁 · 虚构线网
+  </header>
+  <h1>行程尺</h1>
+  <p>在同一条行车路径上，按到站序号选起点和终点。环线可按顺序或逆序乘坐。</p>
+  <div id="ruler"></div>
+</main>
+<script type="module">
+  import { mountTripRuler } from '../src/widgets/trip-ruler.js'
+
+  const network = {
+    name: '潮汐湾地铁',
+    stations: [
+      { id: 'light', name: '灯塔', lon: 179.98, lat: 0 },
+      { id: 'gate', name: '潮门', lon: 179.99, lat: 0 },
+      { id: 'pier', name: '栈桥', lon: -179.99, lat: 0 },
+      { id: 'port', name: '帆港', lon: 179.99, lat: 0.01 },
+      { id: 'sand', name: '沙洲', lon: 179.99, lat: -0.02 },
+      { id: 'yard', name: '船厂', lon: -179.99, lat: 0.015 },
+      { id: 'bay', name: '月湾', lon: 179.99, lat: 0.015 },
+    ],
+    lines: [
+      { id: 'coast', name: '滨海线', color: '#096853', paths: [
+        ['light', 'gate', 'pier', 'gate', 'port'],
+        ['light', 'gate', 'sand'],
+      ] },
+      { id: 'loop', name: '海湾环线', color: '#994721', paths: [
+        ['gate', 'pier', 'yard', 'bay', 'port', 'gate'],
+      ] },
+    ],
+  }
+  mountTripRuler(document.querySelector('#ruler'), network)
+</script>
+</html>

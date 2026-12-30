@@ -20,6 +20,9 @@ export function createMorph(network: Network, map: MetroMap): Morph {
     ? { ...w, points: w.points.map(project) }
     : { ...w, rings: w.rings.map(ring => ring.map(project)) })
   const byId = new Map(map.stations.map((s, i) => [s.id, nodes[i]]))
+  for (const [primary] of map.station_groups ?? []) {
+    byId.set(map.stations[primary].id, nodes[primary])
+  }
   const ends = endpoints(network, map, nodes, byId)
   const move = motion(network, byId, nodes)
   const curves: ((w: number) => void)[] = []
@@ -46,7 +49,7 @@ export function createMorph(network: Network, map: MetroMap): Morph {
     const detail = ease((t - 0.2) / 0.8)
     for (let i = 0; i < curves.length; i++) curves[i](detail)
   }
-  const adjustSpurs = spurMotion(tracks, place)
+  let adjustSpurs: ReturnType<typeof spurMotion> | undefined
 
   return {
     frame(progress, reducedMotion = false) {
@@ -55,8 +58,10 @@ export function createMorph(network: Network, map: MetroMap): Morph {
       // Reserve a still interval at each end. Text is invisible while it moves.
       const t = Math.max(0, Math.min(1, (p - 0.14) / 0.72))
       const opacity = ease(1 - p / 0.14) + ease((p - 0.86) / 0.14)
+      // Sampling overwrites the shared coordinates. Run it before placing the requested frame.
+      if (t > 0 && t < 1) adjustSpurs ??= spurMotion(tracks, place)
       place(t)
-      adjustSpurs(t)
+      adjustSpurs?.(t)
       const water = t === 0 ? geographicWater : map.water
       if (water) result.water = water
       else delete result.water

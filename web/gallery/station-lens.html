@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station lens · Northport Metro</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f2f5f8; color: #142c48; }
+  main { width: min(1080px, 94%); margin: clamp(18px, 4vh, 44px) auto; }
+  header, .key, footer, .key span { display: flex; align-items: center; gap: 10px; }
+  header, footer { justify-content: space-between; flex-wrap: wrap; }
+  h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.2; letter-spacing: -.04em; margin: 0; }
+  p { margin: .6rem 0 1.2rem; color: #4d6278; }
+  .key { font-size: 14px; font-weight: 600; gap: 16px; }
+  .key span { gap: 6px; }
+  .key b { width: 1.65em; line-height: 1.65; background: var(--route); border-radius: 50%; text-align: center; color: white; }
+  #map { background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px #d5dfe8, 0 6px 24px #142c480a; }
+  .lens-tools { padding: 12px 18px; border-bottom: 1px solid #e0e7ee; font-size: 14px; font-weight: 650; }
+  .lens-state::before {
+    display: inline-block; content: ''; width: 9px; height: 9px; border-radius: 50%;
+    background: #a5b4c6; margin-right: 8px;
+  }
+  .lens-tools:has(+ [data-locked=true]) .lens-state::before { background: #1265c3; }
+  .lens-tools:has(+ .lens-stage .lens-glass:not([hidden])) .lens-state { color: #1265c3; }
+  button {
+    cursor: pointer; border: 1px solid #d5dfe8; border-radius: 9px; color: inherit;
+    font: inherit; background: white; min-height: 40px; min-width: 46px; padding: 0 12px;
+  }
+  button:enabled:hover { background: #edf4ff; }
+  button[aria-pressed=true], button[aria-pressed=true]:hover { background: #142c48; border-color: #142c48; color: white; }
+  button:disabled { cursor: default; color: #8392a3; }
+  button:focus-visible { outline: 3px solid #1265c3; outline-offset: 2px; }
+  .lens-close { margin-left: 8px; }
+  footer { margin-top: 16px; font-size: 14px; color: #4d6278; }
+  kbd { background: white; font: inherit; padding: 1px 5px; border: 1px solid #d5dfe8; border-radius: 5px; }
+  @media (max-width: 680px) {
+    #map .lens-stage { height: clamp(306px, 90vw, 430px); }
+    .lens-tools { padding: 10px; font-size: 13px; }
+    .lens-close { margin-left: 0; }
+    button { padding: 0 8px; min-width: 38px; }
+    p, .key, footer { font-size: 13px; }
+  }
+</style>
+<main style="--blue: #225acb; --red: #d34528; --green: #008168">
+  <header>
+    <h1>Station lens</h1>
+    <div class="key">
+      <span><b style="--route: var(--blue)">1</b> Harbor</span>
+      <span><b style="--route: var(--red)">2</b> Orchard</span>
+      <span><b style="--route: var(--green)">3</b> Market</span>
+    </div>
+  </header>
+  <p>Move over the map to magnify a stop. Click or tap to lock the lens. Click again to release it.</p>
+  <div id="map">
+    <svg viewBox="-128 -96 768 448" data-origin="-6 -3" data-cell="32" role="img" aria-label="Northport Metro">
+      <g transform="scale(32) translate(6 3)" fill="#142c48" font-size=".36" font-weight="580">
+        <g fill="none" stroke-width=".19" stroke-linecap="round" stroke-linejoin="round">
+          <path stroke="#def0fa" stroke-width=".85" d="M4 -7 C4 -3 6 -2 6 0 S4 3 6 5 L10 9"/>
+          <path stroke="var(--blue)" d="M-8 4 H-6 L-3 1 H7 L10 -2 H12"/>
+          <path stroke="var(--red)" d="M-7 -4 H-3 L-1 -2 H0 L2 0 V4 L4 6 H10"/>
+          <path stroke="var(--green)" d="M-8 -1 H-5 L-3 1 V3 L-1 5 H0 L2 3 H5 L7 1 V-2 L9 -4 H12"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+  <footer>
+    <span>Northport Metro · Fictional network</span>
+    <span><kbd>Enter</kbd> Lock &nbsp; <kbd>← ↑ ↓ →</kbd> Move one cell &nbsp; <kbd>Esc</kbd> Close</span>
+  </footer>
+</main>
+<script type="module">
+  import { mountStationLens } from '../src/widgets/station-lens.js'
+
+  const svg = document.querySelector('#map svg')
+  const drawing = svg.querySelector('g')
+  // Station and label offsets are in grid cells.
+  const stops = [
+    ['Pier', -8, 4, 0, .68], ['Foundry', -6, 4, 0, .68], ['Quay', -4.5, 2.5, -.34, -.15],
+    ['West End', -3, 1, .35, -.34, true], ['Arch', -1, 1, 0, .68], ['Mint', .5, 1],
+    ['Union', 2, 1, .34, -.32, true], ['City Hall', 3.5, 1, 0, .68], ['Bank', 5, 1],
+    ['Canal', 7, 1, -.36, -.34, true], ['Museum', 8.5, -.5, .5, .32], ['Lake', 10, -2],
+    ['Hilltop', 12, -2, 0, .68],
+    ['Ash Hill', -7, -4], ['Pine', -5, -4], ['Fair', -3, -4], ['Parade', -1, -2, 0, .68],
+    ['Gate', 0, -2], ['Clock', 2, 0, .34, -.14], ['Arts', 2, 2, -.38, .12],
+    ['South', 2, 3, .4, -.34, true], ['Orchard', 2, 4, .58, -.08],
+    ['Expo', 4, 6, 0, .68], ['Grove', 7, 6], ['Shore', 10, 6, 0, .68],
+    ['Hill Park', -8, -1], ['Market', -5, -1], ['Forge', -3, 3, .48, -.18],
+    ['Opera', -1, 5, 0, .68], ['Hall', 0, 5, .34, .68], ['Exchange', 5, 3, .32, .68],
+    ['North', 7, -2, -.32, .12], ['Tower', 9, -4], ['Gatehouse', 12, -4],
+  ]
+  for (const [name, x, y, dx = 0, dy = -.42, transfer] of stops) {
+    const anchor = dx < 0 ? 'end' : dx > 0 ? 'start' : 'middle'
+    drawing.insertAdjacentHTML('beforeend', `
+      <circle data-station="${name}" cx="${x}" cy="${y}" r="${transfer ? .22 : .13}"
+        fill="white" stroke="#142c48" stroke-width="${transfer ? .09 : .055}"/>
+      <text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}">${name}</text>`)
+  }
+  mountStationLens(document.querySelector('#map'), { svg, view: { x: 9, y: -6, zoom: 1.04 } })
+</script>
+</html>

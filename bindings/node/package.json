@@ -1,0 +1,23 @@
+{
+  "name": "auto-metro-map",
+  "version": "0.1.0",
+  "description": "Lay out a transit network and render it as SVG offline",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "auto-metro-map": "./cli.mjs" },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    }
+  },
+  "types": "./index.d.ts",
+  "files": ["index.mjs", "index.d.ts", "cli.mjs", "dist/metro.wasm", "dist/LICENSE"],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "test": "node --test --test-concurrency=1 test.mjs cli.test.mjs preview.test.mjs"
+  }
+}

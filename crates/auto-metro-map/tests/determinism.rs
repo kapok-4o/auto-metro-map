@@ -2,7 +2,8 @@ use auto_metro_map::{graph, lay_out, lay_out_detailed, quality, svg, Network, Op
 use serde_json::{json, Value};
 use std::{fs, io::ErrorKind, sync::Barrier, thread, time::Instant};
 
-const CITIES: [&str; 7] = ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"];
+const CITIES: [&str; 3] = ["chengdu", "london", "vienna"];
+const EXTRA_CITIES: [&str; 4] = ["berlin", "guangzhou", "paris", "tokyo"];
 
 fn network(city: &str) -> Option<Network> {
     match fs::read(format!("../../examples/{city}.json")) {
@@ -42,31 +43,36 @@ fn checksum(bytes: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
+fn assert_shared_checksums(city: &str, net: &Network, expected: &Value) {
+    let classic = lay_out(net, &Options::default()).unwrap();
+    let result = lay_out_detailed(net, &Options::transit()).unwrap();
+    let styled = &result.map;
+    assert_eq!(result.report.hard_violations, 0, "{city}");
+    assert_eq!(result.report.labelled, result.report.stations, "{city}");
+    assert_eq!(serde_json::to_vec(&classic.stations).unwrap(), serde_json::to_vec(&styled.stations).unwrap(), "{city}");
+    assert_eq!(serde_json::to_vec(&classic.tracks).unwrap(), serde_json::to_vec(&styled.tracks).unwrap(), "{city}");
+    for (name, map) in [("classic", &classic), ("transit", styled)] {
+        let svg = svg::render(map, &svg::Theme::default());
+        let actual = json!({"map": checksum(&serde_json::to_vec(map).unwrap()), "svg": checksum(svg.as_bytes())});
+        println!("{city} {name} {actual}");
+        assert_eq!(actual, expected[city][name], "{city} {name}");
+    }
+}
+
 #[test]
 fn matches_shared_checksums() {
     let expected: Value = serde_json::from_str(include_str!("../../../web/tests/layout-checksums.json")).unwrap();
-    for city in CITIES.into_iter().chain(["newyork"]) {
-        let Some(net) = network(city) else { continue };
-        let classic = lay_out(&net, &Options::default()).unwrap();
-        let result = lay_out_detailed(&net, &Options::transit()).unwrap();
-        let styled = &result.map;
-        assert_eq!(result.report.hard_violations, 0, "{city}");
-        assert_eq!(result.report.labelled, result.report.stations, "{city}");
-        assert_eq!(serde_json::to_vec(&classic.stations).unwrap(), serde_json::to_vec(&styled.stations).unwrap(), "{city}");
-        assert_eq!(serde_json::to_vec(&classic.tracks).unwrap(), serde_json::to_vec(&styled.tracks).unwrap(), "{city}");
-        for (name, map) in [("classic", &classic), ("transit", styled)] {
-            let svg = svg::render(map, &svg::Theme::default());
-            let actual = json!({"map": checksum(&serde_json::to_vec(map).unwrap()), "svg": checksum(svg.as_bytes())});
-            println!("{city} {name} {actual}");
-            assert_eq!(actual, expected[city][name], "{city} {name}");
-        }
+    assert_eq!(expected.as_object().unwrap().len(), CITIES.len() + 1);
+    for city in CITIES.into_iter().chain(["tiny"]) {
+        let net = network(city).unwrap_or_else(|| panic!("missing required example {city}"));
+        assert_shared_checksums(city, &net, &expected);
     }
 }
 
 #[test]
 fn repeated_and_parallel_layouts_match() {
     const WORKERS: usize = 8;
-    for city in CITIES {
+    for city in CITIES.into_iter().chain(EXTRA_CITIES) {
         let Some(net) = network(city) else { continue };
         let first = draw(&net);
         assert!(draw(&net) == first, "second layout of {city}");
@@ -91,7 +97,7 @@ fn shuffle<T>(items: &mut [T], mut seed: usize) {
 
 #[test]
 fn input_order_does_not_affect_map_or_svg() {
-    for city in ["london", "chengdu", "tiny", "berlin", "guangzhou", "paris", "tokyo", "vienna"] {
+    for city in CITIES.into_iter().chain(["tiny"]).chain(EXTRA_CITIES) {
         let Some(net) = network(city) else { continue };
         let opts = Options::transit();
         let map = lay_out(&net, &opts).unwrap();
@@ -114,14 +120,14 @@ fn input_order_does_not_affect_map_or_svg() {
 }
 
 #[test]
-#[ignore = "release stability and timing check on all seven networks"]
+#[ignore = "release stability and timing check on available networks"]
 fn small_coordinate_changes() {
     let seeds: [u32; 16] = [
         0xf13a69cd, 0x19bc3ab7, 0x6fd03485, 0xabb7c2cd, 0x657a1937, 0x3f857dc2, 0x1c20ae71, 0x854cb6f9, 0x60758ed3, 0xdb71f634,
         0xd07af732, 0x12ef7658, 0x613ae8d7, 0xaff294c0, 0x04458a11, 0x2b3f19ea,
     ];
     let mut total = std::time::Duration::ZERO;
-    for city in ["berlin", "chengdu", "guangzhou", "london", "paris", "tokyo", "vienna"] {
+    for city in CITIES.into_iter().chain(EXTRA_CITIES) {
         let Some(original) = network(city) else { continue };
         let options = Options::transit();
         let start = std::time::Instant::now();
@@ -265,7 +271,7 @@ fn paper_layouts() {
             }
         });
     }
-    println!("Layout and SVG over 35 cases: {total_paper:.3}/{total_base:.3} s; slowest {slowest:.3}x");
+    println!("Layout and SVG over {} cases: {total_paper:.3}/{total_base:.3} s; slowest {slowest:.3}x", CITIES.len() * 5);
     assert!(misses.is_empty(), "Paper targets missed:\n{}", misses.join("\n"));
 }
 
@@ -322,7 +328,7 @@ fn short_crossing_approaches() {
 
 #[test]
 fn branch_and_walking_link_order_is_canonical() {
-    for city in ["london", "chengdu", "vienna"] {
+    for city in CITIES {
         let net = network(city).unwrap();
         let mut reverse = net.clone();
         for line in &mut reverse.lines {
@@ -407,4 +413,25 @@ fn rounding_boundary_quality() {
     }
     println!("Maximum relative change (score, bends, aspect): {largest_change:.5?}");
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn enlarged_ring_maps_keep_short_names_horizontal() {
+    for (city, horizontal) in [("guangzhou", 351), ("chengdu", 344)] {
+        let Some(net) = network(city) else { continue };
+        let layout = lay_out_detailed(&net, &Options::default()).unwrap();
+        let names = &layout.map.labels;
+        assert_eq!(layout.report.hard_violations, 0, "{city}");
+        assert_eq!(names.len(), net.stations.len(), "{city}");
+        assert!(layout.map.ink_scale.unwrap_or(1.) >= 1.2, "{city}");
+        assert!(names.iter().filter(|l| l.angle == 0.).count() >= horizontal, "{city}");
+        assert!(layout.report.ring_error < 1., "{city}");
+        if city == "guangzhou" {
+            for stop in ["猎德", "潭村", "员村", "科韵路", "车陂南", "东圃", "三溪", "鱼珠", "大沙地", "大沙东", "文冲", "双沙"]
+            {
+                let label = names.iter().find(|l| l.text.concat() == stop).unwrap();
+                assert_eq!(label.angle, 0., "{stop}");
+            }
+        }
+    }
 }

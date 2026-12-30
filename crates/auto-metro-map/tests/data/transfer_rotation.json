@@ -1,0 +1,107 @@
+{
+  "name": "Transfer rotation",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s10",
+      "name": "Borela",
+      "lon": 14.55636,
+      "lat": 50.01737,
+      "names": {
+        "en": "Borela",
+        "zh-Hans": "月影台"
+      }
+    },
+    {
+      "id": "s11",
+      "name": "K. D. Lipnick",
+      "lon": 14.55531,
+      "lat": 50.01184,
+      "names": {
+        "en": "K. D. Lipnick",
+        "zh-Hans": "松林小径"
+      }
+    },
+    {
+      "id": "s28",
+      "name": "Modravěnskáň",
+      "lon": 14.54266,
+      "lat": 50.02571,
+      "names": {
+        "en": "Modravěnskáň",
+        "zh-Hans": "岩溪"
+      }
+    },
+    {
+      "id": "s29",
+      "name": "Důline",
+      "lon": 14.54891,
+      "lat": 50.02102,
+      "names": {
+        "en": "Důline",
+        "zh-Hans": "青桥"
+      }
+    },
+    {
+      "id": "s30",
+      "name": "Láveční Sála",
+      "lon": 14.56476,
+      "lat": 50.01282,
+      "names": {
+        "en": "Láveční Sála",
+        "zh-Hans": "橡树广场"
+      }
+    },
+    {
+      "id": "s45",
+      "name": "Záhořní Javorovka",
+      "lon": 14.5556,
+      "lat": 50.02632,
+      "names": {
+        "en": "Záhořní Javorovka",
+        "zh-Hans": "临溪花园"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "A",
+      "name": "Line A",
+      "short": "A",
+      "color": "#00A562",
+      "paths": [
+        [
+          "s28",
+          "s29",
+          "s10",
+          "s30"
+        ]
+      ]
+    },
+    {
+      "id": "B",
+      "name": "Line B",
+      "short": "B",
+      "color": "#F8B322",
+      "paths": [
+        [
+          "s45",
+          "s29"
+        ]
+      ]
+    },
+    {
+      "id": "C",
+      "name": "Line C",
+      "short": "C",
+      "color": "#CF003D",
+      "paths": [
+        [
+          "s10",
+          "s11"
+        ]
+      ]
+    }
+  ],
+  "links": []
+}

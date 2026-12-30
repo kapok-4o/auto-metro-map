@@ -1,0 +1,103 @@
+{
+  "name": "Walking transfer spacing",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s1",
+      "name": "25/26th & Linden Rd.",
+      "lon": -75.04236,
+      "lat": 39.88608,
+      "names": {
+        "en": "25/26th & Linden Rd.",
+        "zh-Hans": "25-26街及椴树"
+      }
+    },
+    {
+      "id": "s2",
+      "name": "27/28th & Linden Rd.",
+      "lon": -75.03695,
+      "lat": 39.88542,
+      "names": {
+        "en": "27/28th & Linden Rd."
+      }
+    },
+    {
+      "id": "s4",
+      "name": "6th-Meadow",
+      "lon": -75.02865,
+      "lat": 39.88849,
+      "names": {
+        "en": "6th-Meadow",
+        "zh-Hans": "6街"
+      }
+    },
+    {
+      "id": "s53",
+      "name": "25th Rd/Pine Park",
+      "lon": -75.04076,
+      "lat": 39.89015,
+      "names": {
+        "en": "25th Rd/Pine Park",
+        "zh-Hans": "25街"
+      }
+    },
+    {
+      "id": "s71",
+      "name": "Willow-Linden",
+      "lon": -75.03939,
+      "lat": 39.88631,
+      "names": {
+        "en": "Willow-Linden",
+        "zh-Hans": "柳林-椴树"
+      }
+    },
+    {
+      "id": "s102",
+      "name": "Juniper-North",
+      "lon": -75.0404,
+      "lat": 39.88165,
+      "names": {
+        "en": "Juniper-North",
+        "zh-Hans": "杜松林北"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "B",
+      "name": "Line B",
+      "short": "B",
+      "color": "#FA6400",
+      "paths": [
+        [
+          "s53",
+          "s71",
+          "s102"
+        ]
+      ]
+    },
+    {
+      "id": "PATCO",
+      "name": "Line PATCO",
+      "short": "PATCO",
+      "color": "#BC0035",
+      "paths": [
+        [
+          "s1",
+          "s2",
+          "s4"
+        ]
+      ]
+    }
+  ],
+  "links": [
+    [
+      "s71",
+      "s1"
+    ],
+    [
+      "s71",
+      "s2"
+    ]
+  ]
+}

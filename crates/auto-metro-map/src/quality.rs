@@ -32,8 +32,23 @@ const EPS: f64 = 1e-8;
 const MARKER: f64 = 0.2;
 const LINE_WIDTH: f64 = 0.16;
 
+fn zero(value: &usize) -> bool {
+    *value == 0
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default, skip_serializing_if = "zero")]
+    pub split_stations: usize,
+    /// Physical station ID to number of markers, only for split stations.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub station_markers: BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub invalid_station_groups: usize,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub connector_hits: usize,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub long_connectors: usize,
     pub stations: usize,
     /// Physical station pairs. Repeated services and shared track count once.
     pub hops: usize,
@@ -175,6 +190,9 @@ impl Report {
     /// Use the same list for scoring and per-failure diagnostics.
     pub fn hard_errors(&self) -> impl Iterator<Item = (&'static str, usize)> {
         [
+            ("invalid_station_groups", self.invalid_station_groups),
+            ("connector_hits", self.connector_hits),
+            ("long_connectors", self.long_connectors),
             ("missing_stations", self.missing_stations),
             ("duplicate_stations", self.duplicate_stations),
             ("extra_stations", self.extra_stations),
@@ -346,7 +364,7 @@ impl<'a> Reference<'a> {
             let mut stations = map.stations.iter();
             for n in &graph.nodes {
                 if let Some(i) = n.station {
-                    r.stops.insert(i, n.lines.iter().copied().collect());
+                    r.stops.entry(i).or_default().extend(&n.lines);
                     if let Some(s) = stations.next() {
                         r.ids.entry(&s.id).or_insert(i);
                     }
@@ -654,6 +672,13 @@ impl Run {
         self.first.reverse();
         self.last.reverse();
     }
+    fn endpoint(&self, station: usize) -> Point {
+        if self.ends[0] == Some(station) {
+            self.points[0]
+        } else {
+            *self.points.last().unwrap()
+        }
+    }
     fn outgoing(&self, station: usize) -> Point {
         let p = &self.points;
         if self.ends[0] == Some(station) {
@@ -685,8 +710,18 @@ fn line_indices(network: Option<&Network>, map: &Map) -> Vec<usize> {
     map.lines.iter().map(|l| lines.get(&l.id).copied().unwrap_or(usize::MAX)).collect()
 }
 
-fn runs(map: &Map, lines: &[usize], added: &Lines, placed: &BTreeMap<usize, Point>, report: &mut Report) -> Vec<Run> {
-    let lookup = |p| placed.iter().find_map(|(&i, &at)| near(p, at).then_some(i));
+fn runs(map: &Map, lines: &[usize], added: &Lines, mut markers: Vec<(usize, Point)>, report: &mut Report) -> Vec<Run> {
+    // Several positions may now identify the same physical stop. Look up
+    // only the column under the endpoint, keeping the old lowest-index tie.
+    markers.sort_unstable_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let lookup = |p: Point| {
+        let start = markers.partition_point(|&(_, at)| at[0] - p[0] < -EPS);
+        markers[start..]
+            .iter()
+            .take_while(|&&(_, at)| at[0] - p[0] <= EPS)
+            .filter_map(|&(id, at)| near(p, at).then_some(id))
+            .min()
+    };
     let mut runs = Vec::new();
     for t in &map.tracks {
         let mut points = t.points.clone();
@@ -744,6 +779,117 @@ fn runs(map: &Map, lines: &[usize], added: &Lines, placed: &BTreeMap<usize, Poin
     joined
 }
 
+// Check the declaration independently of the layout graph. In particular a
+// forged group cannot explain a duplicated low-degree station or a lost arm.
+fn check_groups(map: &Map, graph: &Graph, reference: &Reference, lines: &[usize], report: &mut Report) -> BTreeSet<usize> {
+    let mut secondary = BTreeSet::new();
+    let mut connectors = Vec::new();
+    for group in &map.station_groups {
+        let Some(first) = group.first().and_then(|&i| map.stations.get(i)) else {
+            report.invalid_station_groups += 1;
+            continue;
+        };
+        let Some(&id) = reference.ids.get(first.id.as_str()) else {
+            report.invalid_station_groups += 1;
+            continue;
+        };
+        let degree = graph.edges.iter().flat_map(|e| e.ends).filter(|&v| graph.nodes[v].station == Some(id)).count();
+        if degree <= 8
+            || group.len() != (degree - 2).div_ceil(6)
+            || report.station_markers.insert(first.id.clone(), group.len()).is_some()
+        {
+            report.invalid_station_groups += 1;
+            continue;
+        }
+        let labels = map.labels.iter().filter(|l| l.station == first.id && l.text.iter().any(|s| !s.trim().is_empty())).count();
+        if labels > 1 || labels == 0 && reference.network.is_some_and(|net| !net.stations[id].name.trim().is_empty()) {
+            report.wrong_labels += 1;
+        }
+        let mut calls = Lines::new();
+        let mut primary_only = Lines::new();
+        for (j, &index) in group.iter().enumerate() {
+            let Some(stop) = map.stations.get(index) else {
+                report.invalid_station_groups += 1;
+                continue;
+            };
+            let incident = map
+                .tracks
+                .iter()
+                .filter(|t| [t.points.first(), t.points.last()].into_iter().flatten().any(|&p| near(p, stop.at)));
+            let ports = incident.clone().count() + usize::from(j > 0) + usize::from(j + 1 < group.len());
+            if stop.id != first.id
+                || !valid(stop.at)
+                || !(2..=8).contains(&ports)
+                || j > 0 && (index <= group[0] || !secondary.insert(index))
+            {
+                report.invalid_station_groups += 1;
+            }
+            let present: Lines = stop.lines.iter().filter_map(|&i| lines.get(i).copied()).collect();
+            let serving: Lines = incident
+                .flat_map(|t| &t.lines)
+                .filter_map(|&i| lines.get(i).copied())
+                .filter(|l| reference.stops[&id].contains(l))
+                .collect();
+            // A service with no incident rail (a one-stop path) lives on
+            // the primary marker. No other marker may claim such a service.
+            if j == 0 {
+                primary_only.extend(present.difference(&serving).copied());
+            }
+            if present.len() != stop.lines.len()
+                || !serving.is_subset(&present)
+                || j > 0 && (present != serving || !serving.is_disjoint(&primary_only))
+            {
+                report.wrong_station_lines += 1;
+            }
+            calls.extend(present);
+        }
+        if reference.stops[&id] != calls {
+            report.wrong_station_lines += 1;
+        }
+        for &ends in group.array_windows() {
+            let [a, b] = ends;
+            let (Some(u), Some(v)) = (map.stations.get(a), map.stations.get(b)) else { continue };
+            let link = Segment(u.at, v.at);
+            let length = norm(link.vector());
+            report.long_connectors += usize::from(length > 1.5 + EPS);
+            if length < 0.4 - EPS || map.links.iter().filter(|&&[i, j]| pair(i, j) == pair(a, b)).count() != 1 {
+                report.invalid_station_groups += 1;
+            }
+            let blocked = map.stations.iter().enumerate().any(|(i, s)| !ends.contains(&i) && link.distance(s.at) < MARKER + 0.05)
+                || map.tracks.iter().any(|track| {
+                    track.points.array_windows().any(|&[p, q]| {
+                        let width = 0.05 + LINE_WIDTH * track.lines.len() as f64 / 2.;
+                        match link.contact(Segment(p, q), width) {
+                            Contact::Overlap => true,
+                            Contact::Point(x) => {
+                                // The track and connector may share their endpoint,
+                                // but must diverge before the two outlines merge.
+                                let Some(end) =
+                                    [u.at, v.at].into_iter().find(|&end| near(end, x) && (near(end, p) || near(end, q)))
+                                else {
+                                    return true;
+                                };
+                                let rail = sub(if near(end, p) { q } else { p }, end);
+                                let arm = sub(if near(end, u.at) { v.at } else { u.at }, end);
+                                dot(arm, rail) > 0. && cross(arm, rail).abs() < 0.25 * length * norm(rail)
+                            }
+                            Contact::None => false,
+                        }
+                    })
+                })
+                || connectors.iter().any(|&other| match link.contact(other, 0.1) {
+                    Contact::Overlap => true,
+                    Contact::Point(x) => !near(x, u.at) && !near(x, v.at),
+                    Contact::None => false,
+                });
+            report.connector_hits += usize::from(blocked);
+            connectors.push(link);
+        }
+    }
+    report.split_stations = report.station_markers.len();
+    secondary
+}
+
 fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64, added: &Lines) -> Report {
     // Resolve platforms after identifying preview lines. Collapsing stops
     // first would hide the boundary between original and appended stations.
@@ -757,14 +903,20 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
     let mut report = Report { stations: r.stops.len(), hops: r.hops.len(), ..Report::default() };
     let mut seen = BTreeSet::new();
     let mut placed = BTreeMap::new();
-    for s in &map.stations {
+    let secondary = check_groups(map, graph, &r, &lines, &mut report);
+    for (i, s) in map.stations.iter().enumerate() {
+        if secondary.contains(&i) {
+            continue;
+        }
         let Some(&id) = r.ids.get(s.id.as_str()) else {
             report.extra_stations += 1;
             continue;
         };
         report.duplicate_stations += usize::from(!seen.insert(id));
         let stops: Lines = s.lines.iter().filter_map(|&i| lines.get(i).copied()).collect();
-        if stops.len() != s.lines.len() || stops.contains(&usize::MAX) || r.stops.get(&id) != Some(&stops) {
+        if !report.station_markers.contains_key(&s.id)
+            && (stops.len() != s.lines.len() || stops.contains(&usize::MAX) || r.stops.get(&id) != Some(&stops))
+        {
             report.wrong_station_lines += 1;
         }
         if valid(s.at) {
@@ -772,7 +924,14 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
         }
     }
     report.missing_stations = r.stops.len().saturating_sub(placed.len());
-    let runs = runs(map, &lines, added, &placed, &mut report);
+    let mut markers: Vec<_> = placed.iter().map(|(&id, &at)| (id, at)).collect();
+    for i in secondary {
+        let s = &map.stations[i];
+        if let Some(&id) = r.ids.get(s.id.as_str()).filter(|_| valid(s.at)) {
+            markers.push((id, s.at));
+        }
+    }
+    let runs = runs(map, &lines, added, markers, &mut report);
     let mut candidates = BTreeMap::<Pair, Vec<&Run>>::new();
     for run in &runs {
         let Some(hop) = run.hop().filter(|h| r.hops.contains_key(h)) else {
@@ -804,7 +963,7 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
         report.missing_hops += usize::from(!expected.is_subset(&present));
         report.extra_hops += courses.len() - usize::from(matches!(best, Some((false, _))));
     }
-    let segments = measure_courses(&runs, &mut report);
+    let segments = measure_courses(&runs, map.pen_scale(), &mut report);
     services(&r, &by_hop, &mut report);
     report.walk_triangles = walking_loops(map);
     junctions(&r, &placed, &by_hop, &mut report);
@@ -861,12 +1020,12 @@ fn bend(angle: f64, arms: impl FnOnce() -> [f64; 2], report: &mut Report) {
     }
 }
 
-fn measure_courses(runs: &[Run], report: &mut Report) -> Vec<Stroke> {
+fn measure_courses(runs: &[Run], scale: f64, report: &mut Report) -> Vec<Stroke> {
     let mut strokes = Vec::new();
     let (mut total, mut straight) = (0.0, 0.0);
     let mut lengths = Vec::new();
     for (i, run) in runs.iter().enumerate() {
-        let radius = run.radius();
+        let radius = run.radius() * scale;
         let mut length = 0.0;
         let mut previous = None;
         for (part, w) in run.points.windows(2).enumerate() {
@@ -1067,6 +1226,10 @@ fn junctions(r: &Reference, placed: &BTreeMap<usize, Point>, runs: &BTreeMap<Pai
     let mut branches = BTreeMap::<(usize, usize), Vec<(usize, f64)>>::new();
     for (&(s, [a, b]), lines) in &r.turns {
         let (Some(left), Some(right)) = (runs.get(&pair(s, a)), runs.get(&pair(s, b))) else { continue };
+        // No turn at a single grid point when the service spans two markers.
+        if report.split_stations > 0 && !near(left.endpoint(s), right.endpoint(s)) {
+            continue;
+        }
         let angle = turn(scale(left.outgoing(s), -1.0), right.outgoing(s));
         bend(
             angle,
@@ -1115,12 +1278,25 @@ fn junctions(r: &Reference, placed: &BTreeMap<usize, Point>, runs: &BTreeMap<Pai
             }
         }
     }
+    let mut markers = Vec::new();
     let mut rays = BTreeMap::<usize, Vec<(usize, Point, Point)>>::new();
     for (&[a, b], run) in runs {
         if let (Some(&x), Some(&y)) = (r.real.get(&a), r.real.get(&b)) {
             for (s, t, v) in [(a, b, sub(y, x)), (b, a, sub(x, y))] {
                 if norm(v) > EPS {
-                    rays.entry(s).or_default().push((t, v, run.outgoing(s)));
+                    // The geographic rotation applies separately at each marker.
+                    let mut key = s;
+                    if report.split_stations > 0 {
+                        let at = run.endpoint(s);
+                        if !placed.get(&s).is_some_and(|&p| near(p, at)) {
+                            let i = markers.iter().position(|&p| near(p, at)).unwrap_or_else(|| {
+                                markers.push(at);
+                                markers.len() - 1
+                            });
+                            key = usize::MAX - i;
+                        }
+                    }
+                    rays.entry(key).or_default().push((t, v, run.outgoing(s)));
                 }
             }
         }
@@ -1276,27 +1452,82 @@ fn parallel_length(a: Stroke, b: Stroke) -> f64 {
     }
 }
 
+// Sort once by the left edge of the ink. The running maximum of the
+// right edges lets us skip a whole prefix without missing a long stroke
+// starting well to the left of the query.
+struct StrokeIndex<'a> {
+    strokes: &'a [Stroke],
+    by_left: Vec<usize>,
+    rightmost: Vec<f64>,
+    hits: Vec<usize>,
+}
+
+impl<'a> StrokeIndex<'a> {
+    fn new(strokes: &'a [Stroke]) -> Self {
+        let mut by_left: Vec<_> = (0..strokes.len()).collect();
+        by_left.sort_unstable_by(|&a, &b| strokes[a].bounds.low[0].total_cmp(&strokes[b].bounds.low[0]));
+        let mut right = f64::NEG_INFINITY;
+        let rightmost = by_left
+            .iter()
+            .map(|&i| {
+                right = right.max(strokes[i].bounds.high[0]);
+                right
+            })
+            .collect();
+        Self { strokes, by_left, rightmost, hits: Vec::new() }
+    }
+
+    fn previous(&mut self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let a = self.strokes[i];
+        // Near parallels need a full cell. A wide bundle can extend even farther.
+        self.query(a.segment.bounds(a.radius.max(1.)), i)
+    }
+
+    fn query(&mut self, query: Bounds, before: usize) -> impl Iterator<Item = usize> + '_ {
+        let start = self.rightmost.partition_point(|&x| x < query.low[0]);
+        let end = self.by_left.partition_point(|&j| self.strokes[j].bounds.low[0] <= query.high[0]);
+        self.hits.clear();
+        for &j in &self.by_left[start..end] {
+            if j < before && query.intersects(self.strokes[j].bounds) {
+                self.hits.push(j);
+            }
+        }
+        // Preserve both floating-point addition order and the first contact
+        // recorded when several segments meet at the same point.
+        self.hits.sort_unstable();
+        self.hits.iter().copied()
+    }
+}
+
 fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report: &mut Report) {
+    let marker = MARKER * map.pen_scale();
+    let mut index = StrokeIndex::new(strokes);
     let mut overlaps = BTreeSet::new();
     let mut intersections = BTreeMap::<Pair, Vec<(Point, bool)>>::new();
     let mut hits = BTreeSet::new();
-    for (i, a) in strokes.iter().enumerate() {
-        let left = &runs[a.run];
-        for (j, s) in map.stations.iter().enumerate() {
-            if !a.bounds.intersects(Segment(s.at, s.at).bounds(MARKER)) {
-                continue;
-            }
+    // A marker can hit any stroke, including the last one. Only the set of
+    // (run, station) hits matters here, so query once per marker.
+    for (j, s) in map.stations.iter().enumerate() {
+        for i in index.query(Segment(s.at, s.at).bounds(marker), strokes.len()) {
+            let a = &strokes[i];
+            let left = &runs[a.run];
             // A platform covers only the stopping lanes. Express lanes in
             // the same bundle pass beside it. A separate run still counts.
             let served = r.ids.get(s.id.as_str()).is_some_and(|id| {
-                left.ends.contains(&Some(*id)) && r.stops.get(id).is_some_and(|ls| left.first.iter().any(|l| ls.contains(l)))
+                left.ends.contains(&Some(*id))
+                    && (report.split_stations == 0 || near(left.endpoint(*id), s.at))
+                    && r.stops.get(id).is_some_and(|ls| left.first.iter().any(|l| ls.contains(l)))
             });
-            if !served && a.segment.distance(s.at) <= MARKER + a.radius + EPS {
+            if !served && a.segment.distance(s.at) <= marker + a.radius + EPS {
                 hits.insert((a.run, j));
             }
         }
+    }
+    for (i, a) in strokes.iter().enumerate() {
+        let left = &runs[a.run];
         let nearby = a.segment.bounds(1.);
-        for b in &strokes[..i] {
+        for j in index.previous(i) {
+            let b = &strokes[j];
             let right = &runs[b.run];
             if nearby.intersects(b.bounds) {
                 report.near_parallel += parallel_length(*a, *b);
@@ -1546,11 +1777,18 @@ fn name_patterns(r: &Reference, runs: &BTreeMap<Pair, &Run>, names: &BTreeMap<us
     }
 }
 
+const SAMPLES: usize = 160;
+
+fn sample_centers(origin: f64, step: f64) -> [f64; SAMPLES] {
+    // Adding step repeatedly would change rounding at the gap threshold.
+    std::array::from_fn(|i| origin + (i as f64 + 0.5) * step)
+}
+
 // Estimate the area of large gaps, leaving room for station names and
 // ignoring the page margin. A fixed grid keeps the cost bounded even for
 // an isolated outlier. Visit only samples close to each object.
 fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
-    const N: usize = 160;
+    const BITS: usize = u32::BITS as usize;
     const GAP: f64 = 2.;
     let stations = map.stations.iter().map(|s| s.at).filter(|&p| valid(p));
     let mut lo = [f64::INFINITY; 2];
@@ -1566,23 +1804,40 @@ fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
             hi[i] = hi[i].max(bounds.high[i]);
         }
     }
-    let step = scale(sub(hi, lo), 1. / N as f64);
+    let step = scale(sub(hi, lo), 1. / SAMPLES as f64);
     if !valid(step) || step.iter().any(|&d| d <= 0.) {
         return 0.;
     }
-    let mut empty = vec![true; N * N];
+    let xs = sample_centers(lo[0], step[0]);
+    let ys = sample_centers(lo[1], step[1]);
+    // One bit per empty sample. Group 32 columns so an overlapping
+    // object can skip a covered stretch of a row in one check.
+    let mut empty = [[u32::MAX; SAMPLES]; SAMPLES / BITS];
     let mut mark = |bounds: Bounds, distance: &dyn Fn(Point) -> f64| {
         let samples = |i: usize| {
             let start = ((bounds.low[i] - GAP - lo[i]) / step[i]) as usize;
             let end = ((bounds.high[i] + GAP - lo[i]) / step[i]).ceil() as usize;
-            start..end.min(N)
+            start..end.min(SAMPLES)
         };
-        for y in samples(1) {
-            for x in samples(0) {
-                let cell = &mut empty[y * N + x];
-                if *cell {
-                    let p = [lo[0] + (x as f64 + 0.5) * step[0], lo[1] + (y as f64 + 0.5) * step[1]];
-                    *cell = distance(p) > GAP;
+        let columns = samples(0);
+        let rows = samples(1);
+        let end = columns.end.div_ceil(BITS);
+        for (block, words) in empty.iter_mut().enumerate().take(end).skip(columns.start / BITS) {
+            let base = block * BITS;
+            let left = columns.start.saturating_sub(base);
+            let right = (base + BITS).saturating_sub(columns.end);
+            let mask = (u32::MAX << left) & (u32::MAX >> right);
+            for y in rows.clone() {
+                let word = &mut words[y];
+                let mut pending = *word & mask;
+                while pending != 0 {
+                    let bit = pending.trailing_zeros();
+                    let p = [xs[base + bit as usize], ys[y]];
+                    let still_empty = distance(p) > GAP;
+                    if !still_empty {
+                        *word &= !(1 << bit);
+                    }
+                    pending &= pending - 1;
                 }
             }
         }
@@ -1604,7 +1859,8 @@ fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
             }
         }
     }
-    empty.iter().filter(|&&e| e).count() as f64 / empty.len() as f64
+    let count: u32 = empty.iter().flatten().map(|word| word.count_ones()).sum();
+    count as f64 / (SAMPLES * SAMPLES) as f64
 }
 
 // Wrapping can consume whitespace at a break, or split a name without
@@ -1631,6 +1887,7 @@ fn labels(
     size: f64,
     report: &mut Report,
 ) -> BTreeMap<usize, Name> {
+    let marker = MARKER * map.pen_scale();
     let mut names = BTreeMap::new();
     let mut rows: Vec<Vec<Row>> = Vec::new();
     let mut boxes = Vec::<Bounds>::with_capacity(map.labels.len());
@@ -1665,7 +1922,15 @@ fn labels(
             &stations[start..end]
         };
         if let Some(id) = id.filter(|id| placed.contains_key(id)) {
-            let at = placed[&id];
+            let mut at = placed[&id];
+            if report.station_markers.contains_key(&l.station) {
+                let gap = |p| text.iter().map(|row| row.distance(p)).fold(f64::INFINITY, f64::min);
+                for s in map.stations.iter().filter(|s| s.id == l.station) {
+                    if gap(s.at) < gap(at) {
+                        at = s.at;
+                    }
+                }
+            }
             if let Some(row) = text.iter().min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))) {
                 names.entry(id).or_insert(Name { offset: sub(row.center, at), axis: row.x });
                 let closest = row.closest(at);
@@ -1680,7 +1945,7 @@ fn labels(
             .collect();
         report.label_track_overlaps += tracks.len();
         report.label_marker_overlaps +=
-            nearby(MARKER).iter().filter(|&&p| text.iter().any(|row| row.nearer(p, MARKER) && row.distance(p) < MARKER)).count();
+            nearby(marker).iter().filter(|&&p| text.iter().any(|row| row.nearer(p, marker) && row.distance(p) < marker)).count();
         report.label_label_overlaps += boxes
             .iter()
             .enumerate()

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print a wall map · Linden Bay Metro</title>
+<style>
+  :root { font: 16px/1.45 system-ui, sans-serif; color: #142e39; }
+  body { margin: 0; }
+  @media screen {
+    body { background: #f5f6f4; }
+    main { width: min(1200px, 94%); margin: clamp(20px, 5vh, 60px) auto; }
+    header, .brand, .key, .key span { display: flex; align-items: center; gap: 10px; }
+    header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 22px; }
+    .brand { color: #006e65; font-weight: 700; font-size: 15px; }
+    h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; letter-spacing: -.045em; margin: 10px 0 0; }
+    .key { gap: 16px; flex-wrap: wrap; align-self: flex-end; margin-bottom: 4px; font-size: 14px; font-weight: 600; }
+    .key span { gap: 6px; }
+    .key b { color: white; width: 1.7em; line-height: 1.7; text-align: center; border-radius: 50%; }
+    .tile-print { display: grid; grid-template-columns: 286px minmax(0, 1fr); align-items: start; gap: 20px; }
+    .tile-controls, .tile-pages { padding: 24px; border: 1px solid #d4dedc; border-radius: 16px; }
+    .tile-controls { background: white; }
+    fieldset { border: 0; min-width: 0; padding: 0; margin: 0 0 20px; }
+    fieldset + fieldset { border-bottom: 1px solid #dce5e2; padding-bottom: 20px; }
+    legend { padding: 0; font-weight: 700; }
+    label { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 15px; }
+    button, input { font: inherit; color: inherit; border-radius: 7px; }
+    input { border: 1px solid #bfcecc; width: 5.5rem; padding: 6px 8px; text-align: right; }
+    button { font-size: 14px; font-weight: 650; border: none; background: transparent; padding: 9px 0; cursor: pointer; }
+    .tile-orientation { display: flex; background: #eff3f2; margin: 12px 0; border-radius: 10px; padding: 3px; }
+    .tile-orientation button { flex: 1; }
+    .tile-orientation button:hover { color: #006e65; }
+    [aria-pressed="true"] { background: white; color: #006e65; box-shadow: 0 1px 4px #142e3926; }
+    output { display: block; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center; }
+    output:has(+ :disabled) { font-size: 14px; color: #a32b1b; }
+    .tile-submit { margin-top: 12px; background: #007067; color: white; font-size: 16px; width: 100%; padding: 12px; }
+    .tile-submit:hover { background: #005b54; }
+    .tile-submit:disabled { background: #738587; cursor: default; }
+    .tile-pages {
+      background: radial-gradient(#c5d3d1 1px, transparent 1px) 0 0 / 14px 14px #e5eceb;
+      min-height: 260px;
+    }
+    .tile-page { box-shadow: 0 2px 6px #142e3929, 0 0 0 1px #142e3912; }
+    p { font-size: 14px; color: #425b61; margin: 18px 0; text-align: center; }
+    @media (max-width: 800px) {
+      .tile-print { grid-template-columns: 1fr; }
+      .tile-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; align-items: center; }
+      fieldset { margin: 0; }
+      fieldset + fieldset { padding: 0; border: 0; }
+      .tile-submit { margin: 0; }
+    }
+    @media (max-width: 540px) {
+      .tile-controls, .tile-pages { padding: 14px; }
+      .tile-controls { grid-template-columns: 1fr; }
+      .key { gap: 8px; font-size: 12px; }
+    }
+  }
+  @media print {
+    header, p { display: none; }
+  }
+</style>
+<main>
+  <header>
+    <div>
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+          <rect width="26" height="26" rx="7" fill="currentColor"/>
+          <path d="M6 19V7l7 9 7-9v12" fill="none" stroke="white" stroke-width="2.8" stroke-linejoin="round"/>
+        </svg>
+        Linden Bay Metro
+      </div>
+      <h1>Print a wall map</h1>
+    </div>
+    <div class="key"></div>
+  </header>
+  <div id="poster"></div>
+  <p>Print at 100% on matching paper. Trim along the paired ticks and line up the overlapping strips.
+    Dashed lines only appear in the preview.</p>
+</main>
+<script type="module">
+  import { mountTilePrint } from '../src/widgets/tile-print.js'
+
+  const lines = [
+    ['Bay', '#215cc5', 'M2 13H8L11 10H22L25 13H34', 1, 13],
+    ['Orchard', '#d74231', 'M5 3H10L14 7V15L19 20H31', 4, 3],
+    ['Park', '#008168', 'M3 21H7L10 18H20L23 15V6L27 2H33', 2, 21],
+    ['Heights', '#874da5', 'M19 5H28L32 9V16L28 20V22', 28, 23],
+  ]
+  const stops = [
+    ['Wharf', 2, 13], ['Harbor', 5, 13], ['King St', 8, 13, 'below'], ['Museum', 11, 10],
+    ['Market', 17, 10], ['Civic', 20, 10], ['Canal', 25, 13, 'below'], ['Elm', 28, 13, 'below'],
+    ['East', 34, 13], ['Oak Hill', 5, 3], ['Garden', 10, 3], ['Library', 14, 7, 'right'],
+    ['Ferry', 14, 13, 'left'], ['Union', 14, 15, 'left'], ['Fields', 20, 20, 'below'],
+    ['College', 24, 20, 'below'], ['Beach', 31, 20, 'below'], ['Dunes', 3, 21],
+    ['Willow', 7, 21, 'below'], ['Pines', 10, 18], ['Abbey', 13, 18],
+    ['Plaza', 20, 18, 'below'], ['Canopy', 23, 15, 'left'], ['Grove', 23, 8, 'right'],
+    ['Hilltop', 27, 2], ['North', 33, 2, 'below'], ['Bank', 19, 5, 'below'],
+    ['Clock St', 28, 5], ['Ridge', 32, 9, 'right'], ['Rock', 32, 16, 'right'], ['Pier', 28, 22, 'right'],
+  ]
+  const transfers = [
+    ['Central', 14, 10, 'sw'], ['Mill', 23, 11, 'right'], ['Town Hall', 32, 13, 'nw'],
+    ['Park', 17, 18, 'sw'], ['Junction', 24, 5, 'nw'], ['South', 28, 20, 'sw'],
+  ]
+  function station([name, x, y, side = 'above'], transfer) {
+    const [dx, dy, anchor] = {
+      above: [0, -.55, 'middle'], below: [0, .9, 'middle'], left: [-.55, .18, 'end'], right: [.55, .18, 'start'],
+      nw: [-.35, -.5, 'end'], sw: [-.35, .85, 'end'],
+    }[side]
+    return `<circle data-station="${name}" cx="${x}" cy="${y}" r="${transfer ? .32 : .19}"
+        fill="white" stroke="#142e39" stroke-width="${transfer ? .12 : .07}"/>
+      <text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}" font-weight="${transfer ? 750 : 550}">${name}</text>`
+  }
+
+  document.querySelector('.key').innerHTML = lines.map(([name, color], i) =>
+    `<span><b style="background:${color}">${i + 1}</b>${name}</span>`).join('')
+  const box = { x: -576, y: -384, width: 1152, height: 768, cell: 32, origin: [-8, -4] }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.x} ${box.y} ${box.width} ${box.height}"
+      data-cell="${box.cell}" data-origin="${box.origin.join(' ')}" fill="#142e39">
+    <g transform="scale(${box.cell}) translate(-18 -12)" font-size=".52" font-family="system-ui, sans-serif">
+      <path d="M17 0C17 4 14 5 17 9S21 13 16 16S8 20 9 24" fill="none" stroke="#d8edf7" stroke-width="1.45"/>
+      <path d="M0 7H5L8 10V17L4 21H0Z" fill="#e5f3ea"/>
+      <path d="M36 23H32L27 18H22L19 21V24H36Z" fill="#d8edf7"/>
+      ${lines.map(([, color, path, x, y], i) => `
+        <path d="${path}" fill="none" stroke="${color}" stroke-width=".26" stroke-linejoin="round"/>
+        <circle cx="${x}" cy="${y}" r=".54" fill="${color}"/>
+        <text x="${x}" y="${y + .21}" font-size=".6" font-weight="750" text-anchor="middle" fill="white">${i + 1}</text>
+      `).join('')}
+      ${stops.map(stop => station(stop, false)).join('')}
+      ${transfers.map(stop => station(stop, true)).join('')}
+    </g>
+  </svg>`
+  mountTilePrint(document.querySelector('#poster'), { box, svg, attribution: 'Linden Bay Metro · Fictional network' })
+</script>
+</html>

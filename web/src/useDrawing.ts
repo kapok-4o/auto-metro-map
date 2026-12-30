@@ -1,24 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
-import { defaults, type NewLine, type Options, type Result } from './engine.ts'
+import { defaults, type NewLine, type Options, type Result, type Stop } from './engine.ts'
 import type { Problem } from './network.ts'
 import { rememberLine } from './replay.ts'
 import type { Project, Reply, Request, Source } from './worker.ts'
 
 let worker: Worker | undefined
 
+type Snapshot = { project: Project; result: Result }
+
 export function useDrawing(initial: Source) {
   const [project, setProject] = useState<Project>({ source: initial, options: defaults, lines: [] })
-  const [shown, setShown] = useState<{ project: Project; result: Result }>()
+  const [history, setHistory] = useState<{ entries: Snapshot[]; index: number }>({ entries: [], index: 0 })
+  const shown = history.entries.at(history.index)
   const [draft, setDraft] = useState<NewLine>()
+  const [undone, setUndone] = useState<Stop[]>([])
   const [preview, setPreview] = useState<{ draft: NewLine; result: Result }>()
   const [problem, setProblem] = useState<Problem>()
   const [pending, setPending] = useState(true)
-  const history = useRef<{ project: Project; result: Result }[]>([])
   const sequence = useRef(0)
   const version = useRef(0)
 
+  // Each entry is a prefix of the confirmed lines. Only advance the cursor
+  // once a snapshot is available, so a failed replay leaves both directions intact.
+  function accept(snapshot: Snapshot, branch = false) {
+    const { project } = snapshot
+    setProject(project)
+    setHistory(({ entries }) => {
+      const index = project.lines.length
+      const next = entries[0]?.project.source === project.source
+        ? entries.slice(0, branch ? index : undefined) : []
+      next[index] = snapshot
+      return { entries: next, index }
+    })
+  }
+
+  // A dropped file can replace the city even during a draft. Keep the draft
+  // available until that file has actually loaded.
+  const activeDraft = project === shown?.project ? draft : undefined
+  const ready = !!activeDraft && activeDraft === preview?.draft
   useEffect(() => {
-    if (shown?.project === project && (!draft || draft.stops.length < 2)) {
+    const draft = activeDraft
+    if (shown?.project === project && (!draft || draft.stops.length < 2 || ready)) {
       setPending(false)
       return
     }
@@ -50,22 +72,23 @@ export function useDrawing(initial: Source) {
       if (shown) setProject(shown.project)
     }
     thread.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if (data.id !== id) return
+      if (!running || data.id !== id) return
       running = false
       if ('problem' in data) return failed(data.problem)
       const { result } = data
       if (draft) {
         setPreview({ draft, result })
       } else {
-        history.current = []
-        const options = { ...project.options, language: result.language, spread: result.spread }
-        const accepted = { ...project, options }
-        setProject(accepted)
-        setShown({ project: accepted, result })
+        if (project.source !== shown?.project.source) edit()
+        const { language, spread } = result
+        const accepted = language === project.options.language && spread === project.options.spread
+          ? project : { ...project, options: { ...project.options, language, spread } }
+        accept({ project: accepted, result })
       }
       setPending(false)
     }
     thread.onerror = () => {
+      if (!running) return
       thread.terminate()
       worker = undefined
       failed({ code: 'engine', field: '' })
@@ -79,41 +102,54 @@ export function useDrawing(initial: Source) {
         thread.terminate()
         worker = undefined
       }
+      running = false
     }
-  }, [project, draft, shown])
+  }, [project, activeDraft, ready, shown])
 
-  function edit(next?: NewLine) {
+  function edit(next?: NewLine, remaining: Stop[] = []) {
+    if (next && next === draft) return
     setProblem(undefined)
+    setUndone(remaining)
     if (!next || next.stops.length < 2 || next.stops.length < (draft?.stops.length ?? 0)) setPreview(undefined)
     setDraft(next)
   }
 
   // Commit the actual preview, never a late reply for an earlier sequence.
-  const ready = !!draft && draft === preview?.draft
   function confirm() {
     if (!ready || !preview || !shown) return
-    history.current.push(shown)
     const line = rememberLine(shown.result.map, preview.result.map, preview.draft, preview.result.preview?.level ?? 0)
     const next = { ...project, lines: [...project.lines, line] }
-    setProject(next)
-    setShown({ project: next, result: preview.result })
+    accept({ project: next, result: preview.result }, true)
     edit()
   }
 
-  function undo() {
-    if (draft) edit({ ...draft, stops: draft.stops.slice(0, -1) })
-    else {
-      setProblem(undefined)
-      const last = history.current.pop()
-      if (last) {
-        setProject(last.project)
-        setShown(last)
-      } else setProject({ ...project, lines: project.lines.slice(0, -1) })
+  function move(offset: -1 | 1) {
+    const index = history.index + offset
+    const target = history.entries[index]
+    if (!target || pending || project !== shown?.project) return
+    setProblem(undefined)
+    if (target.project.options === project.options) {
+      setProject(target.project)
+      setHistory({ ...history, index })
+    } else {
+      setProject({ ...project, lines: target.project.lines })
     }
   }
 
+  function undo() {
+    if (!draft) return move(-1)
+    const stop = draft.stops.at(-1)
+    if (stop) edit({ ...draft, stops: draft.stops.slice(0, -1) }, [...undone, stop])
+  }
+
+  function redo() {
+    if (!draft) return move(1)
+    const stop = undone.at(-1)
+    if (stop) edit({ ...draft, stops: [...draft.stops, stop] }, undone.slice(0, -1))
+  }
+
   function select(city: string, input: File | string) {
-    edit()
+    setProblem(undefined)
     const source = { city, input, key: ++version.current }
     setProject({ source, options: { ...project.options, language: '', bilingual: false }, lines: [] })
   }
@@ -123,6 +159,8 @@ export function useDrawing(initial: Source) {
     setProject({ ...project, options: { ...project.options, ...update } })
   }
 
-  return { project, shown, draft, edit, ready, confirm, undo, select, change, problem, setProblem,
+  const canUndo = draft ? !!activeDraft && draft.stops.length > 0 : history.index > 0
+  const canRedo = draft ? !!activeDraft && undone.length > 0 : history.index + 1 < history.entries.length
+  return { project, shown, draft, edit, ready, confirm, undo, redo, canUndo, canRedo, select, change, problem, setProblem,
     result: preview?.result ?? shown?.result, pending: pending || (!!shown && project !== shown.project) }
 }

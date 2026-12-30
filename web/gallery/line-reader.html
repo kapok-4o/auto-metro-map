@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line reader · auto-metro-map</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f2f5f4; color: #132f3b; font: 1rem/1.5 system-ui, sans-serif }
+  main { max-width: 50rem; margin: clamp(1.5rem, 6vh, 4rem) auto; padding: 0 1rem }
+  header { margin-bottom: 1.5rem }
+  header small, label { font-weight: 700; font-size: .85rem; color: #116253 }
+  header small { text-transform: uppercase; letter-spacing: .13em }
+  h1, h2, h3, h4, p { margin: 0 }
+  h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.2; letter-spacing: -.04em }
+  header p { margin-top: .5rem; color: #435965 }
+  #reader { background: white; border: 1px solid #ccd8d7; border-radius: 1rem; --pad: clamp(1rem, 4vw, 2rem) }
+  #reader > div:first-child { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; padding: var(--pad) }
+  label { flex: 1 1 9rem; min-width: 0 }
+  button, select { min-height: 2.8rem; border: 1px solid #859b9e; border-radius: .5rem; cursor: pointer;
+    background: white; color: #132f3b; font: 600 1rem system-ui, sans-serif; padding: .6rem .8rem }
+  select { display: block; width: 100%; margin-top: .3rem }
+  button { flex: 1 0 auto; color: #095f50; border-color: currentColor }
+  button:first-of-type { background: #096453; color: white; border-color: #096453 }
+  button:hover { background: #133c44; color: white }
+  [role="status"] { background: #132f3b; color: white; padding: 1rem var(--pad); font-weight: 600 }
+  section { padding: var(--pad) }
+  h2 { font-size: 1.45rem; letter-spacing: -.02em }
+  h3 { margin: 1.3rem 0 .6rem; font-size: 1.1rem; color: #116253 }
+  ol { margin: 0; padding-left: 2.4rem }
+  li { padding: .8rem 1rem; border-top: 1px solid #dce5e4; scroll-margin-block: 2rem }
+  li::marker { font-weight: 700; color: #116253; font-variant-numeric: tabular-nums }
+  li[aria-current] { background: #e2f5ed; box-shadow: inset .25rem 0 #096453 }
+  h4 { font-size: 1.08rem }
+  li p, li small { color: #405564 }
+  li small { display: block; margin-top: .15rem; font-size: .9rem }
+  :focus-visible, li:focus { outline: 3px solid #ad4600; outline-offset: 2px }
+</style>
+<main>
+  <header>
+    <small>Tidehaven Transit</small>
+    <h1>Line reader</h1>
+    <p>Each branch has its own stop list. Next transfer follows the lists in order, including walking connections.</p>
+  </header>
+  <div id="reader"></div>
+</main>
+<script type="module">
+  import { mountLineReader } from '../src/widgets/line-reader.js'
+
+  const network = {
+    name: 'Tidehaven Transit',
+    stations: [
+      ['pier', 'Pier', 0, 1], ['slip', 'Slipway', 1, 1], ['west', 'Market', 2, 1],
+      ['junction', 'Junction', 3, 1], ['beacon', 'Beacon', 4, 0], ['bluff', 'Bluff', 4, 2],
+      ['museum', 'Museum', 4, 1], ['east', 'Market', 5, 2], ['gardens', 'Gardens', 3, 3],
+      ['tower', 'Tower', 6, 2], ['court', 'Court', 3, 1.1], ['wharf', 'Wharf', 2, 1.1],
+    ].map(([id, name, lon, lat]) => ({ id, name, lon, lat })),
+    lines: [
+      { id: 'B', name: 'Bay Line', color: '#1760ae', paths: [
+        ['pier', 'slip', 'west', 'junction', 'beacon'],
+        ['pier', 'slip', 'west', 'junction', 'bluff'],
+      ] },
+      { id: 'R', name: 'Ring Line', color: '#008266',
+        paths: [['junction', 'museum', 'east', 'gardens', 'junction']] },
+      { id: 'H', name: 'Hillside Line', color: '#ad4600',
+        paths: [['bluff', 'east', 'tower', 'east', 'court']] },
+      { id: 'Q', name: 'Quay Tram', mode: 'tram', color: '#8054a0',
+        paths: [['wharf', 'junction', 'gardens', 'junction', 'wharf']] },
+    ],
+    links: [['wharf', 'west'], ['junction', 'court']],
+  }
+  mountLineReader(document.querySelector('#reader'), network)
+</script>
+</html>

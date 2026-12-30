@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-map · auto-metro-map</title>
+<style>
+  :root { font: 16px/1.5 system-ui, sans-serif; color: #172335; background: #eef3f7; }
+  body { margin: 0; }
+  main { width: min(760px, 92vw); margin: 36px auto; }
+  h1 { margin: 0 0 8px; font-size: 30px; }
+  p { margin: 0 0 20px; color: #536273; }
+  #mini-map { width: 300px; height: 240px; }
+  code { color: #2459c3; }
+</style>
+<main>
+  <h1>Central district overview</h1>
+  <p>Click the overview to locate the main map. Drag the blue frame, or use the arrow keys.</p>
+  <div id="mini-map"></div>
+</main>
+<script type="module">
+  import { mountMiniMap } from '../src/widgets/mini-map.js'
+
+  // The gallery uses a small made-up network with the same SVG coordinate
+  // convention as the editor, including a negative origin and cell metadata.
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -100 1000 500"
+      data-origin="-5 -2" data-cell="40" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-120 300 H80 L180 200 H440 L560 80 H760" stroke="#2459c3" stroke-width="18"/>
+    <path d="M-60 -20 L160 120 H420 L540 320 H740" stroke="#d74636" stroke-width="18"/>
+    <path d="M40 400 L220 270 H440 L620 -40" stroke="#00806c" stroke-width="18"/>
+    <g fill="white" stroke="#172335" stroke-width="8">
+      <circle cx="-120" cy="300" r="13"/><circle cx="180" cy="200" r="13"/>
+      <circle cx="440" cy="200" r="16"/><circle cx="560" cy="80" r="13"/>
+      <circle cx="160" cy="120" r="13"/><circle cx="540" cy="320" r="13"/>
+      <circle cx="220" cy="270" r="13"/><circle cx="620" cy="-40" r="13"/>
+    </g>
+  </svg>`
+
+  window.miniView = { x: 120, y: -40, zoom: 2 }
+  window.miniEvents = 0
+  let controller
+  controller = mountMiniMap(document.querySelector('#mini-map'), {
+    svg: drawing,
+    viewport: { width: 800, height: 400 },
+    view: window.miniView,
+    label: 'Central district map overview',
+    frameLabel: 'Visible area in the main map',
+    onViewChange(next) {
+      window.miniView = next
+      window.miniEvents += 1
+      controller.update({ view: next })
+    },
+  })
+  window.setMiniView = next => {
+    window.miniView = next
+    controller.update({ view: next })
+  }
+</script>
+</html>

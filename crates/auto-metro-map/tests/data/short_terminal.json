@@ -1,0 +1,152 @@
+{
+  "name": "Short terminal",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s8",
+      "name": "Marcel-Rivaux",
+      "lon": -73.45532,
+      "lat": 45.41987,
+      "names": {
+        "en": "Marcel-Rivaux",
+        "zh-Hans": "马塞尔河·小湾"
+      }
+    },
+    {
+      "id": "s12",
+      "name": "DuPont",
+      "lon": -73.44693,
+      "lat": 45.44052,
+      "names": {
+        "en": "DuPont",
+        "zh-Hans": "杜朋湾"
+      }
+    },
+    {
+      "id": "s34",
+      "name": "Valmont",
+      "lon": -73.50311,
+      "lat": 45.4238,
+      "names": {
+        "en": "Valmont",
+        "zh-Hans": "瓦尔山"
+      }
+    },
+    {
+      "id": "s35",
+      "name": "Boise-Verte",
+      "lon": -73.49476,
+      "lat": 45.41725,
+      "names": {
+        "en": "Boise-Verte",
+        "zh-Hans": "绿荫小城"
+      }
+    },
+    {
+      "id": "s36",
+      "name": "Belvère",
+      "lon": -73.47878,
+      "lat": 45.41141,
+      "names": {
+        "en": "Belvère",
+        "zh-Hans": "美景台"
+      }
+    },
+    {
+      "id": "s37",
+      "name": "Cours-Saule-Blanc",
+      "lon": -73.46138,
+      "lat": 45.4149,
+      "names": {
+        "en": "Cours-Saule-Blanc",
+        "zh-Hans": "白柳林广场"
+      }
+    },
+    {
+      "id": "s60",
+      "name": "Promenades-du-Roselier",
+      "lon": -73.49256,
+      "lat": 45.44095,
+      "names": {
+        "en": "Promenades-du-Roselier",
+        "zh-Hans": "蔷薇园步行街"
+      }
+    },
+    {
+      "id": "s61",
+      "name": "Éloisin-Clairbois",
+      "lon": -73.48758,
+      "lat": 45.44759,
+      "names": {
+        "en": "Éloisin-Clairbois",
+        "zh-Hans": "埃洛山·晴树林"
+      }
+    },
+    {
+      "id": "s80",
+      "name": "Mirval",
+      "lon": -73.5094,
+      "lat": 45.4514,
+      "names": {
+        "en": "Mirval",
+        "zh-Hans": "镜湖湾"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "1",
+      "name": "Line 1",
+      "short": "1",
+      "color": "#00A454",
+      "paths": [
+        [
+          "s8",
+          "s12"
+        ]
+      ]
+    },
+    {
+      "id": "2",
+      "name": "Line 2",
+      "short": "2",
+      "color": "#F28230",
+      "paths": [
+        [
+          "s34",
+          "s35",
+          "s36",
+          "s37",
+          "s8"
+        ]
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Line 5",
+      "short": "5",
+      "color": "#0077CF",
+      "paths": [
+        [
+          "s34",
+          "s60",
+          "s61"
+        ]
+      ]
+    },
+    {
+      "id": "A",
+      "name": "Line A",
+      "short": "A",
+      "color": "#73A400",
+      "paths": [
+        [
+          "s12",
+          "s61",
+          "s80"
+        ]
+      ]
+    }
+  ],
+  "links": []
+}

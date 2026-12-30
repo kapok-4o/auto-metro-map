@@ -1,12 +1,14 @@
-//! Imports the topology of a GTFS schedule. All trips count once, independent
-//! of their service calendars. The caller supplies UTF-8 text from the archive.
+//! Imports the topology of a GTFS schedule. Trips count once by default,
+//! independent of their service calendars. Set [`ReadOptions::date`] to
+//! import a single service day. The caller supplies UTF-8 text from the archive.
 //!
 //! Platforms with a parent use that station. For other platforms the first
 //! selected stop with the same name within 150 metres represents the group.
-//! Directions and starting points on loops count together. A pattern must
-//! serve at least 5% of a route's trips to appear on the map. If none do, the
-//! most frequent pattern represents the route. Among minimum covers of the
-//! remaining hops, longer paths take precedence.
+//! Directions and starting points on loops count together. By default a
+//! pattern must serve at least 5% of a route's trips to appear on the map.
+//! If none do, the most frequent pattern represents the route. Among minimum
+//! covers of the remaining hops, longer paths take precedence. Set
+//! [`ReadOptions::keep_branches`] to include rare patterns serving other hops.
 //!
 //! Routes with the same agency, mode, published colour and complete set of
 //! paths share one line. The first route supplies its ID. Missing or invalid
@@ -15,14 +17,19 @@
 
 #![forbid(unsafe_code)]
 
+mod calendar;
 mod csv;
 mod directions;
+mod frequencies;
 mod paths;
 mod stops;
 mod times;
+mod transfers;
+mod translations;
 
 pub use auto_metro_map::model::Mode;
 use auto_metro_map::model::{Line, Network};
+pub use calendar::ServiceDate;
 use csv::Table;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -36,6 +43,47 @@ pub struct Pick {
     pub modes: Vec<Mode>,
     /// Values of agency_id, not display names.
     pub agencies: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImportOptions {
+    /// Weight trip templates by their departures in frequencies.txt, if present.
+    pub frequencies: bool,
+}
+
+impl ImportOptions {
+    /// Also import station names from translations.txt when available.
+    pub fn with_translations(self) -> ReadOptions {
+        ReadOptions { translations: true, ..self.into() }
+    }
+
+    /// Also import two-way walking transfers from transfers.txt when available.
+    pub fn with_transfers(self) -> ReadOptions {
+        ReadOptions { transfers: true, ..self.into() }
+    }
+}
+
+/// Options for [`read_with`]. Existing [`ImportOptions`] literals still work.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReadOptions {
+    /// Restrict trips to a GTFS service day, e.g. `Some("20240229".parse()?)`.
+    pub date: Option<ServiceDate>,
+    /// Count departures from frequencies.txt.
+    pub frequencies: bool,
+    /// Skip calls where both pickup_type and drop_off_type are 1.
+    pub passenger_only: bool,
+    /// Keep rare paths that add a previously uncovered station-to-station hop.
+    pub keep_branches: bool,
+    /// Import stops.stop_name translations, keyed by language.
+    pub translations: bool,
+    /// Import unrestricted, two-way station links from transfers.txt.
+    pub transfers: bool,
+}
+
+impl From<ImportOptions> for ReadOptions {
+    fn from(options: ImportOptions) -> Self {
+        Self { frequencies: options.frequencies, ..Self::default() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,12 +111,51 @@ impl std::error::Error for Error {}
 /// Read routes, trips, stops and stop_times from files keyed by their GTFS
 /// basenames. If agency.txt is present, credit the operators of retained lines.
 /// A selection without drawable trips yields an empty network.
-pub fn read(files: &BTreeMap<String, String>, options: &Pick) -> Result<Network, Error> {
+pub fn read(files: &BTreeMap<String, String>, pick: &Pick) -> Result<Network, Error> {
+    read_with(files, pick, &ImportOptions::default())
+}
+
+/// Like [`read`], optionally counting departures from frequencies.txt in place
+/// of each listed template. Each period includes its start and excludes its
+/// end. Use hours above 23 after midnight, e.g. 25:00:00. Unlisted trips count once.
+///
+/// With [`ReadOptions::date`], only trips whose service_id runs on that day
+/// count towards frequencies and the 5% threshold. calendar.txt uses inclusive
+/// dates. calendar_dates.txt can add or remove service, or supply the entire
+/// schedule on its own. Without a date, neither calendar nor service_id is required.
+///
+/// With [`ReadOptions::passenger_only`], skip pass-through stops before
+/// grouping platforms. Missing or empty pickup_type and drop_off_type fields
+/// mean regular service. Request stops (2 or 3) still count. By default both
+/// fields are ignored.
+///
+/// With [`ReadOptions::keep_branches`], each route keeps its usual cover, then
+/// adds paths below 5% if they serve an uncovered hop in either direction.
+/// More frequent paths come first, then longer paths, then station order.
+///
+/// Use [`ImportOptions::with_translations`] or [`ReadOptions`] to populate
+/// station names by language. Parent names take precedence over platform
+/// names. Within either level, record_id takes precedence over an exact
+/// field_value match. The main name and the station grouping stay unchanged.
+///
+/// With [`ReadOptions::transfers`], a walk requires types 0, 1 or 2 in both
+/// directions after grouping stops. Type 3 in either direction vetoes the
+/// pair. Route- and trip-specific rules do not apply to station links.
+pub fn read_with(
+    files: &BTreeMap<String, String>,
+    pick: &Pick,
+    options: &(impl Copy + Into<ReadOptions>),
+) -> Result<Network, Error> {
+    let options = (*options).into();
     let agencies = agencies(files)?;
-    let routes = routes(files, options, &agencies)?;
-    let mut stops = stops::read(files)?;
-    let patterns = times::read(files, &routes, &mut stops)?;
-    let paths: Vec<_> = patterns.into_iter().map(paths::cover).collect();
+    let routes = routes(files, pick, &agencies)?;
+    let translate = options.translations && files.contains_key("translations.txt");
+    let mut stops = stops::read(files, translate)?;
+    let patterns = times::read(files, &routes, &mut stops, &options)?;
+    if translate {
+        translations::apply(files, &mut stops)?;
+    }
+    let paths: Vec<_> = patterns.into_iter().map(|p| paths::cover(p, options.keep_branches)).collect();
     let mut used = BTreeSet::new();
     let mut credits = BTreeSet::new();
     let mut lines = Vec::new();
@@ -94,8 +181,9 @@ pub fn read(files: &BTreeMap<String, String>, options: &Pick) -> Result<Network,
     }
     let attribution = credits.into_iter().collect::<Vec<_>>().join(", ");
     let name = if attribution.is_empty() { "GTFS".into() } else { attribution.clone() };
+    let links = if options.transfers { transfers::read(files, &stops, &used)? } else { Vec::new() };
     let stations = stops.stations.into_iter().enumerate().filter_map(|(i, s)| used.contains(&i).then_some(s)).collect();
-    Ok(Network { name, stations, lines, attribution, ..Network::default() })
+    Ok(Network { name, stations, lines, links, attribution, ..Network::default() })
 }
 
 fn agencies(files: &Files) -> Result<BTreeMap<String, String>, Error> {

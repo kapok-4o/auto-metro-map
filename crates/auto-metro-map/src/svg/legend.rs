@@ -1,4 +1,6 @@
-use super::{along, badge, badge_size, delta, escape, short, Color, Drawing, LinePaint, Map, MapLine, Num, Point, Rect};
+use super::{
+    along, badge, badge_size, delta, escape, short, Color, Drawing, LegendPosition, LinePaint, Map, MapLine, Num, Point, Rect,
+};
 use crate::label::text_width;
 use std::fmt::Write;
 
@@ -269,19 +271,44 @@ fn text(out: &mut impl Write, content: &str, [x, y]: Point, size: f64, bold: boo
     );
 }
 
+fn sample(out: &mut impl Write, id: &str, paint: &LinePaint, [x, y]: Point, width: f64, length: f64) {
+    let mut stroke = |color: &str, thickness: f64| {
+        let _ = write!(
+            out,
+            r#"<path data-sample="{}" d="M{} {}h{}" stroke="{color}" stroke-width="{}""#,
+            escape(id),
+            Num(x),
+            Num(y),
+            Num(length),
+            Num(thickness)
+        );
+        paint.dashes(out, width);
+        let _ = out.write_str("/>");
+    };
+    if let Some(edge) = paint.edge {
+        stroke(&edge.to_string(), width);
+        stroke(&paint.color, width * 0.875);
+    } else {
+        stroke(&paint.color, width);
+    }
+}
+
 pub(super) fn legend(
     drawing: &mut Drawing,
     map: &Map,
     colors: &[LinePaint],
     size: f64,
+    foreground: Rect,
     paper: Option<(f64, f64)>,
+    position: LegendPosition,
 ) -> Option<Rect> {
-    if map.name.is_empty() && map.lines.is_empty() && map.attribution.trim().is_empty() {
+    let lines: &[MapLine] = if position == LegendPosition::Hidden { &[] } else { &map.lines };
+    if map.name.is_empty() && lines.is_empty() && map.attribution.trim().is_empty() {
         return None;
     }
     let modern = drawing.paper_color.is_some();
     let size = if modern {
-        let [w, h] = delta(drawing.bounds().max, drawing.bounds().min);
+        let [w, h] = delta(foreground.max, foreground.min);
         size * (w.max(h) / (size * 137.)).clamp(1., 1.95)
     } else {
         size
@@ -290,9 +317,15 @@ pub(super) fn legend(
     let small = if modern { 0.88 } else { 0.8 } * size;
     let gap = 0.8 * size;
     let name_gap = 0.5 * size;
-    let mut order: Vec<_> = (0..map.lines.len()).collect();
-    order.sort_by(|&i, &j| natural_order(short(&map.lines[i]), short(&map.lines[j])));
-    let count = if modern && map.lines.iter().all(|line| description(line).is_empty() && short(line).chars().count() <= 4) {
+    // Reserve a column for comparing solid and dashed routes only when
+    // a listed line is under construction. Fit three dashes and two gaps.
+    let sample_width = 0.22 * size;
+    let sample_length = 13. * sample_width;
+    let samples = !lines.is_empty() && colors.iter().any(|paint| paint.construction);
+    let sample_space = if samples { sample_length + name_gap } else { 0. };
+    let mut order: Vec<_> = (0..lines.len()).collect();
+    order.sort_by(|&i, &j| natural_order(short(&lines[i]), short(&lines[j])));
+    let count = if modern && lines.iter().all(|line| description(line).is_empty() && short(line).chars().count() <= 4) {
         order.len().clamp(1, 5)
     } else {
         order.len().div_ceil(12).clamp(1, 3)
@@ -309,11 +342,12 @@ pub(super) fn legend(
             width += 1.25 * size;
         }
         columns.push((column, width));
+        width += sample_space;
         // The widest badge and longest description rarely share a row.
         width += column
             .iter()
             .map(|&i| {
-                let line = &map.lines[i];
+                let line = &lines[i];
                 let name = description(line);
                 badge_size(line, size)[0] + if name.is_empty() { 0.0 } else { name_gap + text_width(name, size) }
             })
@@ -328,7 +362,23 @@ pub(super) fn legend(
     let body = if rows == 0 { 0.0 } else { (2.0 * rows as f64 - 0.45) * size };
     let footer = top + body + if !source.is_empty() && top + body > 0.0 { gap } else { 0.0 };
     let height = footer + source.len() as f64 * 1.25 * small;
-    let [ordinary, area] = paper_box(drawing, [width, height], size, paper);
+    // A fixed side takes precedence over paper fitting, even when the panel
+    // is larger than the network along the other axis.
+    let dims = [width, height];
+    let [cx, cy] = foreground.center();
+    let [left, top_edge] = foreground.min;
+    let [right, bottom] = foreground.max;
+    let [ordinary, area] = match position {
+        LegendPosition::Auto | LegendPosition::Hidden => paper_box(drawing, dims, size, paper),
+        LegendPosition::Top => [Rect::centered([cx, top_edge - size - height / 2.], dims); 2],
+        LegendPosition::Right => [Rect::centered([right + size + width / 2., cy], dims); 2],
+        LegendPosition::Bottom => [Rect::centered([cx, bottom + size + height / 2.], dims); 2],
+        LegendPosition::Left => [Rect::centered([left - size - width / 2., cy], dims); 2],
+    };
+    drawing.occupied.push(area);
+    if !drawing.body.is_enabled() {
+        return Some(ordinary);
+    }
     let [x, y] = area.min;
     drawing.body.push_str(r#"<g id="legend">"#);
     if let Some(bg) = drawing.paper_color {
@@ -340,7 +390,7 @@ pub(super) fn legend(
             Num(width),
             Num(height)
         );
-        if !map.name.is_empty() {
+        if !map.name.is_empty() && (position != LegendPosition::Hidden || !source.is_empty()) {
             let _ = write!(
                 drawing.body,
                 r#"<path d="M{} {}h{}" stroke="{}" stroke-width="{}"/>"#,
@@ -358,9 +408,13 @@ pub(super) fn legend(
     for (column, offset) in columns {
         let left = x + offset;
         for (row, &i) in column.iter().enumerate() {
-            let line = &map.lines[i];
+            let line = &lines[i];
             let [w, h] = badge_size(line, size);
             let center = y + top + 2.0 * size * row as f64 + h / 2.0;
+            if samples {
+                sample(&mut drawing.body, &line.id, &colors[i], [left, center], sample_width, sample_length);
+            }
+            let left = left + sample_space;
             badge(&mut drawing.body, line, &colors[i], [left + w / 2.0, center], size, modern);
             let name = description(line);
             if !name.is_empty() {
@@ -372,13 +426,92 @@ pub(super) fn legend(
         text(&mut drawing.body, row, [x, y + footer + (i as f64 * 1.25 + 0.85) * small], small, false);
     }
     drawing.body.push_str("</g>");
-    drawing.occupied.push(area);
     Some(ordinary)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_addresses_can_break_inside_a_word() {
+        for word in ["(rail-2.city.CN),", "[map.org?lang=中文]", "<data.uk#rail>;", "http://metro/a", "https://metro"] {
+            assert!(is_address(word), "{word}");
+        }
+        for word in ["地图", "Edition.2026", "line.x", "route.c2", "rail..org", "rail_map.org"] {
+            assert!(!is_address(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn copyright_moves_with_the_next_word_at_the_space_boundary() {
+        let size = 8.;
+        let lead = format!("{} 制图", "线路".repeat(11));
+        let credit = format!("{lead} © City");
+        let width = text_width(&credit, size);
+        assert_eq!(attribution(&credit, width, size), [credit.as_str()]);
+        for limit in [width.next_down(), 0.] {
+            assert_eq!(attribution(&credit, limit, size), [lead.as_str(), "© City"]);
+        }
+
+        let word = format!("{}.2026", "Cartography".repeat(6));
+        assert_eq!(attribution(&format!("{word}   © "), 0., size), [format!("{word} ©")]);
+        assert_eq!(attribution("  © \t ©  ", 0., size), ["© ©"]);
+        assert_eq!(attribution(" © ", 0., size), ["©"]);
+        assert!(attribution(" \n\t ", 0., size).is_empty());
+    }
+
+    #[test]
+    fn address_wraps_at_the_last_glyph_that_fits() {
+        let size = 8.;
+        // The narrow host and full-width path have exactly additive advances.
+        let prefix = format!("it.it/{}", "线".repeat(25));
+        let url = format!("{prefix}站{}?from=东&to=西#map", "换乘".repeat(30));
+        let width = text_width(&prefix, size);
+        for (limit, first) in [
+            (width.next_down(), prefix.strip_suffix('线').unwrap()),
+            (width, prefix.as_str()),
+            (width.next_up(), prefix.as_str()),
+        ] {
+            let rows = attribution(&url, limit, size);
+            assert_eq!(rows[0], first);
+            assert!(rows.len() >= 3);
+            assert!(rows.iter().all(|row| !row.is_empty() && text_width(row, size) <= limit));
+            assert_eq!(rows.concat(), url);
+        }
+        let full = text_width(&url, size);
+        assert!(attribution(&url, full.next_down(), size).len() > 1);
+        assert_eq!(attribution(&url, full, size), [url.as_str()]);
+    }
+
+    #[test]
+    fn mixed_credits_fill_the_measured_legend_without_losing_text() {
+        let url = format!("https://maps.example/{}?line=2&lang=中文#南站", "线路/data/".repeat(20));
+        let source = format!("  地铁  Metro\t©   (rail-2.city.cn), \n ©  {url}  ");
+        let size = 10.;
+        let small = 0.8 * size;
+        let rows = attribution(&source, 0., small);
+        assert_eq!(rows[0], "地铁 Metro © (rail-2.city.cn),");
+        assert!(rows.len() > 2 && rows[1].starts_with("© https://"));
+        assert!(rows.iter().all(|row| !row.is_empty() && !row.ends_with('©') && text_width(row, small) <= 26. * small));
+        // Only the break before the URL replaces a space. Its internal breaks add none.
+        let normalized = source.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(format!("{} {}", rows[0], rows[1..].concat()), normalized);
+
+        let map = Map { attribution: source, ..Map::default() };
+        let mut drawing = Drawing::default();
+        let bounds = Rect::between([0.; 2], [100.; 2]);
+        let panel = legend(&mut drawing, &map, &[], size, bounds, None, LegendPosition::Bottom).unwrap();
+        let [width, height] = delta(panel.max, panel.min);
+        let widest = rows.iter().map(|row| text_width(row, small)).fold(0., f64::max);
+        assert!((width - widest).abs() < 1e-9);
+        assert_eq!(height, rows.len() as f64 * 1.25 * small);
+
+        let svg = drawing.body.0.unwrap();
+        let painted: Vec<_> =
+            svg.split("<text ").skip(1).map(|s| s.split_once('>').unwrap().1.split('<').next().unwrap()).collect();
+        assert_eq!(painted, rows.iter().map(|row| escape(row)).collect::<Vec<_>>());
+    }
 
     #[test]
     fn credits_keep_words_and_fit_long_addresses() {

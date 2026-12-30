@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map bookmarks · Northport Metro</title>
+<style>
+  :root {
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #162840;
+    background: #f4f6f9;
+    --blue: #245bc7;
+    --red: #da4b34;
+    --green: #008671;
+    --line: #d8e0ea;
+    --muted: #52657d;
+  }
+  body { margin: 0; }
+  main { width: min(1180px, 94%); margin: clamp(20px, 5vh, 56px) auto; }
+  header, .bar, .controls, .brand, label, form { display: flex; align-items: center; gap: 8px; }
+  header, .bar { flex-wrap: wrap; justify-content: space-between; }
+  .brand { font-weight: 700; color: var(--blue); }
+  h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.04em; margin: 6px 0 0; }
+  h2 { font-size: 20px; margin: 0 0 14px; }
+  p { margin: 6px 0 18px; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 20px; align-items: start; }
+  section, aside { border-radius: 16px; background: white; box-shadow: 0 3px 18px #16284008, 0 0 0 1px var(--line); }
+  aside { padding: 20px; min-width: 0; }
+  .bar { padding: 14px; font-size: 14px; border-bottom: 1px solid var(--line); }
+  input, button, select {
+    min-width: 0; font: inherit; font-size: 14px; color: inherit; border: 1px solid var(--line);
+    background: white; border-radius: 8px; padding: 0 12px; min-height: 38px;
+  }
+  button, select { font-weight: 600; cursor: pointer; }
+  button:hover:enabled, select:hover { background: #eef4ff; border-color: #97b3e9; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  input[type=checkbox] { accent-color: var(--blue); margin: 0; }
+  .controls button:not(#fit) { padding: 0; width: 38px; font-size: 20px; }
+  #zoom { min-width: 50px; text-align: center; font-variant-numeric: tabular-nums; }
+  #viewport {
+    height: clamp(290px, 38vw, 480px); overflow: hidden; margin: auto; position: relative;
+    touch-action: none; cursor: grab; user-select: none;
+  }
+  #viewport:active { cursor: grabbing; }
+  #viewport svg { width: 100%; height: 100%; display: block; transform-origin: center; transform-box: border-box; }
+  #viewport text { paint-order: stroke; stroke: white; stroke-width: .09; fill: #162840; font-weight: 600; }
+  footer { border-top: 1px solid var(--line); padding: 14px; font-size: 14px; color: var(--muted); }
+  form input { flex: 1; }
+  button[type=submit] { background: var(--blue); color: white; border-color: var(--blue); }
+  button[type=submit]:hover:enabled { background: #1646a9; }
+  #slots p, aside > p { font-size: 14px; margin: 12px 0 0; overflow-wrap: anywhere; }
+  #slots p:empty { display: none; }
+  ol { padding: 0; list-style: none; margin: 0; }
+  li {
+    display: grid; grid-template-columns: 36px 36px 1fr 1fr; gap: 6px; margin-top: 16px;
+    border: 1px solid var(--line); border-radius: 12px; padding: 6px;
+  }
+  li:has([aria-current=true]) { border-color: var(--blue); background: #f2f6ff; }
+  li button { border-color: transparent; font-size: 13px; padding: 0 6px; min-height: 34px; }
+  [data-action=restore] { grid-column: 1 / -1; padding: 6px 8px; text-align: left; background: transparent; }
+  [data-action=delete] { color: #ad3829; }
+  [data-action=up], [data-action=down] { font-size: 18px; }
+  .slot-name { font-size: 16px; display: block; overflow-wrap: anywhere; }
+  [aria-current=true] .slot-name { color: var(--blue); }
+  [aria-current=true] .slot-name::before { content: '✓ '; }
+  small { font-size: 13px; color: var(--muted); font-weight: 400; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { padding: 14px; }
+    .bar { padding: 10px; }
+  }
+</style>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+        <rect width="34" height="34" rx="10" fill="var(--blue)"/>
+        <path d="M8 25V10L17 19L26 10V25" stroke="white" stroke-width="3.5" stroke-linejoin="round"/>
+      </svg>
+      Northport Metro
+    </div>
+    <label>Network <select id="network"><option>Harbor</option><option>Valley</option></select></label>
+  </header>
+  <h1>Map bookmarks</h1>
+  <p>Drag the map, zoom in and save a view. Select its name to return to the same spot.</p>
+  <div class="layout">
+    <section aria-label="Network map">
+      <div class="bar">
+        <div class="controls">
+          <button id="zoom-out" aria-label="Zoom out">−</button>
+          <output id="zoom" aria-label="Zoom"></output>
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+          <button id="fit">Fit map</button>
+        </div>
+        <label><input type="checkbox" id="detail"> Wider margins</label>
+      </div>
+      <div id="viewport" tabindex="0" role="region" aria-label="Map, use arrow keys to pan">
+        <svg role="img" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+      <footer>Use the arrow keys to pan. Switch networks to see which bookmarks belong to each map.</footer>
+    </section>
+    <aside>
+      <h2>Bookmarks</h2>
+      <div id="slots"></div>
+      <p>Bookmarks last until you reload this page.</p>
+    </aside>
+  </div>
+</main>
+<script type="module">
+  import { mountViewSlots } from '../src/widgets/view-slots.js'
+
+  const networks = {
+    Harbor: {
+      lines: ['M-6.5 -1.5H-4.25L-1.25 1.5H3L6 -1.5H10.5', 'M-3.5 3.75L-1.25 1.5V-1.5L.75 -3.5H4',
+        'M2 3.5H4.5L6 2V-1.5L8 -3.5H10.5'],
+      stops: [
+        ['Pines', -6.5, -1.5], ['West End', -4.25, -1.5], ['Central', -1.25, 1.5, true, .28, .7],
+        ['Market', 1, 1.5], ['Bridge', 3, 1.5], ['Quay', 6, -1.5, true, -.35], ['East Port', 10.5, -1.5],
+        ['Stadium', -3.5, 3.75], ['Civic', -1.25, -1.5, false, -.38, .14], ['Museum', .75, -3.5], ['Dunes', 4, -3.5],
+        ['Marina', 2, 3.5], ['Gardens', 4.5, 3.5], ['Basin', 6, 2], ['Hill', 8, -3.5], ['Cape', 10.5, -3.5],
+      ],
+    },
+    Valley: {
+      lines: ['M-6 -3H-4L0 1H6L9 -2', 'M-6 3H-2L2 -1H5L6 0V3.5', 'M-2 -3.5V3L-1 4H4'],
+      stops: [
+        ['Ridge', -6, -3], ['Forest', -4, -3], ['Falls', -2, -1, true, .38], ['Oak', 0, 1, true, 0, .74],
+        ['Meadow', 3, 1], ['Lagoon', 6, 1, true, .4, .6], ['Lake', 9, -2], ['Vale', -6, 3],
+        ['Cross', -2, 3, true, -.38], ['North', 2, -1], ['High St', 5, -1], ['Glen', 6, 3.5, false, .4, .14],
+        ['Peak', -2, -3.5], ['Grove', 1, 4], ['Park', 4, 4],
+      ],
+    },
+  }
+  const normal = { x: -160, y: -80, width: 800, height: 400, origin: [-4, -3], cell: 40 }
+  const wide = { x: -384, y: -256, width: 1536, height: 896, origin: [-3, -4], cell: 64 }
+  const viewport = document.querySelector('#viewport')
+  const svg = viewport.querySelector('svg')
+  const network = document.querySelector('#network')
+  const detail = document.querySelector('#detail')
+  const plus = document.querySelector('#zoom-in')
+  const minus = document.querySelector('#zoom-out')
+  const slots = mountViewSlots(document.querySelector('#slots'), {
+    viewport, mapId: network.value, box: normal,
+    onView({ x, y, zoom }) {
+      svg.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`
+      document.querySelector('#zoom').textContent = zoom + '×'
+      plus.disabled = zoom >= 16
+      minus.disabled = zoom <= .25
+    },
+  })
+
+  function draw() {
+    const box = detail.checked ? wide : normal
+    const { x, y, width, height, origin: [ox, oy], cell } = box
+    const { lines, stops } = networks[network.value]
+    if (!slots.setMap(network.value, box)) return
+    svg.setAttribute('aria-label', network.value + ' network')
+    svg.setAttribute('viewBox', [x, y, width, height].join(' '))
+    svg.dataset.cell = cell
+    svg.dataset.origin = box.origin.join(' ')
+    const paths = lines.map((d, i) =>
+      `<path d="${d}" stroke="var(--${['blue', 'red', 'green'][i]})"/>`)
+    const stations = stops.map(([name, x, y, transfer, dx = 0, dy = -.38]) =>
+      `<circle data-station="${name}" cx="${x}" cy="${y}" r="${transfer ? .22 : .13}"
+        fill="white" stroke="#162840" stroke-width="${transfer ? .09 : .055}"/>
+       <text x="${x + dx}" y="${y + dy}" text-anchor="${dx < 0 ? 'end' : dx > 0 ? 'start' : 'middle'}">${name}</text>`)
+    svg.innerHTML = `<g transform="scale(${cell}) translate(${-ox} ${-oy})" font-size=".39">
+      <g stroke-width=".2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path stroke="#deeffa" stroke-width=".84" d="M3 -6C2 -2 5 -1 3 2S1 4 1 6"/>
+        ${paths.join('')}
+      </g>${stations.join('')}</g>`
+  }
+  network.onchange = detail.onchange = draw
+  draw()
+
+  function zoomBy(factor) {
+    const { x, y, zoom } = slots.view
+    slots.setView({ x: x * factor, y: y * factor, zoom: zoom * factor })
+  }
+  plus.onclick = () => zoomBy(2)
+  minus.onclick = () => zoomBy(.5)
+  document.querySelector('#fit').onclick = () => slots.setView({ x: 0, y: 0, zoom: 1 })
+  viewport.onkeydown = event => {
+    const step = { ArrowLeft: [32, 0], ArrowRight: [-32, 0], ArrowUp: [0, 32], ArrowDown: [0, -32] }[event.key]
+    if (!step) return
+    event.preventDefault()
+    const { x, y, zoom } = slots.view
+    slots.setView({ x: x + step[0], y: y + step[1], zoom })
+  }
+  let drag
+  viewport.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary) return
+    viewport.setPointerCapture(event.pointerId)
+    const { x, y } = slots.view
+    drag = { x: event.clientX - x, y: event.clientY - y }
+  }
+  viewport.onpointermove = event => {
+    if (!viewport.hasPointerCapture(event.pointerId)) return
+    slots.setView({ x: event.clientX - drag.x, y: event.clientY - drag.y, zoom: slots.view.zoom })
+  }
+</script>
+</html>

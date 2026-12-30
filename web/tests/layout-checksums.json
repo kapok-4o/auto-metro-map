@@ -1,72 +1,32 @@
 {
-  "berlin": {
-    "classic": {
-      "map": "33190effbb5d4029",
-      "svg": "c24a302f837ef8f4"
-    },
-    "transit": {
-      "map": "e00ee0da6cd93f75",
-      "svg": "185f98122faf0f03"
-    }
-  },
   "chengdu": {
     "classic": {
-      "map": "128bfe2b1fd2932d",
-      "svg": "d3efb39c8049748e"
+      "map": "f8baad37a4fad328",
+      "svg": "485ae7aa0dbbbc9f"
     },
     "transit": {
-      "map": "d05e7701672943db",
-      "svg": "9d44e907dda49e09"
-    }
-  },
-  "guangzhou": {
-    "classic": {
-      "map": "849f8d04fbfaee05",
-      "svg": "cc7c846d5bf51f78"
-    },
-    "transit": {
-      "map": "b1f0b7ab4c89f3d7",
-      "svg": "23859d9d8d2ea2c6"
+      "map": "41a0fbbb352735e1",
+      "svg": "0dea8f8dfed50024"
     }
   },
   "london": {
     "classic": {
-      "map": "96ccb970bce1fe75",
-      "svg": "0d41519d90017793"
+      "map": "23a2322bb209e433",
+      "svg": "c85f881f4c36e17d"
     },
     "transit": {
-      "map": "5f7808587ceddb6a",
-      "svg": "012f33a78f332dbd"
+      "map": "ea32d42636cca15f",
+      "svg": "3b4769b16dccb03e"
     }
   },
-  "newyork": {
+  "tiny": {
     "classic": {
-      "map": "2e7c03be090d0d29",
-      "svg": "21a98683e813cdec"
+      "map": "eb09405e8a5d4b34",
+      "svg": "002a8c1ed5d1ef72"
     },
     "transit": {
-      "map": "4a67b7bff7cd5bbe",
-      "svg": "f387f9c02e44c813"
-    }
-  },
-  "paris": {
-    "classic": {
-      "map": "faa52ad861f235cb",
-      "svg": "26e27444907e293f"
-    },
-    "transit": {
-      "map": "eefda2806f0b063d",
-      "svg": "a6eaf1514696fc12"
-    }
-  },
-  "tokyo": {
-    "classic": {
-      "map": "d925b38c9da89d47",
-      "svg": "4301ffefcddf0d0f"
-    },
-    "transit": {
-      "map": "3c15f49d51b42bae",
-      "svg": "aa350fb50b92c579"
+      "map": "468adce7dec9c28b",
+      "svg": "aa09335a5f9c927f"
     }
   },
   "vienna": {

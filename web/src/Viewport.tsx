@@ -3,6 +3,8 @@ import type { Dispatch, KeyboardEvent, PointerEvent, SetStateAction } from 'reac
 import type { Locale } from './language.ts'
 import type { NewLine, Result } from './engine.ts'
 import { copy } from './copy.ts'
+import { stationSearch } from './locales.ts'
+import { StationSearch } from './StationSearch.tsx'
 import { transition } from './transition.ts'
 import { bounds, fit, fromGrid, gesture, pan, projection, reframe, toGrid, zoomAt } from './view.ts'
 import type { Point, View } from './view.ts'
@@ -23,6 +25,7 @@ type Props = {
   view: View
   setView: Dispatch<SetStateAction<View>>
   pick: (station: string | undefined, at: [number, number]) => void
+  lineAction?: () => void
 }
 
 function distance(a: Point, b: Point) {
@@ -45,8 +48,9 @@ function drawing(result: Result, geo: boolean, fixed?: string) {
   return svg
 }
 
-export function Viewport({ result, fixed, geo, draft, ready, title, locale, view, setView, pick }: Props) {
+export function Viewport({ result, fixed, geo, draft, ready, title, locale, view, setView, pick, lineAction }: Props) {
   const area = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
   const image = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fingers = useRef(new Map<number, Point>())
@@ -153,8 +157,15 @@ export function Viewport({ result, fixed, geo, draft, ready, title, locale, view
   }
 
   function keyDown(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.altKey && lineAction) {
+      event.preventDefault()
+      if (!event.repeat) lineAction()
+      return
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return
     switch (event.key) {
+      case '/': search.current?.focus(); break
       case '+': case '=': zoom(1.25); break
       case '-': zoom(0.8); break
       case '0': case 'Home': setView(fit); break
@@ -176,11 +187,11 @@ export function Viewport({ result, fixed, geo, draft, ready, title, locale, view
   const guide = ready ? stops.slice(-1) : stops.slice()
   if (cursor && guide.length) guide.push({ x: cursor.x + size.width / 2, y: cursor.y + size.height / 2 })
 
-  return <div ref={area} className="viewport" data-editing={!!draft} tabIndex={0} role="region"
+  const map = <div ref={area} className="viewport" data-editing={!!draft} tabIndex={0} role="region"
     aria-label={title} aria-describedby="hint" onKeyDown={keyDown} onPointerDown={start} onPointerMove={move}
     onPointerLeave={() => setCursor(undefined)} onPointerUp={end} onLostPointerCapture={event => fingers.current.delete(event.pointerId)}
     onPointerCancel={event => { fingers.current.delete(event.pointerId); tap.current = null }}>
-    <span className="sr" id="hint">{copy[locale].hint}</span>
+    <span className="sr" id="hint">{copy[locale].hint} {stationSearch[locale].map}</span>
     <div className="scene" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
       <div className="image" ref={image} />
       <canvas hidden ref={canvas} />
@@ -192,4 +203,10 @@ export function Viewport({ result, fixed, geo, draft, ready, title, locale, view
     {draft && stops.map(({ x, y }, i) =>
       <i key={i} className="waypoint" style={{ color: draft.color, left: x, top: y }} />)}
   </div>
+
+  return <>
+    {map}
+    <StationSearch input={search} result={result} locale={locale} editing={!!draft}
+      select={station => pick(station.id, station.at)} focusMap={() => area.current?.focus()} />
+  </>
 }

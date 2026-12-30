@@ -1,5 +1,7 @@
 //! Lays out a transit network as a schematic metro map.
 //!
+//! Call [`validate()`] to check input fields before layout. [`lay_out`] does not run this check.
+//!
 //! Every stage is a plain function, so a caller can stop early or replace one:
 //!
 //! 1. [`graph::build`] turns lines into a graph of stations, crossings and shared track.
@@ -9,10 +11,13 @@
 //! 5. [`order::bundle`] orders the lines that run side by side.
 //! 6. [`label::place`] finds room for the station names.
 //! 7. [`svg::render`] draws the result.
+#![cfg_attr(any(doc, doctest), doc = include_str!("../../../docs/rust-stages.md"))]
+#![cfg_attr(any(doc, doctest), doc = include_str!("../../../docs/rust-preview.md"))]
 
 mod continuation;
 pub mod graph;
 pub mod grow;
+mod hubs;
 pub mod label;
 pub mod math;
 pub mod model;
@@ -23,9 +28,11 @@ pub mod shape;
 pub mod space;
 pub mod svg;
 mod text;
+mod validate;
 pub mod water;
 
 pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options, Style};
+pub use validate::{validate, ValidationError, MAX_VALIDATION_ERRORS};
 
 /// A stable map and the indices needed to join it to the original input.
 /// Permuting the input only permutes the two lookup tables.
@@ -34,6 +41,7 @@ pub struct Layout {
     pub map: Map,
     pub report: quality::Report,
     /// Input station to map station. Platforms can share an index.
+    /// For a split stop this points to the first marker in its group.
     pub station_of: Vec<Option<usize>>,
     /// Input line to map line.
     pub line_of: Vec<usize>,
@@ -87,11 +95,31 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
     for s in &mut sorted.stations {
         [s.lon, s.lat] = coordinates.station(s);
     }
+    hubs::layout(&sorted, &graph, |graph| draw(network, &sorted, graph, options, &requests))
+}
+
+fn draw(
+    network: &Network,
+    sorted: &Network,
+    graph: &graph::Graph,
+    options: &Options,
+    requests: &[continuation::Request],
+) -> Result<Layout, LayoutError> {
     let natural = options.target_aspect_ratio.map(|_| Options { target_aspect_ratio: None, ..options.clone() });
     let natural_options = natural.as_ref().unwrap_or(options);
-    let targets = shape::plan(&graph, natural_options);
-    let routed = route::lay_out(&graph, &targets, natural_options)?;
-    let mut candidate = finish(&sorted, &graph, &routed, natural_options, &requests);
+    let mut targets = shape::plan(graph, natural_options);
+    let routed = route::lay_out(graph, &targets, natural_options)?;
+    let mut candidate = finish(sorted, graph, &routed, natural_options, requests);
+    if options.target_aspect_ratio.is_none() && requests.is_empty() {
+        let fit = |r: &route::Routed| choose_spacing(sorted, graph, r, options, requests);
+        route::refine_hops(graph, &mut candidate, fit);
+    }
+    if !graph.station_groups.is_empty() && candidate.report.hard_violations != 0 {
+        shape::separate_markers(graph, &mut targets);
+        if let Ok(other) = route::trial(graph, &targets, natural_options, 3) {
+            candidate.consider(choose_spacing(sorted, graph, &other, natural_options, requests));
+        }
+    }
     if candidate.report.hard_violations != 0 {
         return Err(LayoutError::Invalid(Box::new(candidate.report)));
     }
@@ -116,15 +144,22 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
         candidate.report.bends.saturating_add(1)
     };
     let (mut candidate, page) = if let Some(target) = options.target_aspect_ratio {
-        space::paper::fit(&sorted, &graph, options, &requests, candidate, target)
+        space::paper::fit(sorted, graph, options, requests, candidate, target)
     } else {
         let page = svg::page_details(&candidate.map, options.text_size, None);
         candidate.report.label_fill = page.label_fill(None);
         (candidate, page)
     };
-    space::compact::tighten(&sorted, &graph, options, &requests, &mut candidate, page, bend_limit);
+    let page = space::compact::tighten(sorted, graph, options, requests, &mut candidate, page, bend_limit);
+    space::compact::fit_names(sorted, graph, options, requests, &mut candidate, &page);
+    if options.target_aspect_ratio.is_none() && requests.is_empty() && candidate.report.labelled == candidate.report.stations {
+        space::compact::separate_tracks(sorted, graph, options, &mut candidate);
+        // Settle the spacing first. Names grow into the room it leaves.
+        space::compact::compact_intervals(sorted, graph, options, &mut candidate);
+        space::compact::enlarge::fit(sorted, graph, options, &mut candidate);
+    }
     if options.style == Style::Transit || options.bilingual {
-        label::restyle(&sorted, &graph, options, &mut candidate)?;
+        label::restyle(sorted, graph, options, &mut candidate)?;
     }
     let Candidate { mut map, report, .. } = candidate;
     if map.continuations.len() != requests.len() {
@@ -132,7 +167,7 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
     }
     map.label_coverage = (report.labelled < report.stations)
         .then_some(model::LabelCoverage { labelled: report.labelled, stations: report.stations });
-    map.water = water::place(&sorted, &graph, &map, options);
+    map.water = water::place(sorted, graph, &map, options);
 
     // All station nodes precede crossing nodes in a graph built from input.
     let mut station_of = Vec::with_capacity(sorted.stations.len());

@@ -12,6 +12,10 @@ pub(in crate::space) struct Tails {
 
 impl Tails {
     pub(in crate::space) fn new(graph: &Graph) -> Self {
+        Self { branches: Self::branches(graph, 2) }
+    }
+
+    pub(in crate::space) fn branches(graph: &Graph, min_hops: usize) -> Vec<Vec<usize>> {
         let mut adjacent = vec![Vec::new(); graph.nodes.len()];
         for (i, e) in graph.edges.iter().enumerate() {
             for &v in &e.ends {
@@ -47,12 +51,12 @@ impl Tails {
                 edge = next;
             }
             // A service without a junction has no anchored tail.
-            if adjacent[node].len() > 1 && path.len() > 2 {
+            if adjacent[node].len() > 1 && path.len() > min_hops {
                 path.reverse();
                 branches.push(path);
             }
         }
-        Self { branches }
+        branches
     }
 
     pub(super) fn compact(&self, graph: &Graph, centre: &Centre<'_>, targets: &mut [Point], options: &Options) {

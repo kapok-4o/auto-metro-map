@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>汀洲地铁 · 车厢站序屏</title>
+<style>
+  :root { background: #eff3f6; color: #122a40; font: 1rem/1.5 system-ui, sans-serif }
+  body { margin: 0 }
+  main { max-width: 70rem; margin: clamp(1.5rem, 7vh, 5rem) auto; padding: 0 clamp(.75rem, 3vw, 2rem) }
+  header { display: flex; align-items: center; gap: .8rem; margin-bottom: 1.8rem }
+  h1 { font-size: clamp(1.4rem, 4vw, 2rem); margin: 0; letter-spacing: .04em }
+  header span { margin-left: auto; font-weight: 650; color: #506175; letter-spacing: .09em }
+  p { margin: 1.3rem .25rem; color: #506175; font-size: .925rem; line-height: 1.8 }
+  .route-board { overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+  .route-board * { box-sizing: border-box }
+  .rb-controls { display: grid; grid-template-columns: 2fr 3fr 2.6fr auto; gap: 1rem; align-items: end; margin-bottom: 1.5rem }
+  .rb-controls label { min-width: 0; color: #506175; font-weight: 600; font-size: .875rem }
+  .route-board button, .route-board select {
+    cursor: pointer; color: #122a40; font: 600 1rem/1.4 system-ui, sans-serif; background: white;
+    border-radius: .55rem; border: 1px solid #bfccd7; min-height: 2.85rem; padding: .45rem .8rem;
+  }
+  .route-board select { display: block; width: 100%; margin-top: .35rem; text-overflow: ellipsis }
+  .rb-controls button { background: #122a40; color: white; border-color: transparent; padding-inline: 1.3rem }
+  .route-board button:disabled { opacity: .42; cursor: default }
+  .route-board :is(button, select):enabled:hover { border-color: var(--line); box-shadow: 0 0 0 1px var(--line) }
+  .route-board :focus-visible { outline: 3px solid #ed9218; outline-offset: 2px }
+  .rb-screen { background: white; border-radius: 1.25rem; box-shadow: 0 1rem 2rem #132d4310, 0 0 0 1px #132d4314; overflow: hidden }
+  .rb-summary { background: #11283f; color: #cbdae8; padding: 0 clamp(1rem, 4vw, 3rem) }
+  .rb-trip { display: grid; grid-template-columns: auto 1fr auto 1.5fr 1fr; align-items: center;
+    gap: clamp(1rem, 4vw, 3.5rem); padding: 2rem 0; font-weight: 550 }
+  .rb-line { background: var(--line); color: white; font: 750 2.6rem/1 system-ui;
+    border-radius: 1rem; padding: .8rem; min-width: 4.25rem; text-align: center; max-width: 7rem }
+  .rb-arrow { font-size: 2.8rem; line-height: 1; color: #87a1b7 }
+  .rb-trip strong { display: block; font-size: clamp(1.4rem, 3vw, 2.25rem); color: white; line-height: 1.3; margin-top: .35rem }
+  .rb-trip [data-next] { color: #ffda68; font-size: clamp(1.7rem, 4vw, 3rem) }
+  .rb-trip div:last-child { border-left: 1px solid #44596d; padding-left: 2rem }
+  .rb-connections { display: flex; align-items: center; gap: 1rem; min-height: 4.6rem; padding: 1rem 0;
+    border-top: 1px solid #354b60; font-size: .925rem; white-space: nowrap }
+  [data-transfers] { display: flex; gap: .55rem; flex-wrap: wrap; color: white; white-space: normal }
+  [data-transfers] span { background: white; border-radius: .3rem; color: #122a40; font-weight: 650;
+    padding: .25rem .65rem; border-left: .45rem solid }
+  .route-board ol { display: flex; list-style: none; padding: 0; margin: 2.1rem 1rem }
+  .route-board li { flex: 1; min-width: 0; position: relative }
+  .route-board li + li::before { content: ''; position: absolute; left: -50%; top: 1.75rem; width: 100%;
+    height: .4rem; background: var(--line); pointer-events: none }
+  .route-board li:has([data-state=passed], [data-state=current])::before { background: #c3cfd8 }
+  .route-board li.rb-gap::before { content: '···'; background: none; text-align: center; color: #647689;
+    font: 800 1.25rem/.4rem system-ui; letter-spacing: .13rem }
+  .route-board li button { display: flex; flex-direction: column; align-items: center; gap: .3rem;
+    padding: .7rem .25rem; width: 100%; border: 0; background: transparent }
+  .route-board li button:enabled:hover { background: #132d4308; box-shadow: none }
+  .route-board li span { position: relative; z-index: 1; display: grid; place-items: center; background: white;
+    border: .22rem solid var(--line); border-radius: 50%; width: 2.5rem; height: 2.5rem; margin-bottom: .65rem }
+  .route-board li b { font-size: 1.13rem }
+  .route-board li small { font: 600 .82rem ui-monospace, monospace; color: #637487 }
+  .route-board li em { font: 550 .8rem/1.6 system-ui; color: #56687b; padding: 0 .55rem; margin-top: .4rem }
+  .route-board [data-state=passed] :is(span, b) { color: #637487; border-color: #c3cfd8 }
+  .route-board [data-state=passed] span { background: #e6edf2 }
+  .route-board [aria-current] span { color: white; background: var(--line); box-shadow: 0 0 0 3px white, 0 0 0 6px var(--line) }
+  .route-board [aria-current] em { background: #11283f; color: white; border-radius: 1rem }
+  .rb-pages:not([hidden]) { border-top: 1px solid #dde4eb; display: flex; justify-content: center; gap: 1.5rem;
+    align-items: center; padding: .85rem .5rem; font-weight: 650 }
+  @media (max-width: 48rem) {
+    main { margin-block: 1.25rem }
+    header { margin-bottom: 1rem }
+    .rb-controls { grid-template-columns: 1fr auto; gap: .75rem; margin-bottom: 1rem }
+    .rb-controls label:nth-child(-n+2) { grid-column: 1 / -1 }
+    .rb-controls button { padding-inline: .65rem }
+    .rb-trip { grid-template-columns: 1fr auto 1fr; gap: 1rem .5rem; padding: 1rem 0; font-size: .9rem }
+    .rb-line { min-width: 2rem; width: fit-content; font-size: 1.2rem; border-radius: .45rem; padding: .45rem }
+    .rb-trip div:last-child { grid-area: 1 / 2 / 2 / 4; border: 0; padding: 0; text-align: right }
+    .rb-trip [data-terminal] { display: inline; margin-left: .6rem; font-size: 1.2rem }
+    .rb-trip div:first-of-type { grid-column: 1 }
+    .rb-arrow { font-size: 1.75rem }
+    .rb-connections { gap: .65rem; font-size: .85rem }
+    .route-board ol { margin: 1.4rem .5rem }
+    .rb-pages:not([hidden]) { gap: .8rem }
+  }
+</style>
+<main>
+  <header>
+    <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="11" fill="#007965"/>
+      <path d="M12 32V8m0 22C12 17 28 24 28 8" stroke="white" stroke-width="4" fill="none"/>
+      <circle cx="12" cy="27" r="5" fill="#ffda68"/>
+    </svg>
+    <h1>车厢站序屏</h1>
+    <span>汀洲地铁</span>
+  </header>
+  <section id="board" aria-label="列车停靠信息"></section>
+  <p>点击站名可选择当前站。切换路径时，若从起点到当前站的停靠顺序有变，请重新选择当前站。</p>
+</main>
+<script type="module">
+  import { mountRouteBoard } from '../src/widgets/route-board.js'
+
+  const stops = [
+    ['J01', '西塘'], ['J02', '书院'], ['J03', '临江门'], ['J04', '榕桥'], ['J05', '灯市'],
+    ['J06', '江心洲'], ['J07', '海棠路'], ['J08', '东港'], ['J09', '海洋馆'],
+    ['J10', '榕桥'], ['J11', '石滩'], ['J12', '南站'], ['R01', '钟楼'], ['R02', '柳岸'],
+    ['S01', '松岭'], ['S02', '山前'], ['S03', '山顶'],
+  ]
+  const network = {
+    name: '汀洲地铁',
+    stations: stops.map(([id, name], i) => ({ id, name, lon: 120 + i / 100, lat: 30 })),
+    lines: [
+      { id: 'J', short: '1', name: '江湾线', color: '#007965', paths: [
+        ['J01', 'J02', 'J03', 'J04', 'J05', 'J06', 'J07', 'J08', 'J09'],
+        ['J01', 'J02', 'J03', 'J10', 'J11', 'J12'],
+        ['J01', 'J02', 'J03', 'J06', 'J08', 'J09'],
+      ] },
+      { id: 'R', short: '2', name: '环城线', color: '#be4826', paths: [
+        ['J03', 'R01', 'J04', 'R02', 'J03'],
+      ] },
+      { id: 'S', short: '3', name: '山麓线', color: '#684bb1', paths: [
+        ['S01', 'S02', 'S03', 'S02', 'J10'],
+      ] },
+    ],
+    links: [['S02', 'J04']],
+  }
+  mountRouteBoard(document.querySelector('#board'), network, {
+    lineId: 'J', pathIndex: 0, stopIndex: 2,
+    pathNames: { J: ['普通车', '支线', '快车'], R: ['环行'], S: ['折返'] },
+  })
+</script>
+</html>

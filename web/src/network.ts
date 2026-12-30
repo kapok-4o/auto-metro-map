@@ -27,10 +27,25 @@ export type Network = {
   water?: Water[]
 }
 
-export type Problem = {
+export type Problem = { field: string } & ({
   code: 'json' | 'object' | 'list' | 'string' | 'duplicate' | 'coordinate' | 'color' |
-    'mode' | 'water' | 'unknown' | 'pair' | 'empty' | 'read' | 'engine' | 'layout' | 'route' | 'replay' | 'export' | 'single'
-  field: string
+    'mode' | 'water' | 'unknown' | 'pair' | 'empty' | 'read' | 'engine' | 'layout' | 'route' | 'replay' | 'export' | 'single' |
+    'hub' | 'split' |
+    'invalid_aspect_ratio' | 'invalid_label_scales' | 'invalid_cut' | 'no_layout'
+  count?: never
+  directions?: number
+} | {
+  code: 'missing_stations' | 'geometry'
+  count: number
+})
+
+export function firstUnservedStation(network: Network) {
+  const served = new Set<string>()
+  for (const line of network.lines) {
+    for (const path of line.paths) for (const id of path) served.add(id)
+  }
+  const index = network.stations.findIndex(station => !served.has(station.id))
+  return index < 0 ? '' : `stations[${index}]`
 }
 
 function fail(code: Problem['code'], field = ''): never {

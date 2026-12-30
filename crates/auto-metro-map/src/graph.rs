@@ -12,12 +12,20 @@ pub struct Graph {
     pub edges: Vec<Edge>,
     /// Walking transfers between distinct nodes, in canonical order.
     pub links: Vec<[usize; 2]>,
+    /// Chains of markers for a single stop, populated during layout.
+    pub station_groups: Vec<Vec<usize>>,
     /// Node for each entry in [`Network::stations`]. Merged platforms share a
     /// node. Stations with no scheduled stops have no node.
     pub node_of: Vec<Option<usize>>,
 }
 
 impl Graph {
+    // Pair searches and repeated label/track scans are quadratic. Bound
+    // the extra work on a full layout, including its spacing retries.
+    pub(crate) fn local_refinements(&self) -> bool {
+        self.node_of.len() <= 80
+    }
+
     /// Collapse only platforms that this graph actually merged. Keep
     /// unused stations and unknown calls visible to the independent checks.
     pub(crate) fn physical_stops(&self, network: &Network) -> Option<(Network, Graph)> {
@@ -44,7 +52,7 @@ impl Graph {
         for (v, node) in graph.nodes.iter_mut().enumerate() {
             if let Some(index) = &mut node.station {
                 *index = *ids.get(&network.stations.get(*index)?.id)?;
-                graph.node_of[*index] = Some(v);
+                graph.node_of[*index].get_or_insert(v);
             }
         }
         let replace = |id: &mut String| {
@@ -310,7 +318,7 @@ fn station_graph(network: &Network, coordinates: Coordinates) -> Result<Graph, E
         follow_locals(&nodes, line_paths, line, &mut tracks);
     }
     share_tracks(&nodes, paths, &mut tracks);
-    Ok(Graph { nodes, links, node_of, edges: edges(tracks) })
+    Ok(Graph { nodes, links, node_of, edges: edges(tracks), station_groups: Vec::new() })
 }
 
 fn services(network: &Network, coordinates: Coordinates) -> Result<Services, Error> {
@@ -656,29 +664,97 @@ impl Crossings {
 const MAX_CROSSINGS: usize = 4096;
 const MAX_TRACKS: usize = 32_768;
 
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: Point,
+    max: Point,
+}
+
+impl Bounds {
+    fn overlaps(self, other: Self) -> bool {
+        (0..2).all(|k| self.min[k] <= other.max[k] && other.min[k] <= self.max[k])
+    }
+}
+
+// Search along the wider axis. Skip a prefix only if its furthest end
+// falls short of the query. An earlier track can span many shorter ones.
+fn crossing_candidates(graph: &Graph) -> impl Iterator<Item = [usize; 2]> {
+    let mut min = [f64::INFINITY; 2];
+    let mut max = [f64::NEG_INFINITY; 2];
+    let bounds: Vec<_> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            let [a, b] = edge.ends.map(|n| graph.nodes[n].at);
+            let bounds = Bounds { min: [a[0].min(b[0]), a[1].min(b[1])], max: [a[0].max(b[0]), a[1].max(b[1])] };
+            for k in 0..2 {
+                min[k] = min[k].min(bounds.min[k]);
+                max[k] = max[k].max(bounds.max[k]);
+            }
+            bounds
+        })
+        .collect();
+    let axis = usize::from(max[1] - min[1] > max[0] - min[0]);
+    let mut order: Vec<_> = (0..bounds.len()).collect();
+    order.sort_unstable_by(|&i, &j| bounds[i].min[axis].total_cmp(&bounds[j].min[axis]));
+    let mut end = f64::NEG_INFINITY;
+    let prefix: Vec<_> = order
+        .iter()
+        .map(|&i| {
+            end = end.max(bounds[i].max[axis]);
+            end
+        })
+        .collect();
+
+    // Crossing IDs and the representative of nearby crossings depend on
+    // discovery order. Only buffer one row, even for dense networks.
+    (0..bounds.len()).flat_map(move |i| {
+        let a = bounds[i];
+        let start = prefix.partition_point(|&end| end < a.min[axis]);
+        let mut neighbours = Vec::new();
+        for &j in &order[start..] {
+            if bounds[j].min[axis] > a.max[axis] {
+                break;
+            }
+            if j > i && a.overlaps(bounds[j]) {
+                neighbours.push(j);
+            }
+        }
+        neighbours.sort_unstable();
+        neighbours.into_iter().map(move |j| [i, j])
+    })
+}
+
 fn split_crossings(graph: &mut Graph) -> Result<(), Error> {
+    split_crossings_with(graph, crossing_candidates)
+}
+
+fn split_crossings_with<I: IntoIterator<Item = [usize; 2]>>(
+    graph: &mut Graph,
+    candidates: impl FnOnce(&Graph) -> I,
+) -> Result<(), Error> {
     let mut budget = MAX_TRACKS.checked_sub(graph.edges.len()).ok_or(Error::NoLayout)?;
     let stations = graph.nodes.len();
     let mut crossings = Crossings::default();
     let mut cuts = vec![BTreeMap::new(); graph.edges.len()];
-    for (i, edge) in graph.edges.iter().enumerate() {
+    for [i, j] in candidates(graph) {
+        let edge = &graph.edges[i];
+        let other = &graph.edges[j];
         let [a, b] = edge.ends;
-        for (j, other) in graph.edges.iter().enumerate().skip(i + 1) {
-            let [c, d] = other.ends;
-            if edge.ends.contains(&c) || edge.ends.contains(&d) {
-                continue;
+        let [c, d] = other.ends;
+        if edge.ends.contains(&c) || edge.ends.contains(&d) {
+            continue;
+        }
+        let [p, q, r, s] = [a, b, c, d].map(|n| graph.nodes[n].at);
+        if let Some((t, u, at)) = intersection(p, q, r, s) {
+            let n = crossings.node(&mut graph.nodes, at);
+            if graph.nodes.len() - stations > MAX_CROSSINGS {
+                return Err(Error::NoLayout);
             }
-            let [p, q, r, s] = [a, b, c, d].map(|n| graph.nodes[n].at);
-            if let Some((t, u, at)) = intersection(p, q, r, s) {
-                let n = crossings.node(&mut graph.nodes, at);
-                if graph.nodes.len() - stations > MAX_CROSSINGS {
-                    return Err(Error::NoLayout);
-                }
-                for (edge, fraction) in [(i, t), (j, u)] {
-                    if let std::collections::btree_map::Entry::Vacant(cut) = cuts[edge].entry(n) {
-                        budget = budget.checked_sub(1).ok_or(Error::NoLayout)?;
-                        cut.insert(fraction);
-                    }
+            for (edge, fraction) in [(i, t), (j, u)] {
+                if let std::collections::btree_map::Entry::Vacant(cut) = cuts[edge].entry(n) {
+                    budget = budget.checked_sub(1).ok_or(Error::NoLayout)?;
+                    cut.insert(fraction);
                 }
             }
         }
@@ -740,6 +816,160 @@ mod tests {
         let paths = net.lines.drain(..).flat_map(|line| line.paths).collect();
         net.lines.push(Line { id: "0".into(), paths, ..Line::default() });
         net
+    }
+
+    fn path(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).into()).collect()
+    }
+
+    #[test]
+    fn path_order_treats_overflowing_suffixes_as_unnumbered() {
+        let overflow = path(&["A18446744073709551616", "B"]);
+        let numbered = path(&["A2", "B"]);
+        assert_eq!(path_order(&overflow, &numbered), std::cmp::Ordering::Less);
+    }
+
+    #[test]
+    fn path_order_breaks_ties_by_run_number_then_ids() {
+        let ranked = [
+            path(&["Z9", "Z1", "Z2"]), // Length beats a consecutive start.
+            path(&["Z009", "Z010"]),
+            path(&["A10", "A11"]),
+            path(&["Z", "Z1"]),
+            path(&["A01", "A9"]),
+            path(&["A1", "A3"]),
+            path(&["A1", "B2"]), // A change of series breaks the run.
+            path(&["A2", "B10"]),
+            path(&["A2", "B2"]), // Same start: compare the remaining IDs lexically.
+            path(&["A10", "A9"]),
+            path(&["A18446744073709551615", "A0"]), // Adding one must not wrap.
+        ];
+        for (i, a) in ranked.iter().enumerate() {
+            for (j, b) in ranked.iter().enumerate() {
+                assert_eq!(path_order(a, b), i.cmp(&j), "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn path_order_is_antisymmetric_and_transitive_on_a_small_set() {
+        let ids = ["A", "A0", "A01", "A1", "A2", "B2", "A18446744073709551616"];
+        let mut paths = vec![Vec::new()];
+        for a in ids {
+            paths.push(path(&[a]));
+            for b in ids {
+                paths.push(path(&[a, b]));
+            }
+        }
+
+        for a in &paths {
+            for b in &paths {
+                let ab = path_order(a, b);
+                assert_eq!(ab, path_order(b, a).reverse(), "{a:?} vs {b:?}");
+                assert_eq!(ab.is_eq(), a == b);
+                for c in &paths {
+                    if ab.is_le() && path_order(b, c).is_le() {
+                        assert!(path_order(a, c).is_le(), "{a:?} <= {b:?} <= {c:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn check_ordered_paths(expected: &[Vec<String>]) {
+        let mut line = Line { paths: expected.to_vec(), ..Line::default() };
+        let expected = expected.iter().collect::<Vec<_>>();
+        for _ in 0..line.paths.len() {
+            line.paths.rotate_left(1);
+            assert_eq!(ordered_paths(&line), expected);
+        }
+        line.paths.reverse();
+        assert_eq!(ordered_paths(&line), expected);
+    }
+
+    #[test]
+    fn ordered_paths_requires_three_paths_and_multiple_fully_numbered_series_to_regroup() {
+        let longest = path(&["A1", "A2", "A30"]);
+        check_ordered_paths(&[longest.clone(), path(&["B3", "B4"])]);
+        check_ordered_paths(&[longest.clone(), path(&["A3", "A4"]), path(&["A5", "A6"])]);
+        for end in ["B", "B18446744073709551616"] {
+            check_ordered_paths(&[longest.clone(), path(&["B3", "B4"]), path(&["B5", end])]);
+        }
+    }
+
+    #[test]
+    fn ordered_paths_visits_each_departure_and_an_alternate_before_short_turns() {
+        // Order departures by the main path's highest number (5, 8, 8), then by ID.
+        check_ordered_paths(&[
+            path(&["B3", "B4", "B5"]),
+            path(&["B3", "B90"]),
+            path(&["A1", "A2", "A8", "A3"]),
+            path(&["A1", "A5", "A7"]),
+            path(&["C0", "C1", "C8"]),
+            // Remaining branches stay grouped by departure. Prefer unused ends,
+            // then longer paths, then descending terminal IDs.
+            path(&["B3", "B1", "B5"]),
+            path(&["A1", "A4", "A6"]),
+            path(&["A1", "A9"]),
+            path(&["A1", "A4", "A5", "B90"]),
+            path(&["A1", "A4", "B5"]),
+            path(&["A1", "A4", "A3"]),
+        ]);
+    }
+
+    #[test]
+    fn reordering_branches_preserves_platform_representatives_and_edge_services() {
+        let mut net = network(&[[0., 0.], [30., 0.], [300., 0.], [600., 0.], [600., 150.], [600., -150.]], &[]);
+        for (station, id) in net.stations.iter_mut().zip(["A1", "B1", "A2", "B4", "A8", "A9"]) {
+            station.id = id.into();
+        }
+        net.stations[0].name = "Hub".into();
+        net.stations[1].name = "Hub".into();
+
+        // The B1 departure ranks first across series, even though A1 starts a
+        // consecutive run. The second line calls at both platforms in succession.
+        let branches = [path(&["A1", "A2", "A8"]), path(&["A1", "A2", "A9"]), path(&["B1", "A2", "B4"])];
+        net.lines = vec![
+            Line { id: "1".into(), ..Line::default() },
+            Line { id: "2".into(), paths: vec![path(&["A1", "B1", "A2", "A9"])], ..Line::default() },
+        ];
+
+        let check = |net: &Network| {
+            let graph = build(net).unwrap();
+            let id = |node: usize| net.stations[graph.nodes[node].station.unwrap()].id.as_str();
+            for (station, node) in net.stations.iter().zip(&graph.node_of) {
+                let expected = if station.name == "Hub" { "B1" } else { &station.id };
+                assert_eq!(id(node.unwrap()), expected, "platform {}", station.id);
+            }
+
+            let mut edges = Vec::new();
+            for edge in &graph.edges {
+                let mut ends = edge.ends.map(id);
+                ends.sort();
+                let mut lines = edge.lines.iter().map(|&i| net.lines[i].id.as_str()).collect::<Vec<_>>();
+                lines.sort();
+                edges.push((ends, lines));
+            }
+            edges.sort();
+            assert_eq!(
+                edges,
+                [
+                    (["A2", "A8"], vec!["1"]),
+                    (["A2", "A9"], vec!["1", "2"]),
+                    (["A2", "B1"], vec!["1", "2"]),
+                    (["A2", "B4"], vec!["1"]),
+                ]
+            );
+        };
+
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            net.lines[0].paths = order.map(|i| branches[i].clone()).to_vec();
+            check(&net);
+            net.stations.reverse();
+            net.lines.reverse();
+            check(&net);
+            net.lines.reverse();
+        }
     }
 
     #[test]
@@ -846,6 +1076,104 @@ mod tests {
         let graph = build(&net).unwrap();
         assert_eq!(graph.nodes.len(), 6);
         assert_eq!(graph.edges.len(), 4);
+    }
+
+    fn segments(tracks: impl IntoIterator<Item = [Point; 2]>) -> Graph {
+        let mut graph = Graph::default();
+        for ends in tracks {
+            let a = graph.nodes.len();
+            graph.nodes.extend(ends.map(|at| Node { at, ..Node::default() }));
+            graph.edges.push(Edge { ends: [a, a + 1], lines: vec![graph.edges.len()] });
+        }
+        graph
+    }
+
+    fn compare_with_naive(mut graph: Graph, expected: Result<(), Error>) -> Graph {
+        let mut naive = graph.clone();
+        let result = split_crossings_with(&mut naive, |g| {
+            let count = g.edges.len();
+            (0..count).flat_map(move |i| (i + 1..count).map(move |j| [i, j]))
+        });
+        assert_eq!(result, expected);
+        assert_eq!(split_crossings(&mut graph), result);
+        assert_eq!(graph.nodes.len(), naive.nodes.len());
+        for (node, reference) in graph.nodes.iter().zip(naive.nodes) {
+            assert_eq!(node.at.map(f64::to_bits), reference.at.map(f64::to_bits));
+        }
+        assert_eq!(graph.edges.len(), naive.edges.len());
+        for (edge, reference) in graph.edges.iter().zip(naive.edges) {
+            assert_eq!(edge.ends, reference.ends);
+            assert_eq!(edge.lines, reference.lines);
+        }
+        graph
+    }
+
+    #[test]
+    fn crossing_scan_matches_naive_splitting_for_edge_cases() {
+        let graph = segments([
+            [[-10., 0.], [10., 0.]],
+            [[0., -10.], [0., 10.]],
+            [[-10., -10.], [10., 10.]], // Three tracks at the origin.
+            [[5., 0.], [5., 3.]],       // Endpoint touch.
+            [[6., 0.], [12., 0.]],      // Collinear overlap.
+            [[100., 0.], [200., 0.]],
+            [[200. - 2e-8, -1.], [200. - 2e-8, 1.]], // Just inside the endpoint tolerance.
+            [[100. + 5e-9, -1.], [100. + 5e-9, 1.]], // Too close to split.
+        ]);
+        let stations = graph.nodes.len();
+        let split = compare_with_naive(graph, Ok(()));
+        assert_eq!(split.nodes.len(), stations + 2);
+        assert_eq!(split.edges.len(), 13);
+    }
+
+    #[test]
+    fn crossing_candidates_keep_pair_order_on_both_axes() {
+        for vertical in [false, true] {
+            let mut graph = segments([
+                [[100., 0.], [-100., 0.]],
+                [[80., -10.], [80., 10.]],
+                [[-80., -10.], [-80., 10.]],
+                [[80., -5.], [70., 5.]],
+            ]);
+            if vertical {
+                for node in &mut graph.nodes {
+                    node.at.swap(0, 1);
+                }
+            }
+            assert_eq!(crossing_candidates(&graph).collect::<Vec<_>>(), [[0, 1], [0, 2], [0, 3], [1, 3]]);
+            compare_with_naive(graph, Ok(()));
+        }
+    }
+
+    #[test]
+    fn sparse_network_only_intersects_neighbours() {
+        let groups = (0..2048).flat_map(|i| {
+            let x = f64::from(i % 64) * 1000.;
+            let y = f64::from(i / 64) * 1000.;
+            [[[x, y], [x + 100., y + 100.]], [[x, y + 100.], [x + 100., y]]]
+        });
+        let graph = segments(groups.clone());
+        assert!(crossing_candidates(&graph).eq((0..2048).map(|i| [2 * i, 2 * i + 1])));
+        compare_with_naive(segments(groups.take(256)), Ok(()));
+    }
+
+    #[test]
+    fn crossing_scan_respects_crossing_and_track_limits() {
+        let grid = (1..=64).flat_map(|i| {
+            let d = f64::from(i) * 10.;
+            [[[0., d], [650., d]], [[d, 0.], [d, 650.]]]
+        });
+        let graph = segments(grid.clone());
+        let stations = graph.nodes.len();
+        assert_eq!(compare_with_naive(graph, Ok(())).nodes.len(), stations + MAX_CROSSINGS);
+        compare_with_naive(segments(grid.chain([[[5., 0.], [5., 20.]]])), Err(Error::NoLayout));
+
+        // The first pair requires two cuts, but there is only room for one.
+        let mut graph = segments([[[0., 0.], [10., 10.]], [[0., 10.], [10., 0.]]]);
+        graph.edges.resize(MAX_TRACKS - 1, Edge { ends: [0, 1], lines: vec![] });
+        compare_with_naive(graph.clone(), Err(Error::NoLayout));
+        graph.edges.resize(MAX_TRACKS + 1, Edge::default());
+        assert_eq!(split_crossings(&mut graph), Err(Error::NoLayout));
     }
 
     #[test]
@@ -1118,6 +1446,7 @@ mod tests {
             let merged = served.len() - input.nodes.len();
             // Count each undirected direct track once, even for return services.
             let before = station_graph(&net, Coordinates::new(&net)).unwrap();
+            compare_with_naive(before.clone(), Ok(()));
             let rerouted = input.tracks.len() - before.edges.len();
             let remaining = remaining_skips(&net, &input, &before);
             let start = Instant::now();

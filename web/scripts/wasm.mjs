@@ -3,7 +3,11 @@ import { copyFileSync } from 'node:fs'
 
 const root = new URL('../../', import.meta.url)
 const target = 'wasm32-unknown-unknown'
-execFileSync('cargo', ['build', '--release', '--target', target, '-p', 'auto-metro-map-wasm'], {
+execFileSync('cargo', [
+  'build', '--locked', '--release', '--target', target, '-p', 'auto-metro-map-wasm',
+  // Panic locations in the published module must not contain local dependency paths.
+  '--config', 'profile.release.trim-paths="all"',
+], {
   cwd: root,
   stdio: 'inherit',
 })

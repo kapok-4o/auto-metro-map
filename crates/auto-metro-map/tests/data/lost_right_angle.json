@@ -1,0 +1,63 @@
+{
+  "name": "Lost right angle",
+  "attribution": "© OpenStreetMap contributors, ODbL",
+  "stations": [
+    {
+      "id": "s34",
+      "name": "青岚湖西广场",
+      "lon": 112.70867,
+      "lat": 37.79763,
+      "names": {
+        "en": "Qinglanhuxi Xifengguangcha",
+        "zh-Hans": "青岚湖西广场"
+      }
+    },
+    {
+      "id": "s35",
+      "name": "竹溪港",
+      "lon": 112.71721,
+      "lat": 37.79763,
+      "names": {
+        "en": "Zhuxigang",
+        "zh-Hans": "竹溪港"
+      }
+    },
+    {
+      "id": "s36",
+      "name": "星河巷",
+      "lon": 112.7233,
+      "lat": 37.79253,
+      "names": {
+        "en": "Xinghexiang",
+        "zh-Hans": "星河巷"
+      }
+    },
+    {
+      "id": "s37",
+      "name": "圆影",
+      "lon": 112.72323,
+      "lat": 37.77839,
+      "names": {
+        "en": "Yuanying",
+        "zh-Hans": "圆影"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "1",
+      "name": "Line 1",
+      "short": "1",
+      "color": "#0A5FD1",
+      "paths": [
+        [
+          "s34",
+          "s35",
+          "s36",
+          "s37"
+        ]
+      ]
+    }
+  ],
+  "links": []
+}

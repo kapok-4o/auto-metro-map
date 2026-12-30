@@ -3,11 +3,26 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 
+test('the bundled networks match the four public examples byte for byte', () => {
+  const assets = new URL('../dist/assets/', import.meta.url)
+  const networks = readdirSync(assets).filter(file => file.endsWith('.json'))
+  const cities = ['chengdu', 'london', 'tiny', 'vienna']
+  assert.equal(networks.length, cities.length)
+  for (const city of cities) {
+    const file = networks.find(file => file.startsWith(city + '-'))
+    assert.ok(file, `missing bundled example: ${city}`)
+    const original = readFileSync(new URL(`../../examples/${city}.json`, import.meta.url))
+    assert.ok(readFileSync(new URL(file, assets)).equals(original), city)
+  }
+})
+
 test('the published worker loads sibling assets and previews a line without changing the source', async t => {
   const dist = new URL('../dist/', import.meta.url)
   const assets = new URL('assets/', dist)
   const files = readdirSync(assets)
   const asset = name => new URL(files.find(f => f.startsWith(name + '-')), assets)
+  const wasm = readFileSync(asset('metro'))
+  assert.ok(!wasm.includes('registry/src/'), 'local dependency path in the published module')
   const html = readFileSync(new URL('index.html', dist), 'utf8')
   assert.match(html, /src="\.\/assets\//)
   const thumbnail = /<img id="startup-map" src="([^"]+)"/.exec(html)

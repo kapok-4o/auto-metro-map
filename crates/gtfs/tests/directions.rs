@@ -83,6 +83,86 @@ fn remove_direction_tokens_before_looking_for_a_shared_prefix() {
     assert_eq!(net.lines[0].name, "Coast Line");
 }
 
+fn assert_merged_name(first: &str, second: &str, expected: &str) {
+    let net = network(&[
+        (&format!("one,a,1,112233,{first},{first}"), &["ABC"]),
+        (&format!("two,a,1,112233,{second},{second}"), &["CBA"]),
+    ]);
+    assert_eq!(net.lines.len(), 1, "{first} / {second}");
+    assert_eq!(net.lines[0].short, expected, "{first} / {second}");
+    assert_eq!(net.lines[0].name, expected, "{first} / {second}");
+}
+
+#[test]
+fn strip_only_complete_direction_tokens_after_a_separator() {
+    // Identical names leave no difference for common-prefix matching to trim.
+    for (name, expected) in [
+        ("Coast (nE)", "Coast"),
+        ("Coast[Nw]", "Coast"),
+        ("湖线（sB）", "湖线"),
+        ("Bay – NoRtHeAsTbOuNd", "Bay"),
+        ("Bay—SW", "Bay"),
+        ("Bay-Wb", "Bay"),
+        ("Loop_CCW", "Loop"),
+        ("Loop/Cw", "Loop"),
+        ("Port:Inbound", "Port"),
+        ("Port | OUT", "Port"),
+        ("Metro Northbound", "Metro"),
+        ("MetroNorthbound", "MetroNorthbound"),
+        ("MetroNE", "MetroNE"),
+        ("Queens", "Queens"),
+        ("Northwest", "Northwest"),
+        ("Bay-Westlake", "Bay-Westlake"),
+        ("West End (Local)", "West End (Local)"),
+        ("Loop (NW) Express", "Loop (NW) Express"),
+        ("Port [IN2]", "Port [IN2]"),
+    ] {
+        assert_merged_name(name, name, expected);
+    }
+}
+
+#[test]
+fn a_complete_word_can_also_start_a_longer_name() {
+    let net = network(&[
+        ("one,a,1,112233,Park (N),Green Parkway — Northbound", &["ABC"]),
+        ("two,a,1,112233,Parkway (S),Green Park — Southbound", &["CBA"]),
+    ]);
+    assert_eq!(net.lines.len(), 1);
+    assert_eq!(net.lines[0].short, "Park");
+    assert_eq!(net.lines[0].name, "Green Park");
+}
+
+#[test]
+fn shared_prefixes_keep_whole_characters_and_fall_back_to_the_original_name() {
+    for (first, second, expected) in [
+        ("湖线東京新宿", "湖线東京渋谷", "湖线東京"),
+        ("東京線A", "東京線B", "東京線"),
+        ("湖线 Café Central", "湖线 Café Centre", "湖线 Café"),
+        ("München Süd – Park", "München Süd – Pier", "München Süd"),
+        ("Étoile (NE)", "东京（SW）", "Étoile (NE)"),
+        ("Docks-N", "Downtown-S", "Docks-N"),
+    ] {
+        assert_merged_name(first, second, expected);
+    }
+}
+
+#[test]
+fn swapping_later_directions_preserves_names_id_and_path_order() {
+    // Each later route shortens a different field. The first route ranks D ahead of C.
+    let first = ("out,a,1,112233,River Park (N),東京 Café 中央線—NE", &["ABD", "ABD", "ABC"][..]);
+    let back = ("back,a,1,112233,River Park (S),東京 Café 西線—NW", &["CBA", "DBA", "CBA"][..]);
+    let extra = ("extra,a,1,112233,River Pier (E),東京 Café 中央線—SW", &["ABC", "ABD"][..]);
+    for rows in [[first, back, extra], [first, extra, back]] {
+        let net = network(&rows);
+        assert_eq!(net.lines.len(), 1);
+        let line = &net.lines[0];
+        assert_eq!(line.id, "out");
+        assert_eq!(line.short, "River");
+        assert_eq!(line.name, "東京 Café");
+        assert_eq!(line.paths, [["A", "B", "D"], ["A", "B", "C"]]);
+    }
+}
+
 #[test]
 fn matching_initials_do_not_make_a_station_name() {
     let net = network(&[

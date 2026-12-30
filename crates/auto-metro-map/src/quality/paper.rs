@@ -57,8 +57,8 @@ impl<'a> Centre<'a> {
     }
 
     pub(crate) fn measure(&self, map: &Map, size: Point) -> PaperMetrics {
-        let placed: BTreeMap<_, _> = map.stations.iter().enumerate().map(|(i, s)| (i, s.at)).collect();
-        let runs = runs(map, &line_indices(None, map), &Lines::new(), &placed, &mut Report::default());
+        let placed = map.stations.iter().enumerate().filter(|(_, s)| super::valid(s.at)).map(|(i, s)| (i, s.at)).collect();
+        let runs = runs(map, &line_indices(None, map), &Lines::new(), placed, &mut Report::default());
         let mut lengths = BTreeMap::<_, f64>::new();
         for run in runs {
             let Some(hop) = run.hop() else { continue };

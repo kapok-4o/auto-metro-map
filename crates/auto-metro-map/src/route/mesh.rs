@@ -69,6 +69,7 @@ pub(super) struct Junction {
     pub(super) ends: Vec<End>,
     pub(super) crossing: bool,
     pub(super) terminal: bool,
+    pub(super) elbow: bool,
     pub(super) align_first: bool,
     pub(super) returns: [u8; 8],
     pub(super) through: [u8; 8],
@@ -78,9 +79,44 @@ pub(super) struct Junction {
     pub(super) allowed: [u8; 8],
 }
 
+// On an open line a single long approach can set the bearing of the
+// whole chain, even reversing the stops beyond it. Keep the join if
+// the approach outweighs the rest and turns by more than one octant.
+fn elbow(g: &Graph, nodes: &[usize]) -> Option<usize> {
+    let last = nodes.len() - 1;
+    // On a short independent chain, pivot_tail can check every hop and
+    // the new segment against nearby track. Splitting it here would hide
+    // the far terminus from that check and let refinement undo the turn.
+    if last <= super::PIVOT_HOPS {
+        return None;
+    }
+    let point = |i: usize| g.nodes[nodes[i]].at;
+    let length = |i| crate::shape::distance(point(i), point(i + 1));
+    let total = (0..last).map(length).sum::<f64>();
+    let cut = if length(0) > total / 2. {
+        1
+    } else if length(last - 1) > total / 2. {
+        last - 1
+    } else {
+        return None;
+    };
+    let [x, y] = point(cut);
+    let [a, b] = point(0);
+    let [c, d] = point(last);
+    let (u, v) = (x - a, y - b);
+    let (s, t) = (c - x, d - y);
+    (u * s + v * t < (u * t - v * s).abs()).then_some(cut)
+}
+
 // Split parallel chains so that a move never changes two ports at
 // the same neighbour. This also leaves room to draw small faces.
-fn contract(g: &Graph, adj: &[Vec<usize>], targets: &mut [Point], corners: &mut [bool]) -> Vec<Chain> {
+fn contract(
+    g: &Graph,
+    adj: &[Vec<usize>],
+    targets: &mut [Point],
+    corners: &mut [bool],
+    junctions: &mut [Junction],
+) -> Vec<Chain> {
     let n = g.nodes.len();
     // A walking transfer is a junction even if only one train calls.
     // Interpolation along a contracted chain would lose its position.
@@ -135,7 +171,13 @@ fn contract(g: &Graph, adj: &[Vec<usize>], targets: &mut [Point], corners: &mut 
             }
         } else if len > 1 && copies[&pair] > 1 {
             cuts.push(len / 2);
-        } else {
+        } else if len > 1 && pair.iter().all(|&v| adj[v].len() == 1 && !linked[v]) {
+            if let Some(cut) = elbow(g, &run.nodes) {
+                junctions[run.nodes[cut]].elbow = true;
+                cuts.push(cut);
+            }
+        }
+        if cuts.len() == 1 {
             chains.push(run);
             continue;
         }
@@ -196,6 +238,15 @@ impl Mesh {
         let mut keep = corners.clone();
         for ring in rings {
             for &v in ring {
+                // A chord between fixed stations cannot use the same
+                // straight side as the ring. Keep its intermediate stop
+                // mobile so both approaches can take a separate port.
+                for &e in &adj[v] {
+                    let w = other(g, e, v);
+                    if !corners[w] && adj[w].len() == 2 && adj[w].iter().any(|&f| f != e && corners[other(g, f, w)]) {
+                        keep[w] = true;
+                    }
+                }
                 if adj[v].len() >= 5 {
                     for &e in &adj[v] {
                         let w = other(g, e, v);
@@ -206,8 +257,9 @@ impl Mesh {
                 }
             }
         }
-        let chains = contract(g, adj, &mut targets, if rings.is_empty() { &mut corners } else { &mut keep });
         let mut junctions: Vec<_> = (0..n).map(|_| Junction::default()).collect();
+        let cuts = if rings.is_empty() { &mut corners } else { &mut keep };
+        let chains = contract(g, adj, &mut targets, cuts, &mut junctions);
         let mut active = Vec::new();
         for (c, chain) in chains.iter().enumerate() {
             let last = chain.edges.len();

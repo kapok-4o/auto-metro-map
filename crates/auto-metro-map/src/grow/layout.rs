@@ -151,7 +151,7 @@ impl Scene {
     pub(super) fn layout(&mut self, map: &mut Map, stops: &[Stop], c: &Course) -> Option<()> {
         let first_track = self.tracks.len();
         let service = map.lines.len().checked_sub(1)?;
-        self.tracks.extend(c.path.array_windows().map(|&[a, b]| Stroke::new(a, b, INK)));
+        self.tracks.extend(c.path.array_windows().map(|&[a, b]| Stroke::new(a, b, self.ink)));
         if stops.len() == 2 && stops.iter().all(|s| matches!(s, Stop::Existing(_))) {
             map.tracks.push(Track { points: c.path.clone(), lines: vec![service] });
             return Some(());
@@ -188,7 +188,7 @@ impl Scene {
                 let at = if i == last { *c.path.last()? } else { add(s.a, scale(s.axis, cut - lengths[j])) };
                 if !valid(at)
                     || self.markers.iter().any(|&m| distance(m, at) < if self.level == 5 { 0.41 } else { 0.46 })
-                    || self.tracks[..first_track].iter().any(|t| t.gap(at) <= MARKER + t.radius + EPS)
+                    || self.tracks[..first_track].iter().any(|t| t.gap(at) <= self.marker + t.radius + EPS)
                     || self.signs.iter().any(|l| l.hides(at))
                 {
                     return None;
@@ -220,7 +220,7 @@ impl Scene {
                 return None;
             }
             for &[p, q] in points.array_windows() {
-                let s = Stroke::new(p, q, INK);
+                let s = Stroke::new(p, q, self.ink);
                 if self.markers.iter().any(|&m| m != a && m != b && s.gap(m) < self.clearance()) {
                     return None;
                 }
@@ -264,11 +264,12 @@ impl Scene {
         let width = label.text.iter().map(|row| text_width(row, size)).fold(0., f64::max);
         let extra = label.text.len().saturating_sub(1) as f64 * LEADING * size;
         let [w, h] = [width / 2., (extra + size) / 2.];
-        let area = Area::new(p, p, width + 2. * h + gaps.last().copied().unwrap_or(0.) + MARKER + 0.1);
+        let area = Area::new(p, p, width + 2. * h + gaps.last().copied().unwrap_or(0.) + self.marker + 0.1);
         let tracks: Vec<_> = self.tracks.iter().filter(|s| area.intersects(s.area)).collect();
         let markers: Vec<_> = self.markers.iter().copied().filter(|&m| m != p && area.contains(m)).collect();
         let signs: Vec<_> = self.signs.iter().filter(|l| area.intersects(l.area)).collect();
         for &gap in gaps {
+            let gap = gap.max(self.marker + 0.013);
             for (axis, angle) in [(DIR[0], 0.), (DIR[7], -45.), (DIR[1], 45.)] {
                 for t in [0., -0.5, 0.5, 1., -1., 0.75, -0.75, 0.25, -0.25] {
                     for side in [1., -1.] {

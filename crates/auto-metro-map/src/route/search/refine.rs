@@ -1,5 +1,7 @@
 use super::*;
 
+mod local;
+
 // Consecutive interchanges give a long baseline for the direction of a
 // service. A bend halfway along a chain must not reset that baseline.
 fn baselines(g: &Graph, mesh: &Mesh) -> Vec<Vec<(usize, Point)>> {
@@ -40,8 +42,12 @@ fn baselines(g: &Graph, mesh: &Mesh) -> Vec<Vec<(usize, Point)>> {
     result
 }
 
+// Give an avoidable transfer bend one extra bend's weight in the
+// ranking. The limit on the actual number of bends stays unchanged.
+const BEND_COST: f64 = 32.;
+
 impl Junction {
-    fn follows(&self, a: usize, b: usize) -> bool {
+    pub(super) fn follows(&self, a: usize, b: usize) -> bool {
         (self.through[a.max(b)] | self.returns[a.max(b)]) & (1 << a.min(b)) != 0
     }
 
@@ -98,20 +104,28 @@ impl Drawing<'_> {
 
     // Count a turn at the far end as well. Otherwise straightening one
     // short leg can simply move its two doglegs to the next station.
-    fn detail(&self, v: usize, m: &Move, near: &Neighbourhood, axes: &[(usize, Point)]) -> (i32, f64) {
+    fn detail(&self, v: usize, m: &Move, near: &Neighbourhood, axes: &[(usize, Point)], priority: &[bool]) -> (i32, f64) {
         let row = &self.mesh.junctions[v];
         let mut dirs = [0; 8];
         let mut bends = 0;
+        let mut transfers = 0;
+        let mut count = |u: usize, ports| {
+            let turns = self.mesh.junctions[u].changes(ports);
+            if priority[u] {
+                transfers += turns;
+            }
+            turns
+        };
         let mut walks = near.walk_cost(m.at);
         for (i, end) in row.ends.iter().enumerate() {
             let p = m.paths[i];
             dirs[i] = p.dirs[end.side];
             let mut far = self.dirs[end.far];
             far[end.slot] = p.dirs[1 - end.side];
-            bends += i32::from(p.turns()) + self.mesh.junctions[end.far].changes(far);
+            bends += i32::from(p.turns()) + count(end.far, far);
             walks += near.walk_crossings(m.at, p);
         }
-        bends += row.changes(dirs);
+        bends += count(v, dirs);
         let mut error = 0.;
         for &(w, [x, y]) in axes {
             let [u, t] = delta(m.at, self.at[w]).map(f64::from);
@@ -129,6 +143,7 @@ impl Drawing<'_> {
         (
             bends,
             error
+                + BEND_COST * f64::from(transfers)
                 + if self.heat > 1.5 { 0.35 * m.cost.soft + 1.4 * walks } else { 0.2 * m.cost.soft + 0.7 * walks }
                 + weight * f64::from(self.doglegs(v, dirs, &m.paths)),
         )
@@ -154,11 +169,109 @@ impl Drawing<'_> {
         (bends, sum / count.max(1) as f64)
     }
 
+    fn pitch_spread(&self) -> f64 {
+        let mut low = f64::INFINITY;
+        let mut high = 0_f64;
+        for (path, chain) in self.paths.iter().zip(&self.mesh.chains) {
+            let pitch = length(path.ends[0], path.ends[1]) / chain.edges.len() as f64;
+            low = low.min(pitch);
+            high = high.max(pitch);
+        }
+        high / low
+    }
+
+    // Moving one site cannot rotate a whole straight service. On a
+    // sparse mesh, try settling the busy junctions before their ends.
+    // Compare the resulting through bearings with the original order.
+    pub(in crate::route) fn try_junctions_first(&mut self, g: &Graph, start: u64) {
+        // Splitting a pair of termini into independent ends adds one
+        // vertex. Avoid another full search on densely connected meshes.
+        let termini = self.mesh.junctions.iter().filter(|row| row.terminal).count();
+        if self.stage != Stage::Detail || self.mesh.chains.len() > self.mesh.active.len() + termini {
+            return;
+        }
+        let (bends, error) = self.measures(g);
+        if bends == 0 && error == 0. {
+            return;
+        }
+        let spread = self.pitch_spread();
+        let mut other = Self::new(self.mesh, self.scale);
+        other.align_termini = false;
+        if other.solve_in_order(&mut Random(start), termini == 0) {
+            other.refine(g);
+            let (turns, deviation) = other.measures(g);
+            let pitch = other.pitch_spread();
+            if turns <= bends
+                && deviation <= error + 1e-6
+                && pitch <= spread + 1e-6
+                && (turns < bends || deviation + 1e-6 < error || pitch + 1e-6 < spread)
+            {
+                *self = other;
+            }
+        }
+    }
+
+    // Adjacent diagonal rows are only 1/sqrt(2) cells apart. A single
+    // endpoint move would bend a straight isolated chain. Translate both
+    // ends together and let expand interpolate its intermediate stops.
+    fn separate_diagonals(&mut self) {
+        for (i, chain) in self.mesh.chains.iter().enumerate() {
+            let p = self.paths[i];
+            let ends = [chain.nodes[0], chain.nodes[chain.edges.len()]];
+            if p.turns()
+                || p.dirs[0].is_multiple_of(2)
+                || ends.iter().any(|&v| self.mesh.junctions[v].ends.len() != 1 || self.mesh.walk_degree[v] != 0)
+            {
+                continue;
+            }
+            let narrow = |path: Path, q: Path| {
+                let run = path.ends.map(point);
+                parallel_gap(run, [q.ends[0], q.bend].map(point)).is_some()
+                    || q.turns() && parallel_gap(run, [q.bend, q.ends[1]].map(point)).is_some()
+            };
+            if !self.paths.iter().any(|&q| narrow(p, q)) {
+                continue;
+            }
+            let clear = |path: Path| {
+                self.paths.iter().enumerate().all(|(j, &q)| i == j || !path.hits(q) && !narrow(path, q))
+                    && self.mesh.walks.iter().all(|&pair| !blocks(pair.map(|v| self.at[v]), path))
+            };
+            let best = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+                .map(|[x, y]| {
+                    let [a, b] = p.ends.map(|[u, v]| [u + x, v + y]);
+                    Path::new(a, b, 0, false)
+                })
+                .into_iter()
+                .filter(|&q| clear(q))
+                .min_by(|a, b| {
+                    let error = |q: &Path| {
+                        ends.into_iter()
+                            .zip(q.ends)
+                            .map(|(v, t)| crate::shape::distance(point(t), self.mesh.targets[v].map(|x| x * self.scale)))
+                            .sum::<f64>()
+                    };
+                    error(a).total_cmp(&error(b))
+                });
+            if let Some(q) = best {
+                self.set_path(i, q);
+                for (v, at) in ends.into_iter().zip(q.ends) {
+                    self.at[v] = at;
+                }
+            }
+        }
+    }
+
     pub(in crate::route) fn refine(&mut self, g: &Graph) {
         if self.stage != Stage::Detail {
             return;
         }
         let axes = baselines(g, self.mesh);
+        let mut priority = vec![false; g.nodes.len()];
+        if g.local_refinements() {
+            for &v in &self.mesh.active {
+                priority[v] = self.mesh.through_priority(g, v);
+            }
+        }
         let protect_straights = self.mesh.pinned
             && self.mesh.junctions.iter().all(|row| !row.crossing)
             && self.mesh.junctions.iter().any(|row| row.ends.len() >= 5);
@@ -171,7 +284,7 @@ impl Drawing<'_> {
                 let mut near = Neighbourhood::new(self, v, 3);
                 let [x, y] = self.at[v];
                 let old = self.try_at(v, [x, y], &mut near, true);
-                let (count, score) = self.detail(v, &old, &near, &axes[v]);
+                let (count, score) = self.detail(v, &old, &near, &axes[v], &priority);
                 let mut best = old;
                 let mut minimum = score;
                 for dx in -3..=3 {
@@ -184,8 +297,8 @@ impl Drawing<'_> {
                         {
                             continue;
                         }
-                        let (bends, value) = self.detail(v, &m, &near, &axes[v]);
-                        let rank = value + 32. * f64::from(bends - count);
+                        let (bends, value) = self.detail(v, &m, &near, &axes[v], &priority);
+                        let rank = value + BEND_COST * f64::from(bends - count);
                         // Do not buy a better bearing by folding another
                         // straight chain when the ring has no crossing ports.
                         if protect_straights
@@ -222,6 +335,13 @@ impl Drawing<'_> {
                 break;
             }
         }
+        if g.local_refinements() {
+            self.touch_up(&axes);
+            if !self.mesh.pinned {
+                self.straighten_transfers(g, &axes);
+            }
+        }
+        self.separate_diagonals();
     }
 }
 
@@ -234,7 +354,7 @@ impl Drawing<'_> {
     fn reconnect(&mut self, v: usize) {
         for (i, e) in self.mesh.junctions[v].ends.iter().enumerate() {
             let p = Path::new(self.at[v], self.at[e.far], e.side, self.dirs[v][i] % 2 == 1);
-            self.paths[e.chain] = p;
+            self.set_path(e.chain, p);
             self.dirs[v][i] = p.dirs[e.side];
             self.dirs[e.far][e.slot] = p.dirs[1 - e.side];
         }
@@ -300,6 +420,134 @@ impl Drawing<'_> {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn place_the_only_bend_between_stops_instead_of_at_the_interchange() {
+    use crate::graph::{Edge, Node};
+    // The two fixed ends need one change of bearing. The short spur
+    // terminates at the interchange and has no through movement there.
+    let mut g = Graph::default();
+    let targets = [[0., 0.], [-1., 0.], [-2., 0.], [1., 0.], [2., 1.], [2., 2.], [0., -1.]];
+    for (v, at) in targets.into_iter().enumerate() {
+        let lines = match v {
+            0 => vec![0, 1],
+            6 => vec![1],
+            _ => vec![0],
+        };
+        g.nodes.push(Node { station: Some(v), at, lines });
+    }
+    for ends in [[2, 1], [1, 0], [0, 3], [3, 4], [4, 5], [0, 6]] {
+        g.edges.push(Edge { ends, lines: vec![usize::from(ends[1] == 6)] });
+    }
+    let adj = rotation(&g, &targets).unwrap();
+    let mut mesh = Mesh::new(&g, &targets, &adj, &[], 1.);
+    mesh.junctions[2].fixed = true;
+    mesh.junctions[5].fixed = true;
+    let mut drawing = Drawing::new(&mesh, 1.);
+    drawing.stage = Stage::Detail;
+    drawing.refine(&g);
+    assert_eq!(drawing.conflicts().0, 0);
+    assert_eq!(drawing.measures(&g).0, 1);
+    assert_eq!(mesh.junctions[0].changes(drawing.dirs[0]), 0);
+}
+
+#[test]
+fn retry_can_rotate_a_straight_shared_run_without_stretching_one_hop() {
+    use crate::graph::{Edge, Node};
+    let targets = [[0., 0.], [1., 1.], [2., 2.]];
+    let mut g = Graph::default();
+    for (v, &at) in targets.iter().enumerate() {
+        g.nodes.push(Node { station: Some(v), at, lines: vec![0, 1] });
+        if v > 0 {
+            g.edges.push(Edge { ends: [v - 1, v], lines: vec![0, 1] });
+        }
+    }
+    let adj = rotation(&g, &targets).unwrap();
+    let mesh = Mesh::new(&g, &targets, &adj, &[], 1.);
+    let mut drawing = Drawing::new(&mesh, 1.);
+    // The old run is perfectly straight. No single stop can move
+    // its bearing to the diagonal without introducing a turn.
+    drawing.at = vec![[0, 0], [1, 0], [2, 0]];
+    drawing.reconnect(1);
+    drawing.stage = Stage::Detail;
+    assert!(drawing.measures(&g).1 > 44.);
+    drawing.try_junctions_first(&g, 1);
+    let (bends, error) = drawing.measures(&g);
+    assert_eq!(bends, 0);
+    assert!(error < 1e-6);
+    assert_eq!(drawing.pitch_spread(), 1.);
+}
+
+#[test]
+fn move_a_turn_off_the_transfer_only_on_an_exclusive_approach() {
+    use crate::graph::{Edge, Node};
+
+    // The two fixed ends cannot be joined without one turn. Moving the
+    // junction along the route puts the corner inside one of its hops.
+    let targets = [[0., 0.], [-2., 0.], [2., 2.], [0., -1.]];
+    for shared in [false, true] {
+        let mut g = Graph::default();
+        for (v, &at) in targets.iter().enumerate() {
+            let mut lines = if v == 3 { vec![1] } else { vec![0] };
+            if v == 0 {
+                lines.push(1);
+            }
+            if shared && v != 3 {
+                lines.push(2);
+            }
+            g.nodes.push(Node { station: Some(v), at, lines: lines.clone() });
+            if v > 0 {
+                g.edges.push(Edge { ends: [0, v], lines });
+            }
+        }
+        let adj = rotation(&g, &targets).unwrap();
+        let mut mesh = Mesh::new(&g, &targets, &adj, &[], 1.);
+        mesh.junctions[1].fixed = true;
+        mesh.junctions[2].fixed = true;
+        let mut drawing = Drawing::new(&mesh, 1.);
+        drawing.stage = Stage::Detail;
+        drawing.straighten_transfers(&g, &baselines(&g, &mesh));
+        assert_eq!(drawing.conflicts().0, 0);
+        assert_eq!(drawing.measures(&g).0, 1);
+        assert_eq!(mesh.junctions[0].changes(drawing.dirs[0]), i32::from(shared));
+        assert!(!drawing.paths[mesh.junctions[3].ends[0].chain].turns());
+    }
+}
+
+#[test]
+fn split_the_two_turns_on_a_shared_hop() {
+    use crate::graph::{Edge, Node};
+
+    // One line runs diagonally on both sides of a vertical shared hop.
+    // The other goes straight through both forks. Changing just one arm
+    // either collides with its neighbour or adds a third turn.
+    let targets = [[0., 0.], [0., 1.], [-1., -1.], [1., 2.], [0., -1.], [0., 2.]];
+    let mut g = Graph::default();
+    for (v, &at) in targets.iter().enumerate() {
+        let lines = match v {
+            0 | 1 => vec![0, 1],
+            2 | 3 => vec![0],
+            _ => vec![1],
+        };
+        g.nodes.push(Node { station: Some(v), at, lines: lines.clone() });
+        if v > 0 {
+            g.edges.push(Edge { ends: [if v == 1 { 0 } else { v % 2 }, v], lines });
+        }
+    }
+    let adj = rotation(&g, &targets).unwrap();
+    let mesh = Mesh::new(&g, &targets, &adj, &[], 1.);
+    let mut drawing = Drawing::new(&mesh, 1.);
+    drawing.stage = Stage::Detail;
+    drawing.refine(&g);
+    assert_eq!(drawing.conflicts().0, 0);
+    assert_eq!(drawing.measures(&g).0, 2);
+    for [left, right] in [[2, 3], [4, 5]] {
+        let a = direction(drawing.at[left], drawing.at[0]);
+        let b = direction(drawing.at[0], drawing.at[1]);
+        let c = direction(drawing.at[1], drawing.at[right]);
+        assert!(a == b || b == c, "one turn per line at {:?}", drawing.at);
     }
 }
 

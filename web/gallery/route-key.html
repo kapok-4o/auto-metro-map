@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Route key · auto-metro-map</title>
+<style>
+  body { margin: 0; background: #edf2f4; color: #152e3d; font: 1rem/1.4 system-ui, sans-serif }
+  main { max-width: 68rem; margin: clamp(1rem, 6vh, 5rem) auto; padding: 0 1rem }
+  header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem }
+  header svg { width: 3.5rem; border-radius: .9rem; background: #123b48 }
+  small { color: #41616e; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .16em }
+  h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.5rem); letter-spacing: -.045em; line-height: 1.1 }
+  article { display: grid; grid-template-columns: 1.5fr minmax(22rem, 1fr); align-items: start;
+    background: white; border: 1px solid #d5e0e4; border-radius: 1rem; overflow: hidden }
+  figure { margin: 0; align-self: center }
+  figure svg { width: 100%; display: block; font-size: 12px; font-weight: 600; fill: #152e3d }
+  figcaption { padding: 1rem; text-align: center; color: #41616e; font-size: .95rem }
+  #key { border-left: 1px solid #dae4e7; padding: 1.25rem; align-self: stretch }
+  button { border: 0; color: inherit; cursor: pointer; font: inherit; background: transparent;
+    width: 100%; border-radius: .5rem; padding: .75rem }
+  button:hover { background: #f1f6f7 }
+  button:focus-visible { outline: 3px solid #146ab5; outline-offset: 1px }
+  [role=group] { display: flex; padding: .25rem; background: #edf2f4; border-radius: .7rem;
+    font-size: .9rem; font-weight: 600 }
+  [data-sort] { padding: .6rem .25rem }
+  [data-sort][aria-pressed=true] { background: #123b48; color: white }
+  section { margin-top: .75rem }
+  section + section { border-top: 1px solid #dae4e7; padding-top: .6rem }
+  h2 { margin: 0; font-size: 1rem }
+  h2 button { display: flex; align-items: center; justify-content: space-between }
+  h2 button::after { content: ''; width: .45rem; height: .45rem; margin-right: .25rem;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) }
+  [aria-expanded=false]::after { transform: rotate(-45deg) }
+  ul { margin: 0; padding: 0; list-style: none }
+  [data-line-id] { display: grid; grid-template-columns: 1.35rem 2rem minmax(0, 1fr) auto;
+    gap: .5rem; align-items: center; text-align: left }
+  [data-line-id][aria-pressed=true] { background: #e2f3f0; box-shadow: inset 0 0 0 1px #29857d }
+  .swatch { border-radius: 1rem }
+  .short { font-weight: 750 }
+  .name, .short { overflow-wrap: anywhere }
+  .stops { font-size: .85rem; color: #45616d; font-variant-numeric: tabular-nums }
+  @media (max-width: 48rem) {
+    article { grid-template-columns: minmax(0, 1fr) }
+    #key { border: 0; border-top: 1px solid #dae4e7; padding: .75rem }
+  }
+</style>
+<main>
+  <header>
+    <svg viewBox="0 0 56 56" aria-hidden="true">
+      <path d="M-4 40H16L40 16H60" fill="none" stroke="#83e4ca" stroke-width="6"/>
+      <g fill="white"><circle cx="16" cy="40" r="5"/><circle cx="40" cy="16" r="5"/></g>
+    </svg>
+    <div><small>Bayhaven Transit</small><h1>Route key</h1></div>
+  </header>
+  <article>
+    <figure>
+      <svg viewBox="0 0 500 370" role="img" aria-label="Bayhaven transit map">
+        <path fill="#dff3fa" d="M0 348 Q90 330 175 347 T350 347 T525 335 V370 H0Z"/>
+        <g id="routes" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"></g>
+        <g id="stations" text-anchor="middle"></g>
+      </svg>
+      <figcaption><output>Select a line to highlight its route.</output></figcaption>
+    </figure>
+    <aside id="key" aria-label="Route key"></aside>
+  </article>
+</main>
+<script type="module">
+  import { mountRouteKey } from '../src/widgets/route-key.js'
+
+  const lines = [
+    { id: 'loop', mode: 'metro', short: '10', name: 'Old Town Loop', color: '#8251b7',
+      paths: [['West', 'Old Town', 'Park', 'Garden', 'Central', 'South', 'Mill', 'Market', 'West']] },
+    { id: 'airport', mode: 'rail', short: 'R2', name: 'Bayhaven International Airport & North Shore',
+      color: '#007e6a', paths: [['Airport', 'Junction', 'Exchange', 'Quay']] },
+    { id: 'harbor', short: '2', name: 'Harbor', color: '#1075c4',
+      paths: [['Pier', 'West', 'Junction', 'Garden', 'Bay']] },
+    { id: 'market', mode: 'metro', short: '2', name: 'Market Street', color: '#d53148',
+      paths: [['Market', 'Exchange', 'Central', 'Hill']] },
+    { id: 'quay', mode: 'tram', short: 'T1', name: 'Quayside', color: '#dd7514',
+      paths: [['Beach', 'Quay', 'Port']] },
+  ]
+  // Each stop has a map position and a label offset.
+  const stops = {
+    Airport: [250, 36, 0, -14], 'Old Town': [200, 85, 0, -14], Park: [300, 85, 0, -14],
+    Pier: [55, 135, 0, -14], West: [150, 135, -25, -14], Junction: [250, 135, 43, 24],
+    Garden: [350, 135, 25, -14], Bay: [445, 135, 0, -14],
+    Market: [150, 205, -25, 23], Exchange: [250, 205, 43, -14],
+    Central: [350, 205, 25, 23], Hill: [445, 205, 0, 23],
+    Mill: [200, 255, 0, 23], South: [300, 255, 0, 23],
+    Beach: [90, 315, 0, 23], Quay: [250, 315, 0, 23], Port: [410, 315, 0, 23],
+  }
+
+  function draw(parent, tag, attrs) {
+    const node = document.createElementNS(parent.namespaceURI, tag)
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+    parent.append(node)
+    return node
+  }
+  const routes = document.querySelector('#routes')
+  for (const line of lines) {
+    draw(routes, 'polyline', {
+      points: line.paths[0].map(id => stops[id].slice(0, 2)).join(' '), stroke: line.color, 'data-line': line.id,
+    })
+  }
+  const stations = document.querySelector('#stations')
+  for (const [name, [x, y, dx, dy]] of Object.entries(stops)) {
+    const transfer = lines.filter(line => line.paths[0].includes(name)).length > 1
+    draw(stations, 'circle', {
+      cx: x, cy: y, r: transfer ? 7 : 4, stroke: '#152e3d', 'stroke-width': 2, fill: 'white',
+    })
+    draw(stations, 'text', { x: x + dx, y: y + dy }).textContent = name
+  }
+
+  const key = document.querySelector('#key')
+  mountRouteKey(key, { lines })
+  key.addEventListener('line-select', ({ detail }) => {
+    for (const path of routes.children) {
+      path.style.opacity = path.dataset.line === detail.lineId ? 1 : .15
+    }
+    document.querySelector('output').textContent = lines.find(line => line.id === detail.lineId).name
+  })
+</script>
+</html>

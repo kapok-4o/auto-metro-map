@@ -47,6 +47,20 @@ function paint(ctx: CanvasRenderingContext2D, frame: Frame, box: Box, colors: st
       }
     }
   }
+  for (const group of frame.station_groups ?? []) {
+    ctx.beginPath()
+    group.forEach((marker, i) => {
+      const [x, y] = frame.stations[marker].at
+      if (i === 0) ctx.moveTo(x - ox, y - oy)
+      else ctx.lineTo(x - ox, y - oy)
+    })
+    ctx.lineWidth = 0.12
+    ctx.strokeStyle = '#192230'
+    ctx.stroke()
+    ctx.lineWidth = 0.06
+    ctx.strokeStyle = '#fff'
+    ctx.stroke()
+  }
   ctx.lineWidth = 0.04
   ctx.fillStyle = '#fff'
   ctx.strokeStyle = '#192230'

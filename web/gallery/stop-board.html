@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>岚湾地铁 · 下一站</title>
+<style>
+  :root { color: #162943; background: #f1f5fa; font: 1rem/1.5 system-ui, sans-serif }
+  body { margin: 0 }
+  main { max-width: 68rem; margin: clamp(1rem, 5vh, 4rem) auto; padding: 0 1rem }
+  h1, h2, h3, p, figure { margin: 0 }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); letter-spacing: .03em }
+  p { margin: .35rem 0 1.5rem; color: #51647c }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; align-items: start }
+  article, figure { background: white; border: 1px solid #d8e1ed; border-radius: 1rem; overflow: hidden }
+  article { padding-bottom: .5rem; overflow-wrap: anywhere }
+  header, h3, section button, figcaption { display: flex; align-items: center; gap: .6rem }
+  header { justify-content: space-between; color: white; background: #162943; padding: 1rem 1.4rem }
+  h2 { font-size: 1.7rem }
+  small { margin-left: .35rem; color: #576a81; font: 600 .78rem ui-monospace, monospace }
+  h2 small { color: #cfdef1; font-size: 1rem; vertical-align: middle }
+  button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer }
+  button:focus-visible { outline: 3px solid #f3a316; outline-offset: -3px }
+  header button { border: 1px solid #8396b0; padding: .35rem .85rem; border-radius: .5rem }
+  header button::before { content: '‹'; margin-right: .45rem }
+  header button:enabled:hover { background: #334d6c }
+  header button:disabled { opacity: .55; cursor: default }
+  section + section { border-top: 1px solid #dfe6ee }
+  h3 { font-size: 1rem; padding: .85rem 1.4rem .4rem }
+  h3 span, figcaption span { border-radius: .4rem; color: white; min-width: 1.7rem; line-height: 1.7rem;
+    font-weight: 700; text-align: center }
+  section button { width: 100%; text-align: left; padding: .65rem 1.4rem; color: #51647c; font-size: .875rem }
+  section button:hover, section button:focus-visible { background: #eef5ff }
+  section button > span + span { margin-left: auto; flex-shrink: 0 }
+  section button span span, [data-transfer-id] span { color: #162943; font-size: 1rem; font-weight: 650 }
+  section button::after { content: '›'; color: #125ada; font-size: 1.4rem; line-height: 1 }
+  [data-transfer-id]::after { margin-left: auto }
+  svg { display: block; width: 100%; font-size: 15px; font-weight: 600; fill: #162943;
+    background: radial-gradient(#e7edf5 .85px, transparent 1px) center / 16px 16px }
+  circle { fill: white; stroke: #162943; stroke-width: 2.5 }
+  circle.current { fill: #ffbf36; stroke-width: 3; r: 10px }
+  tspan { font-size: 11px; fill: #51647c }
+  figcaption { border-top: 1px solid #dfe6ee; padding: 1rem; justify-content: center; flex-wrap: wrap; font-size: .875rem }
+  figcaption span:not(:first-child) { margin-left: .6rem }
+  @media (max-width: 58rem) {
+    main { max-width: 34rem }
+    .layout { grid-template-columns: minmax(0, 1fr) }
+  }
+  @media (max-width: 29rem) {
+    section button { display: grid; grid-template-columns: 1fr auto; gap: .2rem }
+    section button > span + span { margin-left: 0 }
+    section button::after { grid-column: 2; grid-row: 1 / span 2 }
+  }
+</style>
+<main>
+  <h1>岚湾地铁 · 下一站</h1>
+  <p>选择行车方向或步行换乘，查看相邻车站。图中黄色圆点标出当前站。</p>
+  <div class="layout">
+    <article id="board" aria-label="车站方向"></article>
+    <figure>
+      <svg viewBox="0 0 480 410" role="img" aria-label="岚湾地铁示意图"></svg>
+      <figcaption></figcaption>
+    </figure>
+  </div>
+</main>
+<script type="module">
+  import { mountStopBoard } from '../src/widgets/stop-board.js'
+
+  // Schematic coordinates and label offsets for this fictional network.
+  const stops = [
+    ['A1', '沙洲', 40, 178, 0, 30], ['A2', '南门', 152, 178, -18, 30],
+    ['A3', '望海', 264, 178, -6, 30], ['A4', '石滩', 340, 102, 0, -20],
+    ['A5', '灯塔', 434, 102, 0, -20], ['A6', '芦湾', 340, 254, 0, 30],
+    ['A7', '东港', 434, 254, 0, 30], ['B1', '西楼', 88, 114, -18, 5],
+    ['B2', '北门', 152, 50, 0, -20], ['B3', '东楼', 216, 114, 18, 5],
+    ['C1', '溪口', 40, 318, 0, -20], ['C2', '南门', 152, 318, -18, -20],
+    ['C3', '林场', 214, 380, 18, 5], ['C4', '山顶', 434, 318, 0, 30],
+  ]
+  const network = {
+    name: '岚湾地铁',
+    stations: stops.map(([id, name, x, y]) => ({ id, name, lon: 120 + x / 1000, lat: 30 - y / 1000 })),
+    lines: [
+      { id: 'A', short: '1', name: '海岸线', color: '#125ada', paths: [
+        ['A1', 'A2', 'A3', 'A4', 'A5'], ['A1', 'A2', 'A3', 'A6', 'A7'],
+      ] },
+      { id: 'B', short: '2', name: '城环线', color: '#007a63', paths: [['A2', 'B1', 'B2', 'B3', 'A2']] },
+      { id: 'C', short: '3', name: '山麓线', color: '#8842b6', paths: [['C1', 'C2', 'C3', 'C2', 'C4']] },
+    ],
+    links: [['C2', 'A2']],
+  }
+
+  const svg = document.querySelector('svg')
+  const legend = document.querySelector('figcaption')
+  const points = new Map(stops.map(([id, , x, y]) => [id, [x, y]]))
+  const markers = new Map()
+  function draw(tag, attrs) {
+    const node = document.createElementNS(svg.namespaceURI, tag)
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+    svg.append(node)
+    return node
+  }
+
+  for (const line of network.lines) {
+    const badge = document.createElement('span')
+    badge.style.backgroundColor = line.color
+    badge.textContent = line.short
+    legend.append(badge, line.name)
+    for (const path of line.paths) {
+      draw('polyline', { points: path.map(id => points.get(id)).join(' '), fill: 'none',
+        stroke: line.color, 'stroke-width': 7, 'stroke-linejoin': 'round' })
+    }
+  }
+  draw('polyline', { points: network.links[0].map(id => points.get(id)).join(' '),
+    stroke: '#708199', 'stroke-dasharray': '5 5', 'stroke-width': 3 })
+  draw('text', { x: 164, y: 253 }).textContent = '步行'
+  for (const [id, name, x, y, dx, dy] of stops) {
+    markers.set(id, draw('circle', { cx: x, cy: y, r: 6, 'data-station-id': id }))
+    const text = draw('text', { x: x + dx, y: y + dy, 'text-anchor': dx < 0 ? 'end' : dx > 0 ? 'start' : 'middle' })
+    const code = document.createElementNS(svg.namespaceURI, 'tspan')
+    code.textContent = ' ' + id
+    text.append(name, code)
+  }
+  mountStopBoard(document.querySelector('#board'), network, 'A2', current => {
+    for (const [id, marker] of markers) marker.classList.toggle('current', id === current)
+  })
+</script>
+</html>

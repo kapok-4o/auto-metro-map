@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "auto-metro-map network",
+  "description": "Extra metadata is allowed. After schema validation, use parseNetwork to check for duplicate IDs within stations and within lines, verify that paths and walking links reference existing stations, and ensure that at least one path connects two distinct stations.",
+  "type": "object",
+  "required": ["name", "stations", "lines"],
+  "properties": {
+    "name": {
+      "description": "Main map title.",
+      "$ref": "#/$defs/text"
+    },
+    "names": { "$ref": "#/$defs/names" },
+    "attribution": {
+      "description": "Data source credit shown next to the map.",
+      "$ref": "#/$defs/text"
+    },
+    "stations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/station" }
+    },
+    "lines": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/line" }
+    },
+    "links": {
+      "description": "Pairs of station IDs for transfers on foot.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "$ref": "#/$defs/id" }
+      }
+    },
+    "water": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/water" }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "$comment": "Match parseNetwork's UTF-8 and XML character checks.",
+      "not": { "pattern": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]" }
+    },
+    "id": {
+      "type": "string",
+      "$ref": "#/$defs/text",
+      "description": "An ID must contain at least one non-whitespace character.",
+      "$comment": "Spell out the characters removed by JavaScript trim() because regex engines differ on whitespace.",
+      "pattern": "[^\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]"
+    },
+    "names": {
+      "description": "Translations by language code. Use local for a title in the main station language.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/text" },
+      "additionalProperties": { "$ref": "#/$defs/text" }
+    },
+    "longitude": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "latitude": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "station": {
+      "type": "object",
+      "required": ["id", "name", "lon", "lat"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/text" },
+        "names": { "$ref": "#/$defs/names" },
+        "lon": { "$ref": "#/$defs/longitude" },
+        "lat": { "$ref": "#/$defs/latitude" }
+      }
+    },
+    "line": {
+      "type": "object",
+      "required": ["id", "name", "color", "paths"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/text" },
+        "short": {
+          "description": "Text on the line badge. Defaults to the line ID.",
+          "$ref": "#/$defs/text"
+        },
+        "color": {
+          "description": "Six hexadecimal digits after #, for example #d7263d.",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "mode": {
+          "enum": ["metro", "rail", "tram", "monorail"],
+          "default": "metro"
+        },
+        "paths": {
+          "description": "Each service lists station IDs in order. Repeat the first ID at the end to close a loop.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/id" }
+          }
+        }
+      }
+    },
+    "point": {
+      "description": "Longitude followed by latitude, in degrees.",
+      "type": "array",
+      "minItems": 2,
+      "prefixItems": [
+        { "$ref": "#/$defs/longitude" },
+        { "$ref": "#/$defs/latitude" }
+      ],
+      "items": false
+    },
+    "water": {
+      "type": "object",
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["river", "area"] },
+        "name": { "$ref": "#/$defs/text" },
+        "names": { "$ref": "#/$defs/names" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "river" } } },
+          "then": { "$ref": "#/$defs/river" }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "area" } } },
+          "then": { "$ref": "#/$defs/area" }
+        }
+      ]
+    },
+    "river": {
+      "type": "object",
+      "required": ["points"],
+      "properties": {
+        "points": {
+          "description": "River centre line.",
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/point" }
+        },
+        "width_m": {
+          "description": "Channel width in metres. Omit when unknown.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "area": {
+      "type": "object",
+      "required": ["rings"],
+      "properties": {
+        "rings": {
+          "description": "Shorelines and holes with even-odd fill. The last point connects back to the first.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "items": { "$ref": "#/$defs/point" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,8 +4,13 @@ async function inspect(svg) {
   const [x, y, w, h] = root.getAttribute('viewBox').split(' ').map(Number)
   const labels = [...root.querySelector('#labels').children]
   const font = +root.getAttribute('font-size')
+  // Keep the original fills (including "none") on transparent paper.
+  // A stroke on the group, a label or a single row must not count as ink.
   const layer = root.cloneNode(false)
   const copies = layer.appendChild(root.querySelector('#labels').cloneNode(true))
+  for (const node of [copies, ...copies.querySelectorAll('text, tspan')]) {
+    node.style.setProperty('stroke', 'none', 'important')
+  }
   const image = new Image()
   image.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(layer)], { type: 'image/svg+xml' }))
   await image.decode()
@@ -30,7 +35,7 @@ async function inspect(svg) {
     const data = ctx.getImageData(a, b, c - a, d - b).data
     let i = 0
     for (let v = b; v < d; v++) for (let u = a; u < c; u++, i += 4) {
-      if (data[i + 3] < 48 || Math.max(data[i], data[i + 1], data[i + 2]) >= 210) continue
+      if (data[i + 3] < 48) continue
       const p = new DOMPoint(x + (u + 0.5) / sx, y + (v + 0.5) / sy).matrixTransform(inverse)
       if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom) return true
     }
@@ -40,11 +45,11 @@ async function inspect(svg) {
   const missing = []
   for (const label of labels) {
     const anchor = { start: 0, middle: 0.5, end: 1 }[label.getAttribute('text-anchor')]
-    const size = +(label.getAttribute('font-size') || font)
     const angle = label.getAttribute('transform')?.match(/rotate\(([^)]+)\)/)?.[1].split(' ').map(Number)
     const rotation = angle ? new DOMMatrix().translate(angle[1], angle[2]).rotate(angle[0]).translate(-angle[1], -angle[2])
       : new DOMMatrix()
     for (const row of label.children.length ? label.children : [label]) {
+      const size = +(row.getAttribute('font-size') || label.getAttribute('font-size') || font)
       const width = +row.getAttribute('textLength')
       const left = +row.getAttribute('x') - anchor * width
       const baseline = +row.getAttribute('y')
