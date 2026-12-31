@@ -11,13 +11,19 @@ use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 mod legend;
+mod schematic;
+pub use schematic::name_stats;
+pub(crate) use schematic::{EditInk, StationInk};
 mod signs;
 mod stations;
 mod tracks;
+pub mod wayfinding;
 
 use legend::legend;
+pub use schematic::walking::{walk_metrics, WalkMetrics};
 use signs::signs;
 use stations::{station, terminal, walks};
+pub(crate) use tracks::river;
 use tracks::{key, tracks, Arm, Junctions};
 
 pub(crate) const DEFAULT_SCALE: f64 = 40.;
@@ -97,15 +103,19 @@ impl Color {
     }
 
     // Relative luminance in linear sRGB, also used for the badge contrast ratio.
-    fn light(self) -> f64 {
-        let [r, g, b] = self.0.map(|v| {
+    fn linear(self) -> [f64; 3] {
+        self.0.map(|v| {
             let c = f64::from(v) / 255.0;
             if c <= 0.04045 {
                 c / 12.92
             } else {
                 crate::math::powf((c + 0.055) / 1.055, 2.4)
             }
-        });
+        })
+    }
+
+    fn light(self) -> f64 {
+        let [r, g, b] = self.linear();
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
@@ -495,14 +505,22 @@ struct Drawing<'a> {
     config: Option<&'a dyn RenderConfig>,
     paper_color: Option<Color>,
     rails: Vec<Rail>,
+    routes: Vec<wayfinding::Route>,
+    walk_rails: Vec<Rail>,
+    connectors: Vec<Rail>,
     body: Markup,
     badges: Vec<[usize; 2]>,
     missing_badges: Vec<[usize; 2]>,
     drawn_walks: Vec<[usize; 2]>,
     anchors: Vec<Point>,
+    // Split platforms have several painted islands but only one walk anchor.
+    station_centers: Vec<Point>,
     occupied: Vec<Rect>,
     names: Vec<NameBox>,
     name_area: f64,
+    edit_markers: Vec<schematic::Marker>,
+    schematic: bool,
+    name_ground: Option<&'static str>,
     #[cfg(test)]
     painted: Vec<Label>,
 }
@@ -592,10 +610,15 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64, hub: bool)
     // unicode-bidi is not inherited. Isolate each tspan independently.
     let bidi = if rtl { r#" direction="rtl" unicode-bidi="isolate""# } else { "" };
     let _ = write!(drawing.body, r#"<text x="{x}" y="{y}" text-anchor="{anchor}"{bidi}"#);
-    if hub {
-        drawing.body.push_str(r#" font-weight="700""#);
+    if let Some(color) = drawing.name_ground {
+        let _ = write!(drawing.body, r#" stroke="{color}""#);
     }
-    if size != base {
+    if hub {
+        drawing.body.push_str(if drawing.schematic { r#" font-weight="600""# } else { r#" font-weight="700""# });
+    }
+    if size != base && drawing.schematic {
+        let _ = write!(drawing.body, r#" font-size="{}""#, Num(size));
+    } else if size != base {
         let _ = write!(
             drawing.body,
             r#" font-size="{}" stroke-width="{}""#,
@@ -614,18 +637,27 @@ fn label(drawing: &mut Drawing, label: &Label, scale: f64, size: f64, hub: bool)
     for (i, row) in label.text.iter().enumerate() {
         let dy = i as f64 * LEADING * size;
         let size = label.row_size(i, size);
-        let w = text_width(row, size);
+        let w = crate::text::text_width(row, size);
         widest = widest.max(w);
         if drawing.body.is_enabled() {
             if !single {
                 let _ = write!(drawing.body, r#"<tspan x="{x}" y="{}"{bidi}"#, Num(at[1] + dy));
             }
             if label.bilingual && i == 1 {
-                let _ = write!(drawing.body, r#" font-size="{}" font-weight="400""#, Num(size));
+                let weight = if drawing.schematic {
+                    if hub {
+                        600
+                    } else {
+                        500
+                    }
+                } else {
+                    400
+                };
+                let _ = write!(drawing.body, r#" font-size="{}" font-weight="{weight}""#, Num(size));
             }
             // Give each row its own length so a fallback font uses the same
             // horizontal space that placement and collision checks reserved.
-            if w > 0.0 {
+            if w > 0.0 && !drawing.schematic {
                 let _ = write!(drawing.body, r#" textLength="{}" lengthAdjust="spacingAndGlyphs""#, Num(w));
             }
             drawing.body.push('>');
@@ -735,6 +767,8 @@ fn platforms(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing)
     let Ink { scale, width, ink, bg, .. } = theme;
     let ends = tracks(drawing, map, colors, scale, width);
     let mut visible = stations::visible_walks(map);
+    let linked: BTreeSet<_> = visible.iter().flatten().copied().collect();
+    let grouped: BTreeSet<_> = map.station_groups.iter().flatten().copied().collect();
     if !map.station_groups.is_empty() {
         // Paint the link over the tracks' white casing, under both circles.
         let mut internal = Vec::new();
@@ -748,30 +782,18 @@ fn platforms(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing)
         let paths = walks(drawing, &internal, scale, width, ink, bg, true);
         drawing.body.push_str(&paths);
     }
-    if drawing.paper_color.is_some() {
-        let _ = write!(drawing.body, r#"<g id="stations" fill="{bg}" stroke="{ink}">"#);
-    } else {
-        drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
-    }
+    drawing.body.push_str(r##"<g id="stations" fill="#fff" stroke="#192230">"##);
     let mut anchors = Vec::with_capacity(map.stations.len());
     for (i, s) in map.stations.iter().enumerate() {
         let at = pixels(s.at, scale);
-        if map.station_groups.iter().any(|g| g.contains(&i)) {
-            let radius = width * 1.05;
-            let [x, y] = at.map(Num);
-            let _ = write!(
-                drawing.body,
-                r#"<g class="transfer" data-station="{}"><circle cx="{x}" cy="{y}" r="{}" stroke-width="{}"/></g>"#,
-                escape(&s.id),
-                Num(radius * 0.85),
-                Num(radius * 0.3)
-            );
-            drawing.occupied.push(Rect::centered(at, [2. * radius; 2]));
-            anchors.push(at);
-            continue;
+        let arms = if grouped.contains(&i) { &[][..] } else { ends.get(&key(at)).map_or(&[][..], Vec::as_slice) };
+        let first = drawing.occupied.len();
+        anchors.push(station(drawing, s, at, arms, width, linked.contains(&i) || grouped.contains(&i)));
+        if map.style == crate::Style::Schematic {
+            let islands = &drawing.occupied[first..];
+            let sum = islands.iter().fold([0.; 2], |acc, b| along(acc, b.center(), 1.));
+            drawing.station_centers.push(sum.map(|x| x / islands.len() as f64));
         }
-        let arms = ends.get(&key(at)).map_or(&[][..], Vec::as_slice);
-        anchors.push(station(drawing, s, at, arms, width));
     }
     let links: Vec<_> = visible
         .into_iter()
@@ -785,7 +807,7 @@ fn platforms(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing)
 // platform anchors of walking connections in the final typesetting pass.
 pub(crate) fn strokes(map: &Map, size: f64) -> Vec<(Point, Point, f64)> {
     let scale = DEFAULT_SCALE;
-    let width = crate::text::pitch(size) * scale;
+    let width = crate::text::pitch(size) * scale * map.pen_scale();
     let bg = Color([255; 3]);
     let theme = Ink { bg, ink: bg, scale, width, size: size * scale };
     let mut drawing = Drawing { paper_color: Some(bg), body: Markup(None), ..Drawing::default() };
@@ -802,6 +824,79 @@ pub(crate) fn strokes(map: &Map, size: f64) -> Vec<(Point, Point, f64)> {
     out
 }
 
+// Try visible corners of several names together when the direct transfer
+// and the short detours around a single name are all obstructed.
+pub(crate) fn route_walk(
+    walk: &mut crate::label::Walk,
+    boxes: &[crate::label::Rect],
+    stops: &[(usize, Point)],
+    radius: f64,
+    u: f64,
+) {
+    let clear = |a, b| {
+        !boxes.iter().any(|r| r.intersects_track([a, b], radius + 0.04 * u))
+            && !stops.iter().any(|&(i, p)| !walk.ends.contains(&i) && point_distance(p, a, b) < radius + u)
+    };
+    let &[a, b] = walk.points.as_slice() else { return };
+    if boxes.iter().any(|r| r.intersects_track([a, b], radius)) {
+        // A second label can obstruct both corners of the first one.
+        // Search their visible corners together, with a local length cap.
+        let cap = distance(a, b) + 36. * u;
+        let mut points = vec![a, b];
+        for r in boxes {
+            for x in [-1., 1.] {
+                for y in [-1., 1.] {
+                    let q = along(
+                        along(r.center, r.axis, x * (r.half[0] + radius + 0.35 * u)),
+                        right(r.axis),
+                        y * (r.half[1] + radius + 0.35 * u),
+                    );
+                    if distance(q, a) + distance(q, b) < cap && points.len() < 128 {
+                        points.push(q);
+                    }
+                }
+            }
+        }
+        for &(_, p) in stops {
+            if distance(p, a) + distance(p, b) >= cap {
+                continue;
+            }
+            for k in 0..8 {
+                let (s, c) = crate::math::sin_cos(k as f64 * std::f64::consts::FRAC_PI_4);
+                if points.len() < 192 {
+                    points.push(along(p, [c, s], radius + 1.35 * u));
+                }
+            }
+        }
+        let mut cost = vec![cap; points.len()];
+        let mut done = vec![false; points.len()];
+        let mut prev = vec![0; points.len()];
+        cost[0] = 0.;
+        while let Some(i) = (0..points.len()).filter(|&i| !done[i] && cost[i] < cap).min_by(|&i, &j| cost[i].total_cmp(&cost[j]))
+        {
+            if i == 1 {
+                let mut path = vec![b];
+                let mut k = i;
+                while k != 0 {
+                    k = prev[k];
+                    path.push(points[k]);
+                }
+                path.reverse();
+                walk.points = path;
+                break;
+            }
+            done[i] = true;
+            for j in 1..points.len() {
+                let next = cost[i] + distance(points[i], points[j]);
+                if !done[j] && next < cost[j] && clear(points[i], points[j]) {
+                    prev[j] = i;
+                    cost[j] = next;
+                }
+            }
+        }
+    }
+}
+
 // Finish placing every map feature before looking for room for the legend.
 fn network(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing, paper: bool) -> String {
     let Ink { scale, width, size, ink, bg } = theme;
@@ -815,16 +910,13 @@ fn network(map: &Map, colors: &[LinePaint], theme: Ink, drawing: &mut Drawing, p
         r#"</g><g id="labels" xml:space="preserve" stroke="{bg}" stroke-width="{}" stroke-linejoin="round" paint-order="stroke fill">"#,
         Num(size * if drawing.paper_color.is_some() { 0.13 } else { 0.25 })
     );
-    let hubs: std::collections::BTreeSet<_> = if drawing.paper_color.is_some() {
-        map.stations
-            .iter()
-            .filter(|s| s.lines.len() > 1)
-            .chain(map.links.iter().flatten().filter_map(|&n| map.stations.get(n)))
-            .map(|s| s.id.as_str())
-            .collect()
-    } else {
-        Default::default()
-    };
+    let hubs: BTreeSet<_> = map
+        .stations
+        .iter()
+        .filter(|s| s.lines.len() > 1)
+        .chain(map.links.iter().flatten().filter_map(|&n| map.stations.get(n)))
+        .map(|s| s.id.as_str())
+        .collect();
     for l in labels.iter() {
         let strong = hubs.contains(l.station.as_str());
         label(drawing, l, scale, size, strong);
@@ -874,6 +966,11 @@ fn page_with<'a>(
         (positive(theme.line_width, defaults.line_width) * scale).max(0.1)
     };
     let size = (positive(theme.text_size, defaults.text_size) * scale).max(0.1);
+    if map.style == crate::Style::Schematic {
+        let palette = schematic::Palette::new(theme);
+        let ink = Ink { scale, width: width * map.pen_scale(), size, bg: palette.bg, ink: palette.ink };
+        return schematic::page(map, ink, palette, emit, position, config);
+    }
     let bg = Color::parse(&theme.background).unwrap_or(Color([255; 3]));
     let ink = Color::parse(&theme.ink).unwrap_or(Color([28, 28, 30])).on(bg);
     let colors: Vec<_> = if emit {
@@ -906,12 +1003,30 @@ fn page_with<'a>(
     let foreground = drawing.bounds();
     let water_bounds = foreground.grow(margin);
     let paper = target.map(|ratio| (ratio, margin));
-    let ordinary_legend = legend(&mut drawing, map, &colors, size, foreground, paper, position);
-    if modern && emit {
+    let (ordinary_legend, heading) = if !emit && map.legend.routing && position == LegendPosition::Auto {
+        (legend::trial(&mut drawing, map, size, foreground, paper), None)
+    } else {
+        (
+            legend(&mut drawing, map, &colors, size, foreground, paper, position),
+            legend::header(&mut drawing, map, legend::type_size(foreground, size), margin),
+        )
+    };
+    if modern && emit && !config.is_some_and(RenderConfig::midline_badges) {
         signs::repeat(&mut drawing, map, &colors, ink, foreground);
     }
-    let nominal = ordinary_legend.map_or(foreground, |rect| foreground.union(rect)).grow(margin);
-    let bounds = drawing.bounds().grow(margin);
+    let nominal = ordinary_legend.into_iter().chain(heading).fold(foreground, Rect::union).grow(margin);
+    let mut bounds = drawing.bounds().grow(margin);
+    if let Some(target) = target.filter(|_| map.aspect.is_some() && !map.legend.is_empty()) {
+        // A finished, explicitly sized sheet may spend a little more room
+        // outside the drawing. Search candidates still have to fit the
+        // physical diagram and the route key before this allowance applies.
+        let [w, h] = delta(bounds.max, bounds.min);
+        let (axis, extra) = if w / h < target { (0, 0.975 * target * h - w) } else { (1, w / (1.025 * target) - h) };
+        if extra > 0. && extra <= 0.25 * [w, h][axis] {
+            bounds.min[axis] -= extra * 0.5;
+            bounds.max[axis] += extra * 0.5;
+        }
+    }
     Page { drawing, walks, water_bounds, bounds, nominal, ink }
 }
 
@@ -1000,11 +1115,17 @@ pub(crate) fn page_details(map: &Map, text_size: f64, target: Option<f64>) -> Pa
 }
 
 pub(crate) fn compact_page_details(map: &Map, text_size: f64, target: Option<f64>) -> Option<PageDetails> {
+    let (page, clear) = page_with_name_clearance(map, text_size, target);
+    clear.then_some(page)
+}
+
+pub(crate) fn page_with_name_clearance(map: &Map, text_size: f64, target: Option<f64>) -> (PageDetails, bool) {
     let page = measure_page(map, text_size, target);
     // Check the names after labels have made room for walking links.
     // The extra thousandth of a cell covers SVG coordinate rounding.
     let gap = (2. * crate::label::PAD + 0.001) * DEFAULT_SCALE;
-    names_clear(&page.drawing.names, gap).then(|| page.details())
+    let clear = names_clear(&page.drawing.names, gap);
+    (page.details(), clear)
 }
 
 pub(crate) fn fitted_aspect([w, h]: Point, target: f64) -> f64 {
@@ -1048,7 +1169,7 @@ fn local_map(map: &Map, scale: f64) -> (std::borrow::Cow<'_, Map>, Point) {
     for water in &mut map.water {
         use crate::water::Geometry;
         match &mut water.geometry {
-            Geometry::River { points, .. } => points.iter_mut().for_each(shift),
+            Geometry::River { points, .. } | Geometry::Channel { points, .. } => points.iter_mut().for_each(shift),
             Geometry::Area { rings } => rings.iter_mut().flatten().for_each(shift),
         }
     }
@@ -1102,6 +1223,12 @@ impl RenderOptions {
         self.with_legend(LegendPosition::Auto).with_rtl(ids)
     }
 
+    /// Show small line numbers between stations (on by default).
+    /// Disable to reproduce historical output, including Transit's old repeat signs.
+    pub fn with_midline_badges(self, enabled: bool) -> RenderOptionsWithLegend {
+        self.with_legend(LegendPosition::Auto).with_midline_badges(enabled)
+    }
+
     /// Use whichever black or white badge lettering has the higher contrast.
     pub fn with_high_contrast_badges(self) -> RenderOptionsWithLegend {
         self.with_legend(LegendPosition::Auto).with_high_contrast_badges()
@@ -1146,6 +1273,9 @@ pub struct RenderOptionsWithLegend {
     /// Choose black or white lettering by the relative luminance of each badge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub high_contrast_badges: bool,
+    /// None inherits the default (enabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midline_badges: Option<bool>,
 }
 
 impl RenderOptionsWithLegend {
@@ -1167,6 +1297,12 @@ impl RenderOptionsWithLegend {
         self
     }
 
+    /// Keep all other rendering options, including the legend position.
+    pub fn with_midline_badges(mut self, enabled: bool) -> Self {
+        self.midline_badges = Some(enabled);
+        self
+    }
+
     /// Enable or retain higher-contrast lettering on line-number badges.
     pub fn with_high_contrast_badges(mut self) -> Self {
         self.high_contrast_badges = true;
@@ -1185,6 +1321,10 @@ pub trait RenderConfig {
     /// Whether this station's name rows read right to left.
     fn is_rtl(&self, _station: &str) -> bool {
         false
+    }
+
+    fn midline_badges(&self) -> bool {
+        true
     }
 
     fn high_contrast_badges(&self) -> bool {
@@ -1211,6 +1351,10 @@ impl RenderConfig for RenderOptionsWithLegend {
         self.rtl.contains(station)
     }
 
+    fn midline_badges(&self) -> bool {
+        self.midline_badges.unwrap_or(true)
+    }
+
     fn high_contrast_badges(&self) -> bool {
         self.high_contrast_badges
     }
@@ -1219,6 +1363,38 @@ impl RenderConfig for RenderOptionsWithLegend {
 /// Render a self-contained SVG with editable text and no external resources.
 pub fn render(map: &Map, theme: &Theme) -> String {
     render_with(map, theme, &RenderOptions::default())
+}
+
+// The walking tree is only a drawing convention. In the description
+// retain even the third side of a triangle and spell out both names.
+fn transfer_description(map: &Map, custom: bool) -> String {
+    if map.links.is_empty() && map.station_groups.is_empty() {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    if !custom && !map.station_groups.is_empty() {
+        parts.push(map.labels.iter().map(|label| label.text.join(" ")).collect::<Vec<_>>().join(", "));
+    }
+    let pairs: BTreeSet<_> = map
+        .links
+        .iter()
+        .filter_map(|&[a, b]| {
+            let pair = [a.min(b), a.max(b)];
+            (a != b && pair[1] < map.stations.len() && !map.internal_link(pair)).then_some(pair)
+        })
+        .collect();
+    if !pairs.is_empty() {
+        let names: std::collections::BTreeMap<_, _> = map.labels.iter().map(|l| (&l.station, l.text.join(" "))).collect();
+        let caption = schematic::Script::of(map).words()[3];
+        for pair in pairs {
+            let [a, b] = pair.map(|i| {
+                let id = &map.stations[i].id;
+                names.get(id).unwrap_or(id)
+            });
+            parts.push(format!("{caption} {a} ↔ {b}"));
+        }
+    }
+    parts.join(". ")
 }
 
 /// Render the map as one accessible image when a title or description is supplied.
@@ -1232,29 +1408,93 @@ pub fn render(map: &Map, theme: &Theme) -> String {
 /// let svg = render_with(&map, &Theme::light(), &options);
 /// ```
 pub fn render_with(map: &Map, theme: &Theme, config: &impl RenderConfig) -> String {
+    compose(map, theme, config, None)
+}
+
+fn compose(map: &Map, theme: &Theme, config: &impl RenderConfig, report: Option<&mut wayfinding::Report>) -> String {
     let (options, position) = config.settings();
     let (map, [ox, oy]) = local_map(map, positive(theme.scale, DEFAULT_SCALE));
     let target = map.aspect.map(|fit| fit.target);
-    let Page { drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
+    let Page { mut drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
         page_with(&map, theme, target, true, position, Some(config));
-    let Rect { min: [x, y], max: [x2, y2] } = paper(bounds, target, true);
+    let sheet = paper(bounds, target, true);
+    let Rect { min: [x, y], max: [x2, y2] } = sheet;
     let clear = |a, b| drawing.clear(Rect::between(a, b));
     let Rect { min: [left, top], max: [right, bottom] } = water_bounds;
-    let water = crate::water::render(&map, [scale, width, size, left, top, right, bottom], bg.light() < 0.18, escape, clear);
+    let mut rivers = Vec::new();
+    let water =
+        crate::water::render(&map, [scale, width, size, left, top, right, bottom], bg.light() < 0.18, escape, clear, &mut rivers);
+    if config.midline_badges() {
+        drawing.occupied.extend(rivers.into_iter().map(|(a, b)| Rect::between(a, b).grow(size * 0.12)));
+        let mut frame = sheet;
+        if drawing.schematic {
+            // The key and heading live outside the foreground. Keep unused
+            // margins available even on a one-row diagram.
+            // The closest heading baseline and key rule are at least
+            // 1.8% of the drawing width outside the foreground.
+            frame = water_bounds.grow(0.01 * (right - left));
+            if map.name.trim().is_empty() && map.legend.date.trim().is_empty() && position != LegendPosition::Top {
+                frame.min[1] = sheet.min[1];
+            }
+            if !matches!(position, LegendPosition::Auto | LegendPosition::Bottom) && map.attribution.trim().is_empty() {
+                frame.max[1] = sheet.max[1];
+            }
+            if position != LegendPosition::Left {
+                frame.min[0] = sheet.min[0];
+            }
+            if position != LegendPosition::Right {
+                frame.max[0] = sheet.max[0];
+            }
+        }
+        let palette = schematic::Palette::new(theme);
+        let colors: Vec<_> = map
+            .lines
+            .iter()
+            .map(|line| {
+                if drawing.schematic {
+                    palette.line(line, Some(config))
+                } else {
+                    LinePaint::new(
+                        line,
+                        ink,
+                        bg,
+                        drawing.paper_color.is_some(),
+                        config.is_under_construction(&line.id),
+                        config.high_contrast_badges(),
+                    )
+                }
+            })
+            .collect();
+        wayfinding::place(&mut drawing, &map, Ink { scale, width, size, bg, ink }, frame, &colors, report);
+    }
     let (w, h) = (Num(x2 - x), Num(y2 - y));
     let [x, y] = [x, y].map(Num);
     let origin = if ox != 0. || oy != 0. { format!(r#" data-origin="{ox} {oy}""#) } else { String::new() };
     let cell = if scale != DEFAULT_SCALE { format!(r#" data-cell="{scale}""#) } else { String::new() };
-    let metadata = if !map.station_groups.is_empty() && options.description.is_none() {
-        let names = map.labels.iter().map(|label| label.text.join(" ")).collect::<Vec<_>>().join(", ");
-        RenderOptions { title: options.title.clone(), description: Some(names) }.metadata(&map.name)
-    } else {
+    let description = transfer_description(&map, options.description.is_some());
+    let metadata = if description.is_empty() {
         options.metadata(&map.name)
+    } else {
+        let mut options = options.clone();
+        let mut text = options.description.take().unwrap_or_default();
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&description);
+        options.description = Some(text);
+        options.metadata(&map.name)
+    };
+    let script = schematic::Script::of(&map);
+    let (font, extra) = if drawing.schematic {
+        let font = if theme.font == Theme::default().font { script.font() } else { &theme.font };
+        (font, format!(r#" lang="{}" data-unit="{}""#, script.lang(), Num(width / 1.25)))
+    } else {
+        (theme.font.as_str(), String::new())
     };
     let role = if metadata.is_empty() { "" } else { r#" role="img""# };
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"{origin}{cell}{role}>{metadata}<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
-        escape(&theme.font),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}" height="{h}" font-family="{}" font-size="{}" fill="{ink}"{origin}{cell}{extra}{role}>{metadata}<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{bg}"/>{water}{walks}{}</svg>"#,
+        escape(font),
         Num(size),
         drawing.body.0.unwrap_or_default()
     )

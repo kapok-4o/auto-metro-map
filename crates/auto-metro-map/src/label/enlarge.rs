@@ -1,4 +1,4 @@
-//! Reuse the straight-run planner with a limited number of original-size names.
+//! Reuse the straight-run planner at a common trial size.
 use super::*;
 
 fn variants(text: &str, size: f64) -> [Option<Typeset>; 3] {
@@ -35,8 +35,8 @@ pub(crate) fn refit_larger(
     route: &Routed,
     options: &Options,
     map: &mut Map,
-    (priority, hits): (&[usize], &[usize]),
-    (factor, upright): (f64, bool),
+    priority: &[usize],
+    upright: bool,
 ) -> bool {
     let mut scene = Obstacles::new(graph, route, &[]);
     scene.index(graph.nodes.len());
@@ -44,8 +44,6 @@ pub(crate) fn refit_larger(
     let transfer = interchanges(graph, count);
     let mut lists: Vec<_> = (0..count).map(|_| Positions::default()).collect();
     let mut picked = vec![None; count];
-    let mut sizes = vec![options.text_size; count];
-    let mut budget = priority.len() / 20;
     let bounds = [0, 1].map(|k| {
         let coords = route.at.iter().map(|p| p[k]);
         [coords.clone().fold(f64::INFINITY, f64::min), coords.fold(f64::NEG_INFINITY, f64::max)]
@@ -83,14 +81,11 @@ pub(crate) fn refit_larger(
         // intervals now have room for the same name horizontally.
         if !(upright && l.angle != 0. && title(i).chars().any(cjk))
             && overflow(rect) < 0.01
-            && (l.font_scale.is_none() || l.font_scale == Some(1. / factor) && budget > 0)
             && near.check(i, at, c, gap, Stage::Distance) == Stage::Labels
             && !near.tracks.iter().any(|s| Blocked::new(rect, s).contains(0., 0.))
             && picked.iter().flatten().all(|p: &Choice| !p.rect.overlaps(rect))
         {
             picked[i] = Some(c);
-            sizes[i] = size;
-            budget -= usize::from(l.font_scale.is_some());
             continue;
         }
         changed[i] = true;
@@ -105,73 +100,60 @@ pub(crate) fn refit_larger(
                 + 2. * f64::from(switched)
                 + if priority.len() < 20 { 8. * f64::from(c.rect.axis != old.axis || switched) } else { 2. * extra }
         };
-        for original in [false, true] {
-            if original && (budget == 0 || transfer[i] || factor <= 1. || hits[i] == 0) {
-                break;
+        let layouts = variants(text, size);
+        for rescue in [false, true] {
+            let mut list = candidates(
+                i,
+                at,
+                size,
+                &scene,
+                rescue,
+                if rescue { layouts } else { [layouts[0], layouts[1], None] },
+                if short { Angles::Horizontal } else { Angles::Any },
+            );
+            for c in &mut list.choices {
+                c.cost = rank(c);
             }
-            let size = if original { options.text_size / factor } else { options.text_size };
-            let layouts = variants(text, size);
-            for rescue in [false, true] {
-                let mut list = candidates(
-                    i,
-                    at,
-                    size,
-                    &scene,
-                    rescue,
-                    if rescue { layouts } else { [layouts[0], layouts[1], None] },
-                    if short { Angles::Horizontal } else { Angles::Any },
-                );
-                for c in &mut list.choices {
-                    c.cost = rank(c);
-                }
-                list.choices.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-                let reach = text_width(text, size) + 4. * size + 3.;
-                let neighbours: Vec<_> = picked.iter().flatten().filter(|p| p.rect.distance2(at) <= reach * reach).collect();
-                let fits = |c: &Choice| neighbours.iter().all(|p| !c.rect.overlaps(p.rect));
-                let mut choice = list.choices.iter().find(|c| fits(c)).copied();
-                if choice.is_none() && rescue {
-                    let steps = if (20..=100).contains(&priority.len()) { 20 } else { 40 };
+            list.choices.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+            let reach = text_width(text, size) + 4. * size + 3.;
+            let neighbours: Vec<_> = picked.iter().flatten().filter(|p| p.rect.distance2(at) <= reach * reach).collect();
+            let fits = |c: &Choice| neighbours.iter().all(|p| !c.rect.overlaps(p.rect));
+            let mut choice = list.choices.iter().find(|c| fits(c)).copied();
+            if choice.is_none() && rescue {
+                let steps = if (20..=100).contains(&priority.len()) { 20 } else { 40 };
+                choice =
+                    layouts.into_iter().flatten().find_map(|t| search_side((i, at), &scene, t, size, steps, Angles::Any, fits));
+                if choice.is_none() {
                     choice = layouts
                         .into_iter()
                         .flatten()
-                        .find_map(|t| search_side((i, at), &scene, t, size, steps, Angles::Any, fits));
-                    if choice.is_none() {
-                        choice = layouts
-                            .into_iter()
-                            .flatten()
-                            .find_map(|t| search_side((i, at), &scene, t, size, steps, Angles::Vertical, fits));
-                    }
-                    if choice.is_none() && text.is_ascii() {
-                        let cuts: Vec<_> = text.match_indices([' ', '/', '-']).take(9).map(|(k, _)| k + 1).collect();
-                        'rows: for (j, &first) in cuts.iter().enumerate() {
-                            for second in std::iter::once(text.len()).chain(cuts[j + 1..].iter().copied()) {
-                                let rows = [text[..first].trim(), text[first..second].trim(), text[second..].trim()];
-                                if rows[0].is_empty() || rows[1].is_empty() {
-                                    continue;
-                                }
-                                let layout = Typeset::new(rows, size);
-                                if let Some(c) = search_side((i, at), &scene, layout, size, 20, Angles::Any, fits) {
-                                    choice = Some(c);
-                                    list.choices.clear();
-                                    breaks[i] = Some(rows);
-                                    break 'rows;
-                                }
+                        .find_map(|t| search_side((i, at), &scene, t, size, steps, Angles::Vertical, fits));
+                }
+                if choice.is_none() && text.is_ascii() {
+                    let cuts: Vec<_> = text.match_indices([' ', '/', '-']).take(9).map(|(k, _)| k + 1).collect();
+                    'rows: for (j, &first) in cuts.iter().enumerate() {
+                        for second in std::iter::once(text.len()).chain(cuts[j + 1..].iter().copied()) {
+                            let rows = [text[..first].trim(), text[first..second].trim(), text[second..].trim()];
+                            if rows[0].is_empty() || rows[1].is_empty() {
+                                continue;
+                            }
+                            let layout = Typeset::new(rows, size);
+                            if let Some(c) = search_side((i, at), &scene, layout, size, 20, Angles::Any, fits) {
+                                choice = Some(c);
+                                list.choices.clear();
+                                breaks[i] = Some(rows);
+                                break 'rows;
                             }
                         }
                     }
-                    if choice.is_none() {
-                        choice = move_neighbour(&list.choices, &lists, &mut picked);
-                    }
                 }
-                if let Some(c) = choice {
-                    picked[i] = Some(c);
-                    sizes[i] = size;
-                    budget -= usize::from(original);
-                    lists[i] = list;
-                    break;
+                if choice.is_none() {
+                    choice = move_neighbour(&list.choices, &lists, &mut picked);
                 }
             }
-            if picked[i].is_some() {
+            if let Some(c) = choice {
+                picked[i] = Some(c);
+                lists[i] = list;
                 break;
             }
         }
@@ -197,8 +179,9 @@ pub(crate) fn refit_larger(
                 if changed[i] || picked[i].is_none() {
                     continue;
                 }
-                let layouts = variants(title(i), sizes[i]);
-                lists[i] = candidates(i, route.at[i], sizes[i], &scene, false, [layouts[0], layouts[1], None], Angles::Any);
+                let layouts = variants(title(i), options.text_size);
+                lists[i] =
+                    candidates(i, route.at[i], options.text_size, &scene, false, [layouts[0], layouts[1], None], Angles::Any);
                 changed[i] = true;
             }
         }
@@ -212,14 +195,13 @@ pub(crate) fn refit_larger(
         let l = &mut map.labels[i];
         let c = picked[i].unwrap();
         let old = name_box(l, options.text_size);
-        if c.rect.center == old.center && c.rect.axis == old.axis && l.size(options.text_size) == sizes[i] {
+        if c.rect.center == old.center && c.rect.axis == old.axis {
             continue;
         }
-        *l = c.label(stop(i), title(i), sizes[i]);
+        *l = c.label(stop(i), title(i), options.text_size);
         if let Some(rows) = breaks[i] {
             l.text = rows.into_iter().filter(|s| !s.is_empty()).map(str::to_owned).collect();
         }
-        l.font_scale = (sizes[i] != options.text_size).then_some(1. / factor);
     }
     true
 }

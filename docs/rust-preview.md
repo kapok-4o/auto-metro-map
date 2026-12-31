@@ -70,8 +70,8 @@ assert_eq!(to_vec(&addition).unwrap(), to_vec(&preview).unwrap());
 assert_eq!(preview.level, 0);
 assert!(preview.blockages.is_empty());
 assert!(preview.moved_labels.is_empty());
-// Bay becomes a transfer. Its larger type waits until the next full layout.
-assert_eq!(preview.pending_label_tiers, ["b"]);
+// Bay becomes a transfer and keeps the same station size.
+assert!(preview.pending_label_tiers.is_empty());
 assert_eq!(to_vec(&grown.lines[..original.lines.len()]).unwrap(), to_vec(&original.lines).unwrap());
 assert_eq!(to_vec(&grown.labels[..original.labels.len()]).unwrap(), to_vec(&original.labels).unwrap());
 assert_eq!(to_vec(&grown.tracks[..original.tracks.len()]).unwrap(), to_vec(&original.tracks).unwrap());

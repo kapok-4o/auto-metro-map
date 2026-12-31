@@ -16,17 +16,7 @@ pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
     let mut rings = Vec::new();
     for mut adj in lines.into_values() {
         let forks: std::collections::BTreeSet<_> = adj.iter().filter_map(|(&v, es)| (es.len() > 2).then_some(v)).collect();
-        let mut leaves: Vec<_> = adj.iter().filter_map(|(&v, ns)| (ns.len() == 1).then_some(v)).collect();
-        while let Some(v) = leaves.pop() {
-            for w in adj.remove(&v).unwrap_or_default() {
-                if let Some(ns) = adj.get_mut(&w) {
-                    ns.retain(|&x| x != v);
-                    if ns.len() == 1 {
-                        leaves.push(w);
-                    }
-                }
-            }
-        }
+        crate::skeleton::peel(&mut adj);
         while let Some((&start, _)) = adj.first_key_value() {
             let mut ring = Vec::new();
             let mut stack = vec![start];

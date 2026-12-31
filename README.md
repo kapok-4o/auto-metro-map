@@ -14,7 +14,8 @@ is uploaded, the map is computed on your own device.
 
 ![Vienna](docs/vienna.svg)
 
-These maps came straight out of the program. Nobody moved a line or a name by hand.
+The three maps use the default schematic style and original station names.
+The program placed every line and label.
 
 ![London](docs/london.svg)
 
@@ -24,23 +25,38 @@ These maps came straight out of the program. Nobody moved a line or a name by ha
 
 In the browser you can switch cities, open your own network, blend between the
 true positions and the map, add a line of your own, change language and text size,
-and save the result as SVG or PNG. The transit style gives interchange names
-first choice of horizontal space and repeats route numbers along long lines.
-Both light and dark maps keep the supplied route colours. A fine edge helps
-a pale line stand out on white paper or a dark line on dark paper.
-Select Classic to use the original drawing. For Chinese networks with
+and save the result as SVG or PNG. The default schematic style keeps the route layout, leaves
+gaps between parallel lines and merges adjacent services of the same colour.
+Dots mark ordinary stops. White circles and capsules mark interchanges.
+A ring in the line colour marks a terminus. Walking links have a white core
+or a dotted line for longer transfers. Both themes keep the route colours.
+Long routes carry extra numbers along the line. Adding a line keeps
+the existing station names in place. Select Classic to use the original drawing. For Chinese networks with
 translations, the names menu also offers Chinese above English.
 
 Draw Vienna from the repository root.
 
 ```sh
-cargo run --release --example draw -- examples/vienna.json map.svg --style transit
+cargo run --release --example draw -- examples/vienna.json map.svg --style schematic
 ```
 
 Use `--dark` for dark paper. Choose `--bilingual en` to add English after
-each name or `--language en` for English alone. The CLI defaults to classic.
+each name or `--language en` for English alone. Use one of these language
+options at a time. The browser and CLI default to `--style schematic`.
+Use `--style classic` for the original drawing or `--style transit` for
+larger interchange names. Rust accepts `Options::classic()` and
+`Options::transit()`. Python and Node accept the same style strings.
+A saved map without a style still renders as Classic.
+
 Add `--aspect 0.72` for a portrait sheet. The JSON quality report includes
 `label_fill`, the fraction of the page covered by station name boxes.
+Large networks can fold outer branches into a compact 4:3 envelope.
+Use `--no-fold-tails` to keep the unfolded geometry or `--fold-aspect 1.5`
+to guide the fold toward a different ratio.
+Optional `names.local`, `names.en` and `data_date` supply the heading.
+Use the network's `name` as the fallback. The key below the map includes the
+data attribution. The optional [water layer](docs/design.md#water) is
+drawn beneath the routes.
 
 To draw a two-station network, save this as `network.json` in the repository
 root and replace `examples/vienna.json` with `network.json` in the command above.
@@ -68,7 +84,7 @@ use std::{error::Error, fs};
 fn main() -> Result<(), Box<dyn Error>> {
     let json = fs::read_to_string("network.json")?;
     let network: Network = serde_json::from_str(&json)?;
-    let map = lay_out(&network, &Options::transit())?;
+    let map = lay_out(&network, &Options::default())?;
     assert_eq!(map.stations.len(), 2);
     assert_eq!(map.tracks.len(), 1);
 
@@ -80,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-The transit style uses the network's `names.local` for the title with
+The schematic style uses the network's `names.local` for the title with
 original or bilingual labels. Chengdu, for example, displays 成都.
 With `--language`, the title uses the selected translation when available
 and falls back to the network's `name`.
@@ -117,8 +133,9 @@ City of Vienna, data.wien.gv.at, CC BY 4.0.
 
 [在浏览器里打开就能用](https://kapok-4o.github.io/auto-metro-map/)，图在你自己的设备上算，
 不上传任何东西。可以换城市、换语言、打开自己的线网、加一条线看看怎么走，画好的图能存成
-SVG 或 PNG。新版优先横排换乘站名，长线中途也有线号。
-浅深两套都保留原线色，对比不足时在线身内侧加细边。网页可切回经典版，中文城市有
-英文站名时可以选中英双语。命令行加 `--style transit` 启用新版，省略时沿用原画法。
+SVG 或 PNG。默认画法保留原来的走线和站位，相邻同色线合股，并行线留缝。
+普通站画点，换乘站画圆或胶囊，终点用本线颜色描环。图头用 `names.local`，没有就用 `name`。
+有数据日期时填 `data_date`。命令行用 `--dark` 切到深色，`--style classic` 切回经典版。
+网页也能切换画法，中文城市有英文站名时可以选中英双语。
 
 上面三张图都是程序直接画出来的，没有人手调过。

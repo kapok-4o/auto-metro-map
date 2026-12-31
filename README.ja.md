@@ -8,6 +8,10 @@
 読み込んで地図を作れます。ファイルと計算結果はブラウザ内で処理され、外部へ
 アップロードされません。操作の詳細は [web/README.md](web/README.md) にあります。
 
+[ウィーン](docs/vienna.svg)、[ロンドン](docs/london.svg)、[成都](docs/chengdu.svg) の図は、
+既定の描画設定と元の駅名で作成しました。長い路線の途中にも路線番号を表示し、
+徒歩の乗り換えはできるだけ直線で結びます。
+
 地図を移動するにはドラッグ、拡大縮小にはピンチまたはスクロールを使います。
 地図を選んで `0` を押すと全体が表示されます。駅名またはホームをタップすると、
 その駅に停車する路線を確認できます。
@@ -85,12 +89,15 @@ Rust のコードから使う場合、GTFS の表をファイル名をキーに�
 この JSON を `network.json` に保存して、同じルートから SVG を作ります。
 
 ```sh
-cargo run --offline --locked -p auto-metro-map --example draw -- network.json map.svg --language ja --style transit
+cargo run --offline --locked -p auto-metro-map --example draw -- network.json map.svg --language ja --style schematic
 ```
 
 上の例では `--language ja` が駅名と地図名に `names.ja` を使い、なければ `name` に戻ります。
 英訳を原名に添えるには `--language ja` を `--bilingual en` に置き換えます。
-`--style` の既定値は `classic` です。`--dark` で背景を暗くできます。
+ブラウザとコマンドラインの既定値は `schematic` です。均一な線幅と丸い駅記号を使います。
+`--style classic` で従来の表示、`--style transit` で乗換駅名を大きくした表示を選べます。
+`--dark` で背景を暗くできます。大きな線網では外側の枝線を折り返して配置します。
+`--no-fold-tails` で折り返しを無効にでき、`--fold-aspect 1.5` で目標の縦横比（幅÷高さ）を指定できます。
 
 ## ブラウザで用紙を選ぶ
 
@@ -103,7 +110,7 @@ cargo run --offline --locked -p auto-metro-map --example draw -- network.json ma
 
 **Add a line** を選び、既存の駅を順にタップします。駅にない場所をタップすると新しい
 停車駅を置けます。選択中は破線が表示され、worker が経路を計算します。実線のプレビューを
-確認して **Confirm** を押すと路線が追加されます。編集中の **Undo** は最後の停車駅を
+確認して **Confirm** を押すと路線が追加されます。既存の駅名の位置は変わりません。編集中の **Undo** は最後の停車駅を
 戻し、追加後の **Undo** は最後に追加した路線を戻します。SVG と PNG には、確定した路線を
 含む現在の表示全体が入ります。
 

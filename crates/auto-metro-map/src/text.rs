@@ -4,10 +4,6 @@
 pub(crate) const LEADING: f64 = 1.15;
 
 pub(crate) const SECONDARY: f64 = 0.67;
-pub(crate) const COMPACT: f64 = 0.9;
-pub(crate) const STOP: f64 = 1.2;
-pub(crate) const HUB: f64 = 1.44;
-
 // Keep small labels clear of the legacy lane envelope. Cap very large
 // slider settings so that parallel services still fit on their platforms.
 pub(crate) fn pitch(size: f64) -> f64 {
@@ -35,9 +31,13 @@ pub(crate) fn em(c: char) -> f64 {
 }
 
 pub(crate) fn advance(c: char) -> f64 {
+    glyph_width(c, em(c))
+}
+
+fn glyph_width(c: char, minimum: f64) -> f64 {
     match c {
         '\u{200b}'..='\u{200d}' => 0.,
-        _ if em(c) != 0.5 => em(c),
+        _ if minimum != 0.5 => minimum,
         _ if c as u32 >= 0x1f000 => 1.,
         'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '\'' | '’' | '|' | ' ' => 0.28,
         't' | 'f' | 'r' | '-' | '(' | ')' | '/' => 0.4,
@@ -51,5 +51,9 @@ pub(crate) fn advance(c: char) -> f64 {
 
 /// Estimate the width of one row in grid cells.
 pub fn text_width(text: &str, text_size: f64) -> f64 {
-    text.chars().map(advance).sum::<f64>().max(text.chars().map(em).sum()) * text_size
+    let (width, minimum): (f64, f64) = text.chars().fold((-0., -0.), |(width, minimum), c| {
+        let em = em(c);
+        (width + glyph_width(c, em), minimum + em)
+    });
+    width.max(minimum) * text_size
 }

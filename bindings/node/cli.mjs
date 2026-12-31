@@ -14,7 +14,10 @@ Omit a path or use - for standard input or output.
       --bilingual     Show English below Chinese where available
       --paper SHAPE   city (default), poster, phone, square or landscape
       --aspect RATIO  Positive width/height ratio instead of --paper
-      --style STYLE   classic (default) or transit
+      --fold-tails    Fold long outer branches on large maps (default)
+      --no-fold-tails Keep the natural outer branches
+      --fold-aspect RATIO  Try folding outer branches toward another width/height ratio
+      --style STYLE   schematic (default), classic or transit
       --text-size N   Positive text height in grid cells (default 0.3)
       --spread N      Spacing from 0 to 1 (default 0.6)
       --dark          Render on dark paper
@@ -41,6 +44,7 @@ function argumentsForDrawing() {
     options: {
       output: { ...string, short: 'o' }, format: string, language: string,
       paper: string, aspect: string, style: string, 'text-size': string, spread: string,
+      'fold-tails': boolean, 'no-fold-tails': boolean, 'fold-aspect': string,
       dark: boolean, bilingual: boolean, help: { ...boolean, short: 'h' },
     },
   })
@@ -60,14 +64,16 @@ function argumentsForDrawing() {
   if (language !== undefined && !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/i.test(language)) {
     throw new Error('--language requires a language code such as zh-Hans')
   }
-  if (style !== undefined && style !== 'classic' && style !== 'transit') {
-    throw new Error('--style requires classic or transit')
+  if (style !== undefined && style !== 'schematic' && style !== 'classic' && style !== 'transit') {
+    throw new Error('--style requires schematic, classic or transit')
   }
   if (paper !== undefined && !Object.hasOwn(papers, paper)) throw new Error('unknown --paper shape')
   if (paper !== undefined && aspect !== undefined) throw new Error('choose either --paper or --aspect')
   const options = {
     language, style, bilingual, dark,
     target_aspect_ratio: paper ? papers[paper] : number('--aspect', aspect),
+    fold_tails: tokens.findLast(token => token.kind === 'option' && ['fold-tails', 'no-fold-tails'].includes(token.name))?.name !== 'no-fold-tails',
+    fold_aspect_ratio: number('--fold-aspect', values['fold-aspect']) ?? (values['fold-tails'] ? 4 / 3 : undefined),
     text_size: number('--text-size', values['text-size']),
     spread: number('--spread', values.spread),
   }

@@ -159,9 +159,9 @@ class InstalledTest(unittest.TestCase):
             path = ROOT / "examples" / f"{city}.json"
             with self.subTest(city=city):
                 raw = self.api.layout_bytes(json.loads(path.read_bytes()))
-                self.assertEqual(checksum(raw), expected["classic"]["map"])
+                self.assertEqual(checksum(raw), expected["schematic"]["map"])
                 svg = self.api.render(json.loads(raw)).encode("utf-8")
-                self.assertEqual(checksum(svg), expected["classic"]["svg"])
+                self.assertEqual(checksum(svg), expected["schematic"]["svg"])
                 print(f"{city} default map and SVG match", flush=True)
 
 

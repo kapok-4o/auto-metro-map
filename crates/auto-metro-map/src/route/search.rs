@@ -1,6 +1,8 @@
 use super::*;
 
 mod bends;
+mod changes;
+use changes::Changes;
 mod refine;
 
 const STEPS: [Cell; 8] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
@@ -646,6 +648,7 @@ impl<'a> Drawing<'a> {
         let mut costs = [[Cost::default(); 2]; 8];
         let mut variants = 0;
         let mut possible = 0u8;
+        let mut lower = Cost::default();
         for (i, &e) in row.ends.iter().enumerate() {
             let fixed = self.mesh.pins[self.mesh.chains[e.chain].edges[0]].is_some();
             let p = if current || fixed { self.paths[e.chain] } else { Path::new(at, self.at[e.far], e.side, false) };
@@ -696,6 +699,15 @@ impl<'a> Drawing<'a> {
             if legal_only && blocked {
                 return Move { cost: costs[i][0], ..Move::default() };
             }
+            if ceiling.is_finite() && i + 1 < n {
+                let [a, b] = [costs[i][0], costs[i][folds - 1]];
+                // Minimise each component independently, including
+                // faulty folds in repair. Keep the original arm order.
+                lower = lower.plus(Cost { faults: a.faults.min(b.faults), soft: a.soft.min(b.soft) });
+                if lower.score() > ceiling + 1e-9 {
+                    return Move { cost: Cost { faults: 1, soft: f64::INFINITY }, ..Move::default() };
+                }
+            }
         }
         let mut best = Move { at, ..Move::default() };
         // The remaining turn, contact, walk and displacement terms
@@ -745,6 +757,16 @@ impl<'a> Drawing<'a> {
         let distance = crate::math::hypot(f64::from(at[0]) / self.scale - t[0], f64::from(at[1]) / self.scale - t[1]);
         if self.mesh.corners[v] {
             best.cost.soft += 80. * distance.min(2.);
+        }
+        if let Some((k, weight)) = row.guide {
+            let target = (t[k] * self.scale).round();
+            let offset = f64::from(at[k]) - target;
+            best.cost.soft += weight * offset.abs().min(6.);
+            // Repair is free to find a planar drawing. Once on the axis,
+            // finishing moves may slide the junction only along it.
+            if matches!(self.stage, Stage::Finish | Stage::Detail) && f64::from(self.at[v][k]) == target && offset != 0. {
+                best.cost.faults += 1;
+            }
         }
         best.cost.soft += near.walk_cost(at);
         best.cost.soft += distance * 0.55 + crate::math::square(distance.min(10.)) * 0.09;
@@ -803,14 +825,15 @@ impl<'a> Drawing<'a> {
         (count, bad)
     }
 
-    fn climb(&mut self, v: usize, r: i32) {
-        let mut near = Neighbourhood::new(self, v, r);
+    fn climb(&mut self, v: usize, r: i32, near: &mut Neighbourhood) -> bool {
+        near.reset(self, v, self.at[v].map(|x| x - r), self.at[v].map(|x| x + r));
         let [x, y] = self.at[v];
         let r = if self.mesh.junctions[v].fixed { 0 } else { r };
-        let mut best = self.try_at(v, [x, y], &mut near, true);
+        let mut best = self.try_at(v, [x, y], near, true);
+        let initial = best.cost.score();
         for dx in -r..=r {
             for dy in -r..=r {
-                let m = self.try_below(v, [x + dx, y + dy], &mut near, false, best.cost.score());
+                let m = self.try_below(v, [x + dx, y + dy], near, false, best.cost.score());
                 if (matches!(self.stage, Stage::Repair | Stage::RepairDetail) || m.cost.faults == 0)
                     && m.cost.score() < best.cost.score()
                 {
@@ -818,7 +841,12 @@ impl<'a> Drawing<'a> {
                 }
             }
         }
-        self.apply(v, best);
+        if best.cost.score() < initial {
+            self.apply(v, best);
+            true
+        } else {
+            false
+        }
     }
 
     // Keep the best legal drawing during cooling. Each delta covers
@@ -831,6 +859,19 @@ impl<'a> Drawing<'a> {
 
         let mut bends = 0isize;
         let mut near = Neighbourhood::default();
+        let mut changes = Changes::new(self);
+        // A cached proposal records its exact energy delta. Store only the
+        // fold choices, not a copy of eight paths for every grid cell.
+        #[derive(Clone, Copy, Default)]
+        struct Proposal {
+            delta: f64,
+            bends: isize,
+            diagonal: u8,
+        }
+        let mut tried = vec![0u32; self.at.len()];
+        let mut legal = tried.clone();
+        let mut proposals = vec![[Proposal::default(); 25]; self.at.len()];
+        let mut current = vec![None; self.at.len()];
         for sweep in 0..140 {
             let heat = if sweep < 80 {
                 10. * crate::math::square(1. - sweep as f64 / 80.)
@@ -852,17 +893,56 @@ impl<'a> Drawing<'a> {
                 if !self.can_reach(v, at) {
                     continue;
                 }
-                near.for_move(self, v, at);
-                let m = self.try_at(v, at, &mut near, false);
-                if m.cost.faults != 0 {
+                if changes.refresh(self, v, 2) {
+                    tried[v] = 0;
+                    legal[v] = 0;
+                    current[v] = None;
+                }
+                let slot = ((at[0] - x + 2) * 5 + (at[1] - y + 2)) as usize;
+                let bit = 1 << slot;
+                if tried[v] & bit == 0 {
+                    tried[v] |= bit;
+                    near.for_move(self, v, at);
+                    let m = self.try_at(v, at, &mut near, false);
+                    if m.cost.faults != 0 {
+                        continue;
+                    }
+                    let count = |x: &Move| x.paths.iter().filter(|p| p.turns()).count() as isize;
+                    let (old, turns) = *current[v].get_or_insert_with(|| {
+                        let old = self.try_at(v, [x, y], &mut near, true);
+                        (old.cost.soft, count(&old))
+                    });
+                    let mut diagonal = 0;
+                    for (k, e) in self.mesh.junctions[v].ends.iter().enumerate() {
+                        diagonal |= (m.paths[k].dirs[e.side] & 1) << k;
+                    }
+                    proposals[v][slot] = Proposal { delta: m.cost.soft - old, bends: count(&m) - turns, diagonal };
+                    legal[v] |= bit;
+                }
+                if legal[v] & bit == 0 {
                     continue;
                 }
-                let old = self.try_at(v, [x, y], &mut near, true);
-                let delta = m.cost.soft - old.cost.soft;
+                let Proposal { delta, bends: change, diagonal } = proposals[v][slot];
                 if delta < 0. || rng.unit() < crate::math::exp(-delta / heat) {
-                    let count = |x: Move| x.paths.iter().filter(|p| p.turns()).count() as isize;
-                    bends += count(m) - count(old);
-                    self.apply(v, m);
+                    let mut m = Move { at, ..Default::default() };
+                    for (k, &e) in self.mesh.junctions[v].ends.iter().enumerate() {
+                        m.paths[k] = if self.mesh.pins[self.mesh.chains[e.chain].edges[0]].is_some() {
+                            self.paths[e.chain]
+                        } else {
+                            Path::new(at, self.at[e.far], e.side, diagonal & (1 << k) != 0)
+                        };
+                    }
+                    if at != self.at[v]
+                        || self.mesh.junctions[v]
+                            .ends
+                            .iter()
+                            .enumerate()
+                            .any(|(k, e)| m.paths[k].bend != self.paths[e.chain].bend)
+                    {
+                        changes.mark(self, v, at);
+                        self.apply(v, m);
+                    }
+                    bends += change;
                     energy += delta;
                 }
             }
@@ -875,9 +955,20 @@ impl<'a> Drawing<'a> {
         }
         *self = best;
         self.stage = Stage::Finish;
+        changes.reset();
         for _ in 0..4 {
+            let mut moved = false;
             for &v in order.iter() {
-                self.climb(v, 3);
+                if changes.refresh(self, v, 3) {
+                    let old = self.at[v];
+                    if self.climb(v, 3, &mut near) {
+                        changes.mark(self, v, old);
+                        moved = true;
+                    }
+                }
+            }
+            if !moved {
+                break;
             }
         }
     }
@@ -909,6 +1000,7 @@ impl<'a> Drawing<'a> {
         {
             return true;
         }
+        let mut near = Neighbourhood::default();
         let mut order = self.mesh.active.clone();
         if junctions_first {
             order.sort_by_key(|&v| std::cmp::Reverse(self.mesh.junctions[v].ends.len() + self.mesh.walk_degree[v]));
@@ -919,7 +1011,7 @@ impl<'a> Drawing<'a> {
                     let j = i + rng.index(order.len() - i);
                     order.swap(i, j);
                 }
-                self.climb(order[i], if pass == 0 { 2 } else { 1 });
+                self.climb(order[i], if pass == 0 { 2 } else { 1 }, &mut near);
             }
         }
         if !self.repair(rng) {
@@ -936,12 +1028,12 @@ impl<'a> Drawing<'a> {
             }
             self.corrected = true;
             for v in bad {
-                self.climb(v, 3);
+                self.climb(v, 3, &mut near);
                 for end in &self.mesh.junctions[v].ends {
                     if self.mesh.junctions[v].placement_cost(self.dirs[v], self.stage, self.align_termini).faults == 0 {
                         break;
                     }
-                    self.climb(end.far, 3);
+                    self.climb(end.far, 3, &mut near);
                 }
             }
         }
@@ -952,7 +1044,7 @@ impl<'a> Drawing<'a> {
         self.stage = Stage::Detail;
         for _ in 0..3 {
             for &v in &order {
-                self.climb(v, 3);
+                self.climb(v, 3, &mut near);
             }
         }
         self.conflicts().0 == 0
@@ -990,12 +1082,12 @@ impl<'a> Drawing<'a> {
                 }
             }
             for &v in &bad {
-                self.climb(v, 1);
+                self.climb(v, 1, &mut near);
                 if round % 10 == 0 && pinned {
                     for end in &self.mesh.junctions[v].ends {
-                        self.climb(end.far, 4);
+                        self.climb(end.far, 4, &mut near);
                     }
-                    self.climb(v, 4);
+                    self.climb(v, 4, &mut near);
                 }
             }
             let (count, next) = self.conflicts();

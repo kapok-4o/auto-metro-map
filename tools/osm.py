@@ -10,7 +10,7 @@ To rebuild the preset examples:
 
     python3 tools/osm.py vienna chengdu
     python3 tools/osm.py --water london vienna chengdu
-    python3 tools/osm.py --water --output-dir tools/cache/water-test paris
+    python3 tools/osm.py --water --output-dir tools/cache/water-test london
 
 Writes examples/<city>.json. Data © OpenStreetMap contributors, ODbL.
 
@@ -102,7 +102,13 @@ def build(city):
     network = route_network(fetch(city), place["name"], preset=True)
     if "names" in place:
         network["names"] = place["names"]
-    correct(network, ROOT / "fixes" / f"{city}.json")
+    fixes = ROOT / "fixes" / f"{city}.json"
+    correct(network, fixes)
+    if fixes.exists():
+        expected = json.loads(fixes.read_text(encoding="utf-8")).get("expected", {})
+        date = expected.get("date") or expected.get("as_of")
+        if date and expected.get("stations") == len(network["stations"]) and expected.get("lines") == len(network["lines"]):
+            network["data_date"] = date
     tidy_names(network)
     target = ROOT.parent / "examples" / f"{city}.json"
     target.write_text(json.dumps(network, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -410,11 +416,6 @@ RIVERS = {
     "london": ("51.32,-0.55,51.62,0.36", ("River Thames", "Thames")),
     "vienna": ("48.08,16.20,48.36,16.62", ("Donau", "Neue Donau", "Donaukanal")),
     "chengdu": ("30.30,103.80,30.90,104.30", ("锦江", "府河", "沙河")),
-    "paris": ("48.65,2.12,49.00,2.55", ("La Seine", "Seine")),
-    "berlin": ("52.37,13.08,52.65,13.75", ("Spree",)),
-    "guangzhou": ("22.90,113.05,23.30,113.65", ("珠江", "珠江前航道", "珠江后航道", "前航道", "后航道")),
-    "newyork": ("40.54,-74.11,40.93,-73.73", ("Hudson River", "East River", "Harlem River")),
-    "tokyo": ("35.53,139.63,35.87,139.96", ("隅田川",)),
 }
 
 
@@ -422,8 +423,6 @@ def water_ways(city):
     cache = ROOT / "cache" / f"water-{city}.json"
     if not cache.exists():
         box, names = RIVERS[city]
-        if city == "newyork":
-            names += ("West Channel", "Hell Gate")
         query = (f'[out:json][timeout:90];way["waterway"~"^(river|canal|tidal_channel)$"]'
                  f'["name"~"^({"|".join(names)})$"]({box});out geom;')
         data = overpass(city, query)
@@ -529,10 +528,7 @@ def add_water(city, output):
     ways = sorted(water_ways(city), key=lambda w: w["id"])
     water = []
     for name in RIVERS[city][1]:
-        # Follow the Manhattan side of Roosevelt Island. These two
-        # tidal reaches join the three pieces called East River in OSM.
-        names = (name, "West Channel", "Hell Gate") if name == "East River" else (name,)
-        group = [w for w in ways if w["tags"]["name"] in names]
+        group = [w for w in ways if w["tags"]["name"] == name]
         if not group:
             continue
         course = trunk(group)

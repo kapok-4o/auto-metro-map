@@ -100,7 +100,7 @@ impl Scene {
                     }
                     if incoming.is_none_or(|(_, v)| turn(v, c.first()).is_finite())
                         && self.accepts(&c.path)
-                        && !c.crosses(&self.tracks[first_track..])
+                        && !c.crosses(&self.tracks[first_track..], self.ink)
                         && self.layout(map, &stops[section.start..=section.end], c).is_some()
                     {
                         stack.push(state);
@@ -189,7 +189,7 @@ impl Scene {
                 if !valid(at)
                     || self.markers.iter().any(|&m| distance(m, at) < if self.level == 5 { 0.41 } else { 0.46 })
                     || self.tracks[..first_track].iter().any(|t| t.gap(at) <= self.marker + t.radius + EPS)
-                    || self.signs.iter().any(|l| l.hides(at))
+                    || self.signs.iter().any(|l| l.hides(at, self.marker))
                 {
                     return None;
                 }
@@ -233,8 +233,20 @@ impl Scene {
     // Give a long name two balanced rows before increasing the gap.
     // Only split on a space, so joining the rows preserves the spelling.
     pub(super) fn place(&self, p: Point, label: &mut Label) -> Option<Sign> {
+        self.place_if(p, label, &|_| true)
+    }
+
+    pub(super) fn place_if(&self, p: Point, label: &mut Label, accept: &dyn Fn(&Label) -> bool) -> Option<Sign> {
+        // All alignments, gaps and line breaks see the same obstacles.
+        let size = label.size(self.size);
+        let width = label.text.iter().map(|row| crate::text::text_width(row, size)).fold(0., f64::max);
+        let radius = width + size * (1. + LEADING * label.text.len() as f64) + self.marker + 2.1;
+        let mut local = self.nearby(Area::new(p, p, radius));
+        local.markers.retain(|&m| m != p);
+        local.signs.reverse();
+        local.tracks.reverse();
         let near = &[0.24, 0.31, 0.43, 0.58];
-        if let Some(s) = self.position(p, label, near) {
+        if let Some(s) = local.position(p, label, near, accept) {
             return Some(s);
         }
         if let [name] = label.text.as_slice() {
@@ -246,31 +258,63 @@ impl Scene {
             if let Some(i) = cut {
                 let rows = vec![name[..i].to_owned(), name[i + 1..].to_owned()];
                 let original = std::mem::replace(&mut label.text, rows);
-                if let Some(s) = self.position(p, label, near) {
+                if let Some(s) = local.position(p, label, near, accept) {
                     return Some(s);
                 }
-                if let Some(s) = self.position(p, label, &[0.213, 0.27, 0.36, 0.49, 0.68, 0.8, 1., 1.3, 1.6]) {
+                if let Some(s) = local.position(p, label, &[0.213, 0.27, 0.36, 0.49, 0.68, 0.8, 1., 1.3, 1.6], accept) {
                     return Some(s);
                 }
                 label.text = original;
             }
         }
-        self.position(p, label, &[0.213, 0.27, 0.36, 0.49, 0.68, 0.8, 1.1, 1.5, 2.])
+        local
+            .position(p, label, &[0.213, 0.27, 0.36, 0.49, 0.68, 0.8, 1.1, 1.5, 2.], accept)
+            .or_else(|| local.corner(p, label, accept))
+    }
+
+    // At a junction both edges of a name can be blocked. Face a corner
+    // towards the stop, keeping the full row between the two approaches.
+    fn corner(&self, p: Point, label: &mut Label, accept: &dyn Fn(&Label) -> bool) -> Option<Sign> {
+        let [row] = label.text.as_slice() else { return None };
+        let size = label.size(self.size);
+        let width = crate::text::text_width(row, size);
+        let half = [width * 0.5, size * 0.5];
+        for gap in [self.marker + 0.015, 0.35, 0.46, 0.6, 0.8, 1., 1.4, 2.] {
+            for (axis, angle) in [(DIR[0], 0.), (DIR[7], -45.)] {
+                for u in [1., -1.] {
+                    for v in [-1., 1.] {
+                        for [c, s] in [[DIAG, DIAG], [0.8, 0.6], [0.6, 0.8], [0.96, 0.28], [0.28, 0.96]] {
+                            let center =
+                                add(p, add(scale(axis, u * (half[0] + gap * c)), scale(normal(axis), v * (half[1] + gap * s))));
+                            let sign = Sign::at(p, center, axis, half);
+                            if self.tracks.iter().all(|&t| !sign.hits(t))
+                                && self.signs.iter().all(|&o| !sign.overlaps(o))
+                                && self.markers.iter().all(|&m| m == p || !sign.hides(m, self.marker))
+                            {
+                                label.angle = angle;
+                                label.anchor = if u < 0. { Anchor::End } else { Anchor::Start };
+                                label.at = add(center, add(scale(axis, -u * half[0]), scale(normal(axis), 0.3 * size)));
+                                if accept(label) {
+                                    return Some(sign);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     // Slide the baseline along each edge before moving it away.
-    fn position(&self, p: Point, label: &mut Label, gaps: &[f64]) -> Option<Sign> {
+    fn position(&self, p: Point, label: &mut Label, gaps: &[f64], accept: &dyn Fn(&Label) -> bool) -> Option<Sign> {
         let size = label.size(self.size);
-        let width = label.text.iter().map(|row| text_width(row, size)).fold(0., f64::max);
+        let width = label.text.iter().map(|row| crate::text::text_width(row, size)).fold(0., f64::max);
         let extra = label.text.len().saturating_sub(1) as f64 * LEADING * size;
         let [w, h] = [width / 2., (extra + size) / 2.];
-        let area = Area::new(p, p, width + 2. * h + gaps.last().copied().unwrap_or(0.) + self.marker + 0.1);
-        let tracks: Vec<_> = self.tracks.iter().filter(|s| area.intersects(s.area)).collect();
-        let markers: Vec<_> = self.markers.iter().copied().filter(|&m| m != p && area.contains(m)).collect();
-        let signs: Vec<_> = self.signs.iter().filter(|l| area.intersects(l.area)).collect();
         for &gap in gaps {
             let gap = gap.max(self.marker + 0.013);
-            for (axis, angle) in [(DIR[0], 0.), (DIR[7], -45.), (DIR[1], 45.)] {
+            for (axis, angle) in [(DIR[0], 0.), (DIR[7], -45.)] {
                 for t in [0., -0.5, 0.5, 1., -1., 0.75, -0.75, 0.25, -0.25] {
                     for side in [1., -1.] {
                         for (x, y, anchor) in [
@@ -279,9 +323,9 @@ impl Scene {
                         ] {
                             let center = add(p, add(scale(axis, x), scale(normal(axis), y)));
                             let sign = Sign::at(p, center, axis, [w, h]);
-                            if tracks.iter().any(|s| sign.hits(**s))
-                                || markers.iter().any(|&m| sign.hides(m))
-                                || signs.iter().any(|other| sign.overlaps(**other))
+                            if self.markers.iter().any(|&m| sign.hides(m, self.marker))
+                                || self.signs.iter().any(|&other| sign.overlaps(other))
+                                || self.tracks.iter().any(|&s| sign.hits(s))
                             {
                                 continue;
                             }
@@ -289,6 +333,24 @@ impl Scene {
                             label.at = add(center, add(scale(axis, shift), scale(normal(axis), 0.3 * size - extra / 2.)));
                             label.anchor = anchor;
                             label.angle = angle;
+                            if !accept(label) {
+                                continue;
+                            }
+                            // The shorter row may leave an empty corner next
+                            // to the platform. Check the actual nearest letter.
+                            if label.text.len() > 1 {
+                                let mut precise = sign;
+                                precise.sight = crate::label::row_ink(label, self.size)
+                                    .into_iter()
+                                    .map(|r| Sign::at(p, r.center, r.axis, r.half).sight)
+                                    .min_by(|a, b| a.len.total_cmp(&b.len))?;
+                                if self.markers.iter().any(|&m| m != p && precise.hides(m, self.marker))
+                                    || self.tracks.iter().any(|&s| precise.hits(s))
+                                {
+                                    continue;
+                                }
+                                return Some(precise);
+                            }
                             return Some(sign);
                         }
                     }

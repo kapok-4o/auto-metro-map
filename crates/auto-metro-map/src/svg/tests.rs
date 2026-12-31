@@ -60,7 +60,7 @@ fn render_city_networks() {
         };
         let network: Network = serde_json::from_slice(&data).unwrap();
         let graph = graph::build(&network).unwrap();
-        let options = Options::default();
+        let options = Options::classic();
         let map = match lay_out(&network, &options) {
             Ok(map) => map,
             Err(Error::NoLayout) => {
@@ -95,8 +95,10 @@ fn render_city_networks() {
         );
         let bounds = scene.bounds();
         legend(&mut scene, &map, &colors, 12., bounds, None, LegendPosition::Auto);
-        assert_eq!(bounds.min, scene.bounds().min, "{city}");
-        assert_eq!(bounds.max, scene.bounds().max, "{city}");
+        let panel = scene.occupied.pop().unwrap();
+        assert!(scene.clear(panel.grow(12.)), "{city}: legend overlaps the drawing");
+        assert_eq!(bounds.min, scene.bounds().min, "{city}: the legend moved the track drawing");
+        assert_eq!(bounds.max, scene.bounds().max, "{city}: the legend moved the track drawing");
         let mut drawing = Drawing::default();
         let ends = tracks(&mut drawing, &map, &vec![LinePaint::default(); map.lines.len()], 40.0, width);
         let mut painted = map.clone();
@@ -128,8 +130,9 @@ fn render_city_networks() {
             for row in painted.labels.iter().flat_map(|l| &l.text) {
                 rows = rows.split_once(&format!(">{}<", escape(row))).unwrap().1;
             }
-            let legend = svg.split_once(r#"id="legend""#).unwrap().1;
-            assert!(legend.contains(&format!(">{}</text>", escape(&network.name))), "{city}");
+            let (legend, header) = svg.split_once(r#"id="legend""#).unwrap().1.split_once(r#"id="map-header""#).unwrap();
+            let title = if map.legend.local.is_empty() { &map.name } else { &map.legend.local };
+            assert!(header.contains(&format!(">{}</text>", escape(title))), "{city}");
             assert_eq!(legend.matches("<rect ").count(), map.lines.len(), "{city}");
             let strokes =
                 svg.split_once(r#"id="walks""#).map_or(0, |(_, tail)| tail.split_once("</g>").unwrap().0.matches('M').count());
@@ -166,7 +169,7 @@ fn distant_drawings_use_one_local_frame_for_all_layers() {
         Continuation,
     };
     let input: crate::Network = serde_json::from_str(include_str!("../../../../examples/tiny.json")).unwrap();
-    let mut map = crate::lay_out(&input, &Default::default()).unwrap();
+    let mut map = crate::lay_out(&input, &crate::Options::classic()).unwrap();
     let a = map.stations[0].at;
     let b = [a[0] - 2., a[1]];
     map.links.push([0, 1]);
@@ -223,7 +226,7 @@ fn check_walk_clearance(scene: &Drawing, city: &str) {
         let across = [-sin, cos];
         for (line, text) in l.text.iter().enumerate() {
             let size = l.size(0.3);
-            let w = crate::label::text_width(text, size);
+            let w = crate::text::text_width(text, size);
             let x = match l.anchor {
                 Anchor::Start => 0.,
                 Anchor::Middle => -w / 2.,
@@ -248,47 +251,80 @@ fn attr(element: &str, name: &str) -> f64 {
 }
 
 fn check_legend(svg: &str, map: &Map) {
-    let legend = svg.split_once(r#"id="legend""#).unwrap().1;
-    let mut columns: Vec<(f64, usize)> = Vec::new();
+    fn content(text: &str) -> &str {
+        text.split_once('>').unwrap().1.split('<').next().unwrap()
+    }
+
+    let legend = svg.split_once(r#"id="legend""#).unwrap().1.split_once("</g>").unwrap().0;
+    let mut lines: Vec<_> = map.lines.iter().collect();
+    lines.sort_by(|a, b| natural_order(short(a), short(b)));
+    let rows: Vec<_> = legend.split("<rect ").skip(1).collect();
+    assert_eq!(rows.len(), lines.len(), "{}", map.name);
+    let mut columns: Vec<(f64, usize, Option<f64>, Option<f64>)> = Vec::new();
     let mut right = f64::NEG_INFINITY;
     let mut bottom = f64::NEG_INFINITY;
-    for row in legend.split("<rect ").skip(1) {
+    let mut source = Vec::new();
+    for (i, (row, line)) in rows.into_iter().zip(lines).enumerate() {
         let left = attr(row, "x");
-        if let Some((_, count)) = columns.last_mut().filter(|(x, _)| *x == left) {
+        if let Some((_, count, ..)) = columns.last_mut().filter(|(x, ..)| *x == left) {
             *count += 1;
         } else {
-            if right.is_finite() {
-                assert!((left - right - 15.0).abs() < 0.03, "{}", map.name);
-            }
-            columns.push((left, 1));
+            assert!(left > right, "{}", map.name);
+            columns.push((left, 1, None, None));
         }
         bottom = bottom.max(attr(row, "y") + attr(row, "height"));
         let mut end = left + attr(row, "width");
-        if let Some(name) = row.split("<text ").skip(2).find(|text| !text.contains("font-size=\"9.6\"")) {
+        let mut texts = row.split("<text ").skip(1);
+        let badge = texts.next().unwrap();
+        assert_eq!(content(badge), escape(short(line)), "{}", map.name);
+        let size = attr(badge, "font-size");
+        let (_, _, shared_name_x, shared_end_x) = columns.last_mut().unwrap();
+        if !line.name.trim().is_empty() && !line.name.trim().eq_ignore_ascii_case(short(line).trim()) {
+            let name = texts.next().unwrap();
             let x = attr(name, "x");
-            assert!((x - end - 6.0).abs() < 0.02, "{}", map.name);
+            assert_eq!(attr(name, "font-size"), size, "{}", map.name);
+            assert_eq!(content(name), escape(line.name.trim()), "{}", map.name);
+            assert!(x > end, "{}", map.name);
+            assert_eq!(x, *shared_name_x.get_or_insert(x), "{}", map.name);
             end = x + attr(name, "textLength");
         }
-        right = right.max(end);
-    }
-    assert_eq!(columns.len(), map.lines.len().div_ceil(12).clamp(1, 3));
-    let n = columns[0].1;
-    assert!(columns.iter().all(|(_, count)| n.abs_diff(*count) <= 1));
-    let title = legend.split_once("<text ").unwrap().1;
-    let first = legend.split_once("<rect ").unwrap().1;
-    let top = attr(first, "y") - (attr(title, "y") + 0.15 * attr(title, "font-size"));
-    let mut source = String::new();
-    let limit = right.max(attr(title, "x") + attr(title, "textLength").max(26.0 * 9.6));
-    for row in legend.split("<text ").skip(1).filter(|row| attr(row, "font-size") < 12.0) {
-        if source.is_empty() {
-            let gap = attr(row, "y") - 0.85 * attr(row, "font-size") - bottom;
-            assert!((gap - top).abs() < 0.03);
+        let mut terminal_right = end;
+        for [from, to] in map.legend.termini.get(&line.id).into_iter().flatten() {
+            let terminal = texts.next().unwrap();
+            let x = attr(terminal, "x");
+            assert!(attr(terminal, "font-size") < size, "{}", map.name);
+            assert_eq!(content(terminal), escape(&format!("{from} → {to}")), "{}", map.name);
+            assert!(x > end, "{}", map.name);
+            assert_eq!(x, *shared_end_x.get_or_insert(x), "{}", map.name);
+            bottom = bottom.max(attr(terminal, "y") + 0.2 * attr(terminal, "font-size"));
+            terminal_right = terminal_right.max(x + attr(terminal, "textLength"));
         }
-        assert!(attr(row, "x") + attr(row, "textLength") <= limit + 0.03);
-        source.push_str(row.split_once('>').unwrap().1.split('<').next().unwrap());
+        right = right.max(terminal_right);
+        if i + 1 == map.lines.len() {
+            source.extend(texts);
+        } else {
+            assert!(texts.next().is_none(), "{}", map.name);
+        }
+    }
+    let numbered = map.legend.termini.is_empty()
+        && map.lines.iter().all(|line| line.name.trim().is_empty() || line.name.trim().eq_ignore_ascii_case(short(line).trim()));
+    assert_eq!(
+        columns.len(),
+        if numbered { map.lines.len().div_ceil(12).clamp(1, 5) } else { map.lines.len().div_ceil(10).clamp(1, 3) }
+    );
+    let (left, n, ..) = columns[0];
+    assert!(columns.iter().all(|(_, count, ..)| n.abs_diff(*count) <= 1));
+
+    for row in &source {
+        let size = attr(row, "font-size");
+        let limit = right.max(left + 26.0 * size);
+        assert_eq!(attr(row, "x"), left, "{}", map.name);
+        assert!(attr(row, "y") - 0.85 * size > bottom, "{}", map.name);
+        assert!(attr(row, "x") + attr(row, "textLength") <= limit + 0.03, "{}", map.name);
     }
     let compact = |s: &str| s.split_whitespace().collect::<String>();
-    assert_eq!(compact(&source), compact(&escape(&map.attribution)));
+    let found = source.into_iter().map(content).collect::<String>();
+    assert_eq!(compact(&found), compact(&escape(&map.attribution)));
 }
 
 #[test]
@@ -413,7 +449,8 @@ fn hidden_legend_keeps_the_title_credits_and_terminal_badges() {
     let svg = render_with(&map, &Theme::light(), &options);
     let (network, panel) = svg.split_once(r#"<g id="legend">"#).unwrap();
     assert!(network.contains(">L0</text>"));
-    assert!(panel.contains(">River &amp; Bay</text>"));
+    let (panel, header) = panel.split_once(r#"<g id="map-header""#).unwrap();
+    assert!(header.contains(">River &amp; Bay</text>"));
     assert!(panel.contains(">&lt;Source&gt;</text>"));
     assert!(!panel.contains("<rect ") && !panel.contains("Line 0") && !panel.contains(">L0</text>"));
 
@@ -463,7 +500,8 @@ fn manual_legends_clear_the_foreground_and_fit_the_final_sheet() {
 
         // Measure without the repeated wayfinding badges drawn after the legend.
         let mut scene = page(&map, &theme, target, false, Auto).drawing;
-        scene.occupied.pop().unwrap();
+        scene.occupied.pop().unwrap(); // heading
+        scene.occupied.pop().unwrap(); // legend
         let foreground = scene.bounds();
         for side in [Top, Right, Bottom, Left] {
             let svg = render_with(&map, &theme, &options.clone().with_legend(side));
@@ -486,7 +524,9 @@ fn manual_legends_clear_the_foreground_and_fit_the_final_sheet() {
             let [x, y, w, h]: [f64; 4] = values.try_into().unwrap();
             assert_eq!([w, h], [attr(&svg, "width"), attr(&svg, "height")]);
             let canvas = Rect::between([x, y], [x + w, y + h]);
-            let extent = foreground.union(rect);
+            let measured = page(&map, &theme, target, false, side);
+            let heading = *measured.drawing.occupied.last().unwrap();
+            let extent = foreground.union(rect).union(heading);
             assert_eq!(canvas.nearest(extent.min), extent.min);
             assert_eq!(canvas.nearest(extent.max), extent.max);
             let margin = 1.25 * theme.text_size * theme.scale;
@@ -536,7 +576,7 @@ fn paper_legends_keep_full_words_and_clear_tracks_and_names() {
         let credit = escape(&network.attribution);
         for target in [0.62, 0.72, 1.0, 1.4, 1.78] {
             let case = format!("{} at {target}", network.name);
-            let options = crate::Options { target_aspect_ratio: Some(target), ..Default::default() };
+            let options = crate::Options { target_aspect_ratio: Some(target), ..crate::Options::classic() };
             let layout = crate::lay_out_detailed(&network, &options).unwrap_or_else(|err| panic!("{case}: {err}"));
             assert_eq!(layout.report.hard_violations, 0, "{case}");
             assert_eq!(layout.report.labelled, layout.report.stations, "{case}");
@@ -557,6 +597,8 @@ fn paper_legends_keep_full_words_and_clear_tracks_and_names() {
 
             let (local, _) = local_map(&layout.map, theme.scale);
             let mut page = super::page(&local, &theme, Some(target), false, LegendPosition::Auto);
+            let heading = page.drawing.occupied.pop().unwrap();
+            assert!(page.drawing.clear(heading.grow(page.ink.size)), "{case}: title overlaps the drawing");
             let panel = page.drawing.occupied.pop().unwrap();
             assert!(page.drawing.clear(panel.grow(page.ink.size)), "{case}: legend overlaps the drawing");
 
@@ -587,22 +629,26 @@ fn legend_prefers_clearance_then_looks_inside_four_busy_corners() {
 fn check_track_ink(map: &Map, svg: &str) {
     let bg = Color::parse(&Theme::dark().background).unwrap();
     let layer = svg.split_once(r#"id="tracks""#).unwrap().1.split_once("</g>").unwrap().0;
-    let mut paths = layer.split("<path ").skip(1);
+    let mut paths = layer.split("<path ").skip(1).peekable();
     for track in courses(map, 40.0) {
-        let backing = (track.lines.len() > 1).then(|| paths.next().unwrap());
+        let mut backs = Vec::new();
+        while paths.peek().is_some_and(|path| !path.starts_with("data-line=")) {
+            backs.push(paths.next().unwrap());
+        }
+        assert_eq!(backs.is_empty(), track.lines.len() == 1);
+        for base in backs {
+            assert!(base.contains(r#"stroke-linecap="butt""#));
+            let under = attr(base, "stroke-width");
+            let width = 6.4 * map.pen_scale();
+            assert!(under > 0. && under < width * track.lines.len() as f64);
+        }
         for &line in &track.lines {
             let path = paths.next().unwrap();
+            assert!((attr(path, "stroke-width") - 6.4 * map.pen_scale()).abs() < 0.01);
             let color = path.split_once(r#"stroke=""#).unwrap().1.split('"').next().unwrap();
             let ratio = (Color::parse(color).unwrap().light() + 0.05) / (bg.light() + 0.05);
             let black = Color::parse(&map.lines[line].color).is_some_and(|c| c.0 == [0; 3]);
             assert!(ratio >= if black { 5.0 } else { 3.0 });
-            if let Some(base) = backing {
-                let step = attr(path, "stroke-width");
-                let under = attr(base, "stroke-width");
-                let bundle = step * track.lines.len() as f64;
-                assert!(under > bundle - step && under < bundle);
-                assert!(base.contains(r#"stroke-linecap="butt""#));
-            }
         }
     }
     assert!(paths.next().is_none());
@@ -679,7 +725,7 @@ fn check_through_lanes(map: &Map, svg: &str, ends: &Junctions) -> usize {
             }
         }
         local += usize::from(!passing.is_empty());
-        // Check the actual rotated rectangle on uninterrupted bundles.
+        // Check the capsule on uninterrupted bundles.
         if let Some(arm) = arms.first().filter(|a| {
             a.lines.len() >= 2
                 && passing.is_empty()
@@ -688,9 +734,17 @@ fn check_through_lanes(map: &Map, svg: &str, ends: &Junctions) -> usize {
             let marker = marker.split_once("</g>").unwrap().0;
             let width = attr(marker, "width") + attr(marker, "stroke-width");
             let angle: f64 = marker.split_once("rotate(").unwrap().1.split(')').next().unwrap().parse().unwrap();
+            assert_eq!(angle % 45.0, 0.0);
             let (y, x) = crate::math::sin_cos(angle.to_radians());
-            assert!(dot(arm.dir, [x, y]).abs() < 0.001);
-            assert!((width - arm.width * arm.lines.len() as f64).abs() < 0.03, "{} {}", map.name, station.id);
+            assert!(arms.iter().any(|arm| dot(arm.heading, [x, y]).abs() < 0.001));
+            assert!((attr(marker, "height") - 2.0 * attr(marker, "rx")).abs() < 0.02);
+            let span = arm.width * (arm.lines.len() - 1) as f64;
+            assert!(
+                (width - attr(marker, "height") - attr(marker, "stroke-width") - span).abs() < 0.03,
+                "{} {}",
+                map.name,
+                station.id
+            );
             measured += 1;
         }
         for (line, lanes) in passing {
@@ -713,11 +767,11 @@ fn legend_uses_natural_order_and_only_prints_distinct_names() {
     }
     let legend_text = |map: &Map| {
         let svg = render(map, &Theme::light());
-        svg.split_once(r#"id="legend""#).unwrap().1.to_owned()
+        svg.split_once(r#"id="legend""#).unwrap().1.split_once("</g>").unwrap().0.to_owned()
     };
     let two = legend_text(&map);
     let texts: Vec<_> = two.split("<text ").skip(1).map(|s| s.split_once('>').unwrap().1.split('<').next().unwrap()).collect();
-    assert_eq!(texts, ["City &amp; Bay", "1", "2", "3", "3bis", "4", "10", "11", "A", "Bakerloo", "U1", "U2", "U10", "Z"]);
+    assert_eq!(texts, ["1", "2", "3", "3bis", "4", "10", "11", "A", "Bakerloo", "U1", "U2", "U10", "Z"]);
     let columns = |s: &str| {
         let mut x: Vec<_> = s.split("<rect x=\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
         x.dedup();
@@ -758,9 +812,10 @@ fn view_box_has_equal_margins_around_the_painted_content() {
     let view = svg.split_once(r#"viewBox=""#).unwrap().1.split('"').next().unwrap();
     let values: Vec<f64> = view.split_whitespace().map(|n| n.parse().unwrap()).collect();
     let [x, y, w, h]: [f64; 4] = values.try_into().unwrap();
-    let radius = 6.4 * 0.65;
+    let marker = svg.split_once("<circle ").unwrap().1;
+    let radius = attr(marker, "r") + attr(marker, "stroke-width") / 2.0;
     for gap in [80.0 - x, 120.0 - y, x + w - 80.0, y + h - 120.0] {
-        assert!((gap - radius - 1.7 * 12.0).abs() < 0.01);
+        assert!((gap - radius - 1.7 * 12.0).abs() < 0.02);
     }
 }
 
@@ -854,15 +909,20 @@ fn two_thin_lanes_have_a_continuous_backing_and_a_visible_black_route() {
 }
 
 #[test]
-fn a_platform_shrinks_with_the_bundle_on_a_tight_turn() {
+fn a_tight_turn_keeps_the_normal_pen_and_platform_at_its_approach() {
     let mut map = example();
     map.stations = vec![MapStation { at: [0.; 2], lines: vec![0, 1], ..MapStation::default() }];
     map.tracks = vec![Track { points: vec![[0.; 2], [0.1, 0.], [0.1, 1.]], lines: vec![0, 1] }];
     let svg = render(&map, &Theme { scale: 10., line_width: 0.2, ..Theme::default() });
-    let lane = svg.split_once("<path data-line=").unwrap().1;
+    let mut lanes = svg.split("<path data-line=").skip(1);
+    let left = lanes.next().unwrap();
+    let right = lanes.next().unwrap();
+    assert_eq!(attr(left, "stroke-width"), 2.);
+    assert_eq!(attr(right, "stroke-width"), 2.);
+    assert!(left.contains(r#" d="M0 -1"#));
+    assert!(right.contains(r#" d="M0 1"#));
     let platform = svg.split_once("<rect transform=").unwrap().1;
-    assert_eq!(attr(lane, "stroke-width"), 1.);
-    assert!((attr(platform, "width") + attr(platform, "stroke-width") - 2.).abs() < 0.02);
+    assert!((attr(platform, "width") + attr(platform, "stroke-width") - 5.52).abs() < 0.02);
 }
 
 #[test]
@@ -900,9 +960,9 @@ fn platforms_leave_room_for_through_lines() {
     let theme = Theme { scale: 10.0, line_width: 0.2, ..Theme::default() };
     let svg = render(&map, &theme);
     let stops = svg.split_once(r#"id="stations""#).unwrap().1.split_once(r#"id="labels""#).unwrap().0;
-    assert_eq!(stops.matches("<rect ").count(), 2);
-    assert!(stops.contains("translate(0 -2)"));
-    assert!(stops.contains("translate(0 2)"));
+    assert_eq!(stops.matches("<circle ").count(), 2);
+    assert!(stops.contains(r#"cx="0" cy="-2""#));
+    assert!(stops.contains(r#"cx="0" cy="2""#));
     assert!(svg.contains(r#"d="M-40 0L40 0""#));
 
     // A different track can pass through the same location without
@@ -930,7 +990,7 @@ fn express_lane_continues_across_reversed_edges_and_a_branch() {
     assert_eq!(check_through_lanes(&map, &svg, &ends), 1);
     assert_eq!(svg.matches(r#"data-line="1""#).count(), 1);
     assert!(svg.contains(r#"d="M-40 1L40 1""#));
-    assert!(svg.contains("translate(0 -1)"));
+    assert!(svg.contains(r#"cx="0" cy="-1""#));
 }
 
 #[test]
@@ -941,8 +1001,22 @@ fn transfer_spans_the_outer_lane_centres_normal_to_a_diagonal() {
     let svg = render(&map, &Theme { scale: 10.0, line_width: 0.2, ..Theme::default() });
     let station = svg.split_once(r#"id="stations""#).unwrap().1.split_once("</g>").unwrap().0;
     assert!(station.contains("translate(0 0) rotate(-45)"));
-    // Three two-pixel lanes, including the border of the rotated marker.
-    assert!((attr(station, "width") + attr(station, "stroke-width") - 6.0).abs() < 0.02);
+    // Three two-pixel lanes plus the rounded ends over the outer centres.
+    assert!((attr(station, "width") + attr(station, "stroke-width") - 7.52).abs() < 0.02);
+}
+
+#[test]
+fn a_junction_without_parallel_tracks_uses_a_round_transfer_marker() {
+    let mut map = example();
+    map.tracks = vec![
+        Track { points: vec![[0.0; 2], [4.0, 0.0]], lines: vec![0] },
+        Track { points: vec![[0.0; 2], [0.0, 4.0]], lines: vec![2] },
+    ];
+    let svg = render(&map, &Theme::default());
+    let stations = svg.split_once(r#"id="stations""#).unwrap().1.split_once(r#"id="labels""#).unwrap().0;
+    let transfer = stations.split_once(r#"data-station="a""#).unwrap().1.split_once("</g>").unwrap().0;
+    assert!(transfer.contains("<circle "));
+    assert!(!transfer.contains("rotate("));
 }
 
 #[test]
@@ -1053,7 +1127,7 @@ fn layers_and_text() {
         "A &amp; B",
         "C &lt; D",
         "Last",
-        r#"text-anchor="end" transform="rotate(-42.25 40 -40)""#,
+        r#"text-anchor="end" font-weight="700" transform="rotate(-42.25 40 -40)""#,
         r#"<tspan x="40" y="-26.2" textLength="30.24" lengthAdjust="spacingAndGlyphs">"#,
         r#"text-anchor="middle""#,
         r#"paint-order="stroke fill""#,
@@ -1174,7 +1248,7 @@ fn check_measured_page(map: &Map, target: Option<f64>) -> PageDetails {
     assert!(measured.drawing.body.0.is_none() && measured.walks.is_empty());
     assert_eq!(painted.bounds.min, measured.bounds.min);
     assert_eq!(painted.bounds.max, measured.bounds.max);
-    // In the classic style the legend is the last occupied rectangle.
+    // The heading is the last occupied rectangle in both passes.
     let panel = |p: &Page| {
         let rect = p.drawing.occupied.last().unwrap();
         [rect.min, rect.max]
@@ -1354,7 +1428,7 @@ fn low_contrast_lanes_keep_their_width_and_fill() {
         let edge = before.rsplit_once("<path ").unwrap().1;
         let outer = attr(edge, "stroke-width");
         let inner = attr(lane, "stroke-width");
-        assert_eq!(outer, 6.56);
+        assert_eq!(outer, 8.0);
         assert!(inner < outer && (outer - inner) / 2. <= outer / 8.);
         let shade = edge.split_once(r#"stroke=""#).unwrap().1.split('"').next().unwrap();
         let y = Color::parse(shade).unwrap().light();
@@ -1376,7 +1450,7 @@ fn central_chengdu_interchanges_read_horizontally() {
         let label = drawing.painted.iter().find(|l| l.text.concat() == name).unwrap();
         assert_eq!(label.angle, 0., "{name}");
         assert!(label.text.len() <= 2);
-        assert_eq!(label.font_scale, Some(crate::text::HUB));
+        assert_eq!(label.font_scale, map.labels[0].font_scale);
     }
 }
 

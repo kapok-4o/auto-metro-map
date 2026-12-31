@@ -61,7 +61,9 @@ test('the published worker loads sibling assets and previews a line without chan
   assert.deepEqual((await dispatch(3, { lines: [draft] })).result.map, preview.map)
   assert.deepEqual((await dispatch(4)).result.map, map)
   assert.equal((await dispatch(5, { base, draft: { ...draft, stops: [] } })).problem.code, 'route')
-  assert.match((await dispatch(6, { base, options: { ...options, dark: true } })).result.svg, /fill="#141a24"/)
+  const dark = (await dispatch(6, { base, options: { ...options, dark: true } })).result.svg
+  assert.match(result.svg, /^<svg [^>]*><rect [^>]*fill="#f6f4ee"/)
+  assert.match(dark, /^<svg [^>]*><rect [^>]*fill="#14181f"/)
 
   const delayed = dispatchSource(7)
   await self.onmessage({ data: { source, options, lines: [], id: 8 } })

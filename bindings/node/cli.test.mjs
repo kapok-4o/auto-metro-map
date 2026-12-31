@@ -58,6 +58,16 @@ test('the installed command draws stdin as the exact library SVG', () => {
   assert.deepEqual(success(run([])), Buffer.from(api.render(api.layout(JSON.parse(tiny)))))
 })
 
+test('the installed command accepts a folding preset or a fold ratio', () => {
+  const network = readFileSync(join(root, 'examples/london.json'))
+  for (const [flags, ratio] of [[['--fold-tails'], 4 / 3], [['--fold-aspect', '0.75'], 0.75]]) {
+    const output = success(run(['--format', 'json', ...flags], network))
+    assert.deepEqual(JSON.parse(output), api.layout(JSON.parse(network), { fold_aspect_ratio: ratio }))
+  }
+  const unfolded = success(run(['--format', 'json', '--no-fold-tails'], network))
+  assert.deepEqual(JSON.parse(unfolded), api.layout(JSON.parse(network), { fold_tails: false }))
+})
+
 test('layout JSON survives a long UTF-8 pipe with language and paper options', () => {
   const network = JSON.parse(tiny)
   network.stations[0].names = { 'zh-Hans': '北门' }
@@ -84,7 +94,7 @@ test('help is on stdout and bad arguments only produce diagnostics on stderr', (
   assert.match(success(run(['--help'], '')).toString(), /Usage: auto-metro-map/)
   for (const args of [
     ['--unknown'], ['--language'], ['--language', 'a b'], ['--format', 'png'],
-    ['--paper', 'toString'], ['--aspect', '0'], ['--aspect', '1e999'], ['--aspect', '1px'],
+    ['--paper', 'toString'], ['--aspect', '0'], ['--aspect', '1e999'], ['--aspect', '1px'], ['--fold-aspect', '0'],
     ['--aspect', '1', '--paper', 'phone'], ['--style', 'unknown'], ['--text-size', '-1'],
     ['--spread', '1.1'], ['a', 'b', 'c'], ['a', 'b', '-o', 'c'], ['--output', 'a', '-o', 'b'],
   ]) failure(run(args), /auto-metro-map/)

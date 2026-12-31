@@ -9,10 +9,14 @@ pub type Point = [f64; 2];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Network {
+    #[serde(default)]
     pub name: String,
     /// Map titles by station language. `local` goes with the main station names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub names: BTreeMap<String, String>,
+    /// Date supplied by the data owner. An empty date is not printed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data_date: String,
     pub stations: Vec<Station>,
     pub lines: Vec<Line>,
     /// Pairs of station ids that passengers change between on foot.
@@ -62,13 +66,16 @@ pub enum Mode {
     Monorail,
 }
 
-/// The classic style keeps existing requests and saved maps byte compatible.
+/// Schematic paints the original layout with uniform lines and round stops.
+/// Classic and Transit retain the two earlier drawing modes. Defaulting
+/// untagged saved maps to Classic preserves their appearance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Style {
     #[default]
     Classic,
     Transit,
+    Schematic,
 }
 
 impl Style {
@@ -80,7 +87,6 @@ impl Style {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
-    #[serde(skip_serializing_if = "Style::classic")]
     pub style: Style,
     /// Place English below Chinese where a translation is available.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -94,8 +100,14 @@ pub struct Options {
     /// Target width divided by height, including names and the legend.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_aspect_ratio: Option<f64>,
-    /// Nondecreasing font multipliers for stops serving one, two, and more
-    /// lines. Stops beyond the last tier use that tier. Empty means 1.0.
+    /// Permit folding long outer branches on large networks.
+    #[serde(skip_serializing_if = "is_true")]
+    pub fold_tails: bool,
+    /// Optional width/height guide for folding. The default envelope is 4:3.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fold_aspect_ratio: Option<f64>,
+    /// Optional map-wide station type multiplier. For compatibility with
+    /// saved tier lists we validate every entry and use the first for all stops.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub label_scales: Vec<f64>,
     /// Trim service paths and mark the directions of the omitted termini.
@@ -109,17 +121,23 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            style: Style::Classic,
+            style: Style::Schematic,
             bilingual: false,
             text_size: 0.3,
             language: String::new(),
             spread: 0.6,
             target_aspect_ratio: None,
+            fold_tails: true,
+            fold_aspect_ratio: None,
             label_scales: Vec::new(),
             cuts: Vec::new(),
             important_links: Vec::new(),
         }
     }
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// Keep `station` on `line`, omitting calls from there to the terminus
@@ -132,6 +150,10 @@ pub struct Cut {
 }
 
 impl Options {
+    pub fn classic() -> Self {
+        Self { style: Style::Classic, ..Self::default() }
+    }
+
     pub fn transit() -> Self {
         Self { style: Style::Transit, ..Self::default() }
     }
@@ -146,8 +168,8 @@ impl Options {
         Ok(())
     }
 
-    pub(crate) fn label_scale(&self, lines: usize) -> f64 {
-        self.label_scales.get(lines.saturating_sub(1)).or(self.label_scales.last()).copied().unwrap_or(1.)
+    pub(crate) fn label_scale(&self) -> f64 {
+        self.label_scales.first().copied().unwrap_or(1.)
     }
 }
 
@@ -158,6 +180,8 @@ pub struct Map {
     pub style: Style,
     pub name: String,
     pub attribution: String,
+    #[serde(default, skip_serializing_if = "MapLegend::is_empty")]
+    pub legend: MapLegend,
     pub lines: Vec<MapLine>,
     pub stations: Vec<MapStation>,
     pub tracks: Vec<Track>,
@@ -189,6 +213,31 @@ pub struct Map {
     /// Paper decorations that could not be painted at the requested size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_omissions: Option<PaperOmissions>,
+    /// Departure, bend and terminus station IDs for each folded arm.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded_arms: Vec<[String; 3]>,
+}
+
+/// City names and service termini carried from the input to the drawing.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MapLegend {
+    #[serde(skip)]
+    pub(crate) routing: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub local: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub english: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub date: String,
+    /// Distinct open paths for each line ID. Closed rings have no termini.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub termini: BTreeMap<String, Vec<[String; 2]>>,
+}
+
+impl MapLegend {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.local.is_empty() && self.english.is_empty() && self.date.is_empty() && self.termini.is_empty()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -347,6 +396,46 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Map {
+    pub(crate) fn set_legend_content(&mut self, network: &Network, options: &Options) {
+        let supplied = |key| network.names.get(key).map(|value| value.trim()).filter(|value| !value.is_empty());
+        let local = supplied("local");
+        let heading = local.unwrap_or(network.name.trim());
+        let heading = if heading.is_empty() { supplied("en").unwrap_or_default() } else { heading };
+        let english = supplied("en")
+            .or_else(|| local.map(|_| network.name.trim()).filter(|title| title.is_ascii()))
+            .filter(|value| *value != heading)
+            .unwrap_or_default();
+        let language = if options.bilingual { "" } else { &options.language };
+        let names: BTreeMap<_, _> =
+            network.stations.iter().map(|station| (station.id.as_str(), crate::label::name(station, language).trim())).collect();
+        let mut termini = BTreeMap::new();
+        for line in &network.lines {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut pairs = Vec::new();
+            for path in &line.paths {
+                let [from, .., to] = path.as_slice() else { continue };
+                if from == to || !seen.insert((from.min(to), from.max(to))) {
+                    continue;
+                }
+                if let [Some(&a), Some(&b)] = [from, to].map(|id| names.get(id.as_str())) {
+                    if !a.is_empty() && !b.is_empty() {
+                        pairs.push([a.to_owned(), b.to_owned()]);
+                    }
+                }
+            }
+            if !pairs.is_empty() {
+                termini.insert(line.id.clone(), pairs);
+            }
+        }
+        self.legend = MapLegend {
+            routing: false,
+            local: heading.to_owned(),
+            english: english.to_owned(),
+            date: network.data_date.trim().to_owned(),
+            termini,
+        };
+    }
+
     pub(crate) fn pen_scale(&self) -> f64 {
         self.ink_scale.filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.)
     }
@@ -381,6 +470,7 @@ impl Map {
             style: Style::Classic,
             name: network.name.clone(),
             attribution: network.attribution.clone(),
+            legend: MapLegend { routing: true, ..MapLegend::default() },
             lines: lines.collect(),
             stations: stations.collect(),
             tracks: tracks.collect(),
@@ -394,6 +484,7 @@ impl Map {
             label_coverage: None,
             protected_walks: Vec::new(),
             paper_omissions: None,
+            folded_arms: Vec::new(),
         }
     }
 }

@@ -59,8 +59,9 @@ def invalid_fields():
     yield ("stations",), OMIT
     yield ("lines",), OMIT
     yield ("attribution",), False, "\x00"
+    yield ("data_date",), False, "\x00"
     for parent in ((), ("stations", 0), ("lines", 0), ("water", 0), ("water", 1)):
-        yield (*parent, "name"), OMIT, 1, "\ud800", "\ufffe"
+        yield (*parent, "name"), *((OMIT,) if parent else ()), 1, "\ud800", "\ufffe"
         if parent != ("lines", 0):
             yield (*parent, "names"), [], None, {"\x01": "bad key"}
             yield (*parent, "names", "en"), 1, "\x00"
@@ -143,6 +144,8 @@ def main():
         check_valid(validator, path, read_json(path))
     check_valid(validator, "sample", SAMPLE)
     optional = deepcopy(SAMPLE)
+    del optional["name"]
+    optional["data_date"] = "2026-09-18"
     del optional["water"][0]["width_m"]
     for mode in ("metro", "rail", "tram", "monorail"):
         optional["lines"][0]["mode"] = mode

@@ -86,10 +86,20 @@ test('both readers accept tiny with and without a UTF-8 BOM', () => {
   compare('\ufeff' + tinyText)
 })
 
+test('the heading can omit either title or data date', () => {
+  const n = hop()
+  delete n.name
+  compare(n)
+  n.data_date = '2026-09-18'
+  compare(n)
+  assert.equal(parseNetwork(JSON.stringify(n)).data_date, n.data_date)
+})
+
 test('wrong types and missing fields identify the same object, item or property', () => {
   compare('[]', 'JSON', 'object')
   for (const [field, code, change] of [
-    ['name', 'string', n => { delete n.name }],
+    ['name', 'string', n => { n.name = false }],
+    ['data_date', 'string', n => { n.data_date = false }],
     ['attribution', 'string', n => { n.attribution = false }],
     ['names', 'object', n => { n.names = [] }],
     ['names.local', 'string', n => { n.names = { local: null } }],

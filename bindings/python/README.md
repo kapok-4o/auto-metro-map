@@ -54,8 +54,10 @@ Path("tiny.svg").write_bytes(svg.encode("utf-8"))
 ```
 
 `layout(network, options=None)` takes JSON-compatible dictionaries and returns
-a map dictionary. Omit options for the Rust engine's classic layout, or pass
-options such as `{"style": "transit", "language": "en"}`. Use
+a map dictionary. The default style is `schematic`. Use
+`{"style": "classic"}` for the original drawing or `{"style": "transit"}` for
+the earlier typesetting. Call `render(drawing, style="schematic", dark=True)`
+to change only the drawing of a saved map. Untagged saved maps use Classic. Use
 `layout_bytes(network, options=None)` for the exact UTF-8 map JSON before
 Python reformats numbers. `render(drawing, dark=True, text_size=0.5)` returns
 SVG text and leaves the map untouched. The default theme is light.

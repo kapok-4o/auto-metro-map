@@ -71,7 +71,7 @@ impl Tails {
             .collect();
         pitches.sort_by(f64::total_cmp);
         let Some(&pitch) = pitches.get(pitches.len() / 2) else { return };
-        let room = (pitch * 0.92).max(3.5 * options.text_size * options.label_scale(1)).max(0.7);
+        let room = (pitch * 0.92).max(3.5 * options.text_size * options.label_scale()).max(0.7);
         let mut p0 = [0.; 2];
         for path in &self.branches {
             for (i, &n) in path.iter().enumerate() {

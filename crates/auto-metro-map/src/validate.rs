@@ -114,6 +114,7 @@ impl Checks {
         self.text(&net.name, "name")?;
         self.text(&net.attribution, "attribution")?;
         self.names(&net.names, "names")?;
+        self.text(&net.data_date, "data_date")?;
 
         let mut stations = BTreeSet::new();
         for (i, station) in net.stations.iter().enumerate() {
@@ -163,6 +164,9 @@ impl Checks {
                     if width_m.is_some_and(|w| !w.is_finite() || w <= 0.) {
                         self.error("water", format_args!("water[{i}].width_m"))?;
                     }
+                    self.points(points, 2, format_args!("water[{i}].points"))?;
+                }
+                Geometry::Channel { points, .. } => {
                     self.points(points, 2, format_args!("water[{i}].points"))?;
                 }
                 Geometry::Area { rings } => {

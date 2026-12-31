@@ -1,6 +1,4 @@
-use super::{
-    along, badge, badge_size, delta, escape, short, Color, Drawing, LegendPosition, LinePaint, Map, MapLine, Num, Point, Rect,
-};
+use super::{along, badge, badge_size, delta, escape, short, Drawing, LegendPosition, LinePaint, Map, MapLine, Num, Point, Rect};
 use crate::label::text_width;
 use std::fmt::Write;
 
@@ -130,6 +128,10 @@ pub(super) fn legend_box(drawing: &Drawing, [w, h]: Point, gap: f64) -> Rect {
 }
 
 pub(super) fn paper_box(drawing: &Drawing, dims: Point, gap: f64, paper: Option<(f64, f64)>) -> [Rect; 2] {
+    paper_box_with_slide(drawing, dims, gap, paper, false)
+}
+
+fn paper_box_with_slide(drawing: &Drawing, dims: Point, gap: f64, paper: Option<(f64, f64)>, slide: bool) -> [Rect; 2] {
     let ordinary = legend_box(drawing, dims, gap);
     let mut best = ordinary;
     let Some((target, margin)) = paper else { return [ordinary, best] };
@@ -146,7 +148,7 @@ pub(super) fn paper_box(drawing: &Drawing, dims: Point, gap: f64, paper: Option<
     let [left, top] = network.min;
     let [right, bottom] = network.max;
     let [w, h] = dims;
-    if drawing.paper_color.is_some() {
+    if slide || drawing.paper_color.is_some() {
         // Slide the panel part way past a corner. Parking its whole
         // width or height outside the network can waste a strip of paper.
         let width = right - left + 2. * margin;
@@ -293,17 +295,18 @@ fn sample(out: &mut impl Write, id: &str, paint: &LinePaint, [x, y]: Point, widt
     }
 }
 
-pub(super) fn legend(
-    drawing: &mut Drawing,
-    map: &Map,
-    colors: &[LinePaint],
-    size: f64,
-    foreground: Rect,
-    paper: Option<(f64, f64)>,
-    position: LegendPosition,
-) -> Option<Rect> {
-    let lines: &[MapLine] = if position == LegendPosition::Hidden { &[] } else { &map.lines };
-    if map.name.is_empty() && lines.is_empty() && map.attribution.trim().is_empty() {
+// Get the scale from the network's extent before placing the furniture. A
+// long legend cannot make its own type larger by making the sheet larger.
+pub(super) fn type_size(foreground: Rect, station_size: f64) -> f64 {
+    let [width, height] = delta(foreground.max, foreground.min);
+    station_size.max(width / 136.).max(height / 185.)
+}
+
+// The route search needs a stable estimate of the furniture before the
+// final sheet has a scale or terminus table. Measure its compact route key
+// without treating the final header and endpoint text as routing obstacles.
+pub(super) fn trial(drawing: &mut Drawing, map: &Map, size: f64, foreground: Rect, paper: Option<(f64, f64)>) -> Option<Rect> {
+    if map.name.is_empty() && map.lines.is_empty() && map.attribution.trim().is_empty() {
         return None;
     }
     let modern = drawing.paper_color.is_some();
@@ -314,63 +317,196 @@ pub(super) fn legend(
         size
     };
     let title_size = if modern { 2.25 } else { 1.8 } * size;
-    let small = if modern { 0.88 } else { 0.8 } * size;
+    let credit_size = if modern { 0.88 } else { 0.8 } * size;
     let gap = 0.8 * size;
-    let name_gap = 0.5 * size;
-    // Reserve a column for comparing solid and dashed routes only when
-    // a listed line is under construction. Fit three dashes and two gaps.
-    let sample_width = 0.22 * size;
-    let sample_length = 13. * sample_width;
-    let samples = !lines.is_empty() && colors.iter().any(|paint| paint.construction);
-    let sample_space = if samples { sample_length + name_gap } else { 0. };
-    let mut order: Vec<_> = (0..lines.len()).collect();
-    order.sort_by(|&i, &j| natural_order(short(&lines[i]), short(&lines[j])));
-    let count = if modern && lines.iter().all(|line| description(line).is_empty() && short(line).chars().count() <= 4) {
+    let mut order: Vec<_> = map.lines.iter().collect();
+    order.sort_by(|a, b| natural_order(short(a), short(b)));
+    let count = if modern && order.iter().all(|line| description(line).is_empty() && short(line).chars().count() <= 4) {
         order.len().clamp(1, 5)
     } else {
         order.len().div_ceil(12).clamp(1, 3)
     };
     let rows = order.len().div_ceil(count);
-    let mut columns = Vec::new();
-    let mut width = 0.0;
+    let mut width = (count - 1) as f64 * 1.25 * size;
     let mut start = 0;
-    for col in 0..count {
-        let end = start + order.len() / count + usize::from(col < order.len() % count);
-        let column = &order[start..end];
-        start = end;
-        if col > 0 {
-            width += 1.25 * size;
-        }
-        columns.push((column, width));
-        width += sample_space;
-        // The widest badge and longest description rarely share a row.
-        width += column
+    for column in 0..count {
+        let end = start + order.len() / count + usize::from(column < order.len() % count);
+        width += order[start..end]
             .iter()
-            .map(|&i| {
-                let line = &lines[i];
+            .map(|line| {
                 let name = description(line);
-                badge_size(line, size)[0] + if name.is_empty() { 0.0 } else { name_gap + text_width(name, size) }
+                badge_size(line, size)[0] + if name.is_empty() { 0. } else { 0.5 * size + text_width(name, size) }
             })
-            .fold(0.0, f64::max);
+            .fold(0., f64::max);
+        start = end;
     }
     width = width.max(text_width(&map.name, title_size));
-    let source = attribution(&map.attribution, width, small);
-    // Wrap on the wider measure and reserve the space the resulting text uses.
-    width = source.iter().map(|row| text_width(row, small)).fold(width, f64::max);
-    let title_height = if map.name.is_empty() { 0.0 } else { title_size };
-    let top = title_height + if title_height > 0.0 && rows > 0 { gap } else { 0.0 };
-    let body = if rows == 0 { 0.0 } else { (2.0 * rows as f64 - 0.45) * size };
-    let footer = top + body + if !source.is_empty() && top + body > 0.0 { gap } else { 0.0 };
-    let height = footer + source.len() as f64 * 1.25 * small;
-    // A fixed side takes precedence over paper fitting, even when the panel
-    // is larger than the network along the other axis.
+    let source = attribution(&map.attribution, width, credit_size);
+    width = source.iter().map(|row| text_width(row, credit_size)).fold(width, f64::max);
+    let title = if map.name.is_empty() { 0. } else { title_size };
+    let body = if rows == 0 { 0. } else { (2. * rows as f64 - 0.45) * size };
+    let top = title + if title > 0. && body > 0. { gap } else { 0. };
+    let footer = if !source.is_empty() && top + body > 0. { gap } else { 0. };
+    let height = top + body + footer + source.len() as f64 * 1.25 * credit_size;
+    let [ordinary, area] = paper_box(drawing, [width, height], size, paper);
+    drawing.occupied.push(area);
+    Some(ordinary)
+}
+
+pub(super) fn header(drawing: &mut Drawing, map: &Map, size: f64, gap: f64) -> Option<Rect> {
+    let title = if map.legend.local.trim().is_empty() { map.name.trim() } else { map.legend.local.trim() };
+    let sub = [map.legend.english.trim(), map.legend.date.trim()]
+        .into_iter()
+        .filter(|value| !value.is_empty() && *value != title)
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    if title.is_empty() && sub.is_empty() {
+        return None;
+    }
+
+    let title_size = 2.45 * size;
+    let subtitle_size = 0.98 * size;
+    let after_title = if title.is_empty() { 0. } else { title_size * 1.14 };
+    let width = text_width(title, title_size).max(text_width(&sub, subtitle_size));
+    let height = after_title + if sub.is_empty() { 0. } else { subtitle_size * 1.22 };
+    let [left, top] = drawing.bounds().min;
+    let change = |y| Rect::between([left, y], [left + width, y + height]);
+    let mut area = change(top);
+    if !drawing.clear(area.grow(gap)) {
+        // Hold the left edge of the sheet. If the corner is occupied, move
+        // just far enough above the foreground to clear it.
+        let (mut lo, mut hi) = (top - height - gap - 0.01, top);
+        for _ in 0..12 {
+            let mid = (lo + hi) / 2.;
+            if drawing.clear(change(mid).grow(gap)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        area = change(lo);
+    }
+    drawing.occupied.push(area);
+    if drawing.body.is_enabled() {
+        let [x, y] = area.min;
+        drawing.body.push_str(r#"<g id="map-header" xml:space="preserve">"#);
+        if !title.is_empty() {
+            text(&mut drawing.body, title, [x, y + 0.83 * title_size], title_size, true);
+        }
+        if !sub.is_empty() {
+            text(&mut drawing.body, &sub, [x, y + after_title + 0.83 * subtitle_size], subtitle_size, false);
+        }
+        drawing.body.push_str("</g>");
+    }
+    Some(area)
+}
+
+struct KeyRow<'a> {
+    line: usize,
+    name: &'a str,
+    termini: Vec<String>,
+    badge: Point,
+}
+
+impl KeyRow<'_> {
+    fn height(&self, size: f64, small: f64) -> f64 {
+        (1.74 * size).max((self.termini.len() as f64 * 1.21 + 0.34) * small)
+    }
+}
+
+struct Column<'a> {
+    x: f64,
+    rows: &'a [KeyRow<'a>],
+    badge_width: f64,
+    name_width: f64,
+}
+
+pub(super) fn legend(
+    drawing: &mut Drawing,
+    map: &Map,
+    colors: &[LinePaint],
+    station_size: f64,
+    foreground: Rect,
+    paper: Option<(f64, f64)>,
+    position: LegendPosition,
+) -> Option<Rect> {
+    let lines: &[MapLine] = if position == LegendPosition::Hidden { &[] } else { &map.lines };
+    if lines.is_empty() && map.attribution.trim().is_empty() {
+        return None;
+    }
+    let modern = drawing.paper_color.is_some();
+    let size = type_size(foreground, station_size);
+    let small = 0.86 * size;
+    let credit_size = station_size * if modern { 0.88 } else { 0.8 };
+    let gap = 0.68 * size;
+    // A comparison swatch is useful when at least one route is dashed.
+    let sample_width = 0.22 * size;
+    let sample_length = 13. * sample_width;
+    let samples = !lines.is_empty() && colors.iter().any(|paint| paint.construction);
+    let sample_space = if samples { sample_length + gap } else { 0. };
+
+    let mut order = (0..lines.len()).collect::<Vec<_>>();
+    order.sort_by(|&i, &j| natural_order(short(&lines[i]), short(&lines[j])));
+    let rows = order
+        .into_iter()
+        .map(|i| {
+            let line = &lines[i];
+            let termini =
+                map.legend.termini.get(&line.id).into_iter().flatten().map(|[from, to]| format!("{from} → {to}")).collect();
+            KeyRow { line: i, name: description(line), termini, badge: badge_size(line, size) }
+        })
+        .collect::<Vec<_>>();
+    let count = if rows.iter().all(|row| row.name.is_empty() && row.termini.is_empty()) {
+        rows.len().div_ceil(12).clamp(1, 5)
+    } else if matches!(position, LegendPosition::Left | LegendPosition::Right) {
+        rows.len().div_ceil(20).clamp(1, 3)
+    } else if matches!(position, LegendPosition::Top | LegendPosition::Bottom) {
+        rows.len().div_ceil(6).clamp(1, 4)
+    } else {
+        rows.len().div_ceil(10).clamp(1, 3)
+    };
+    let count_rows = rows.len().div_ceil(count);
+    let mut heights = vec![0_f64; count_rows];
+    let mut columns = Vec::with_capacity(count);
+    let mut width = 0.;
+    let mut start = 0;
+    for column in 0..count {
+        let end = start + rows.len() / count + usize::from(column < rows.len() % count);
+        let rows = &rows[start..end];
+        start = end;
+        if column > 0 {
+            width += 1.65 * size;
+        }
+        let mut badge_width = 0_f64;
+        let mut name_width = 0_f64;
+        let mut termini_width = 0_f64;
+        for (row, h) in rows.iter().zip(&mut heights) {
+            *h = h.max(row.height(size, small));
+            badge_width = badge_width.max(row.badge[0]);
+            name_width = name_width.max(text_width(row.name, size));
+            for terminus in &row.termini {
+                termini_width = termini_width.max(text_width(terminus, small));
+            }
+        }
+        let name_width = if name_width > 0. { gap + name_width } else { 0. };
+        columns.push(Column { x: width, rows, badge_width, name_width });
+        width += sample_space + badge_width + name_width;
+        if termini_width > 0. {
+            width += gap + termini_width;
+        }
+    }
+    let source = attribution(&map.attribution, width, credit_size);
+    width = source.iter().map(|row| text_width(row, credit_size)).fold(width, f64::max);
+    let body: f64 = heights.iter().sum();
+    let footer = if !source.is_empty() && body > 0. { body + gap } else { body };
+    let height = footer + source.len() as f64 * 1.25 * credit_size;
     let dims = [width, height];
     let [cx, cy] = foreground.center();
-    let [left, top_edge] = foreground.min;
+    let [left, top] = foreground.min;
     let [right, bottom] = foreground.max;
     let [ordinary, area] = match position {
-        LegendPosition::Auto | LegendPosition::Hidden => paper_box(drawing, dims, size, paper),
-        LegendPosition::Top => [Rect::centered([cx, top_edge - size - height / 2.], dims); 2],
+        LegendPosition::Auto | LegendPosition::Hidden => paper_box_with_slide(drawing, dims, size, paper, true),
+        LegendPosition::Top => [Rect::centered([cx, top - size - height / 2.], dims); 2],
         LegendPosition::Right => [Rect::centered([right + size + width / 2., cy], dims); 2],
         LegendPosition::Bottom => [Rect::centered([cx, bottom + size + height / 2.], dims); 2],
         LegendPosition::Left => [Rect::centered([left - size - width / 2., cy], dims); 2],
@@ -379,6 +515,7 @@ pub(super) fn legend(
     if !drawing.body.is_enabled() {
         return Some(ordinary);
     }
+
     let [x, y] = area.min;
     drawing.body.push_str(r#"<g id="legend">"#);
     if let Some(bg) = drawing.paper_color {
@@ -390,40 +527,32 @@ pub(super) fn legend(
             Num(width),
             Num(height)
         );
-        if !map.name.is_empty() && (position != LegendPosition::Hidden || !source.is_empty()) {
-            let _ = write!(
-                drawing.body,
-                r#"<path d="M{} {}h{}" stroke="{}" stroke-width="{}"/>"#,
-                Num(x),
-                Num(y + title_height + gap * 0.45),
-                Num(width),
-                Color([28, 28, 30]).on(bg),
-                Num(size * 0.1)
-            );
-        }
     }
-    if !map.name.is_empty() {
-        text(&mut drawing.body, &map.name, [x, y + title_size * 0.85], title_size, true);
-    }
-    for (column, offset) in columns {
-        let left = x + offset;
-        for (row, &i) in column.iter().enumerate() {
-            let line = &lines[i];
-            let [w, h] = badge_size(line, size);
-            let center = y + top + 2.0 * size * row as f64 + h / 2.0;
+    for column in columns {
+        let left = x + column.x;
+        let mut top = y;
+        for (row, height) in column.rows.iter().zip(&heights) {
+            let line = &lines[row.line];
+            let center = top + row.badge[1] / 2.;
             if samples {
-                sample(&mut drawing.body, &line.id, &colors[i], [left, center], sample_width, sample_length);
+                sample(&mut drawing.body, &line.id, &colors[row.line], [left, center], sample_width, sample_length);
             }
             let left = left + sample_space;
-            badge(&mut drawing.body, line, &colors[i], [left + w / 2.0, center], size, modern);
-            let name = description(line);
-            if !name.is_empty() {
-                text(&mut drawing.body, name, [left + w + name_gap, center + 0.35 * size], size, false);
+            badge(&mut drawing.body, line, &colors[row.line], [left + row.badge[0] / 2., center], size, modern);
+            let name_x = left + column.badge_width + gap;
+            let baseline = center + 0.35 * size;
+            if !row.name.is_empty() {
+                text(&mut drawing.body, row.name, [name_x, baseline], size, false);
             }
+            let ends_x = name_x + column.name_width;
+            for (i, end) in row.termini.iter().enumerate() {
+                text(&mut drawing.body, end, [ends_x, baseline + i as f64 * 1.21 * small], small, false);
+            }
+            top += height;
         }
     }
     for (i, row) in source.iter().enumerate() {
-        text(&mut drawing.body, row, [x, y + footer + (i as f64 * 1.25 + 0.85) * small], small, false);
+        text(&mut drawing.body, row, [x, y + footer + (i as f64 * 1.25 + 0.85) * credit_size], credit_size, false);
     }
     drawing.body.push_str("</g>");
     Some(ordinary)
@@ -432,6 +561,49 @@ pub(super) fn legend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_and_routes_print_supplied_words_without_inventing_termini_for_rings() {
+        let mut network: crate::Network = serde_json::from_str(
+            r##"{"name":"Bay & City","names":{"local":"港城","en":"Bay & City"},"data_date":"2026-09-18",
+                "stations":[{"id":"a","name":"West","lon":0,"lat":0},
+                            {"id":"b","name":"Central","lon":1,"lat":0},
+                            {"id":"c","name":"East","lon":2,"lat":0}],
+                "lines":[{"id":"L","name":"Main","short":"1","color":"#aa0000",
+                          "paths":[["a","b","c"],["c","b","a"]]},
+                         {"id":"R","name":"Ring","short":"R","color":"#0000aa",
+                          "paths":[["a","b","c","a"]]}]}"##,
+        )
+        .unwrap();
+        let mut map = Map {
+            lines: network
+                .lines
+                .iter()
+                .map(|line| MapLine {
+                    id: line.id.clone(),
+                    short: line.short.clone(),
+                    name: line.name.clone(),
+                    ..MapLine::default()
+                })
+                .collect(),
+            ..Map::default()
+        };
+        map.set_legend_content(&network, &crate::Options::default());
+        let svg = super::super::render(&map, &super::super::Theme::default());
+        assert!(svg.contains(">港城</text>"));
+        assert!(svg.contains(">Bay &amp; City  ·  2026-09-18</text>"));
+        assert!(svg.contains(">Main</text>") && svg.contains(">Ring</text>"));
+        assert_eq!(svg.matches(">West → East</text>").count(), 1);
+        assert_eq!(svg.matches(" → ").count(), 1);
+
+        network.name.clear();
+        network.names.clear();
+        network.data_date.clear();
+        map.set_legend_content(&network, &crate::Options::default());
+        let svg = super::super::render(&map, &super::super::Theme::default());
+        assert!(!svg.contains(r#"id="map-header""#));
+        assert!(svg.contains(">West → East</text>"));
+    }
 
     #[test]
     fn only_addresses_can_break_inside_a_word() {

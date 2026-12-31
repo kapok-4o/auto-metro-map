@@ -1,8 +1,10 @@
 {
  "name": "London",
  "names": {
+  "local": "London",
   "zh-Hans": "伦敦"
  },
+ "data_date": "2026-12-14",
  "attribution": "© OpenStreetMap contributors, ODbL. Powered by TfL Open Data",
  "stations": [
   {

@@ -323,11 +323,13 @@ impl<'a> Patch<'a> {
 impl Drawing<'_> {
     pub(super) fn straighten_transfers(&mut self, g: &Graph, axes: &[Vec<(usize, Point)>]) {
         let mesh = self.mesh;
-        let movable = |v: usize| g.nodes[v].station.is_some() && !mesh.junctions[v].fixed && !mesh.corners[v];
+        let movable = |v: usize| {
+            g.nodes[v].station.is_some() && !mesh.junctions[v].fixed && !mesh.corners[v] && mesh.junctions[v].guide.is_none()
+        };
         let transfer = |v: usize| movable(v) && (g.nodes[v].lines.len() > 1 || mesh.walk_degree[v] != 0);
         let mut pending = vec![false; self.at.len()];
         for &v in &mesh.active {
-            pending[v] = transfer(v);
+            pending[v] = transfer(v) && (g.local_refinements() || mesh.junctions[v].trunk);
         }
         for _ in 0..12 {
             let next =
@@ -389,7 +391,10 @@ impl Drawing<'_> {
             // interpolated stop. Confine the edit to short approaches.
             let movable = |w: usize| {
                 let site = &self.mesh.junctions[w];
-                !site.fixed && !self.mesh.corners[w] && site.ends.iter().all(|e| self.mesh.chains[e.chain].edges.len() <= 3)
+                !site.fixed
+                    && site.guide.is_none()
+                    && !self.mesh.corners[w]
+                    && site.ends.iter().all(|e| self.mesh.chains[e.chain].edges.len() <= 3)
             };
             for (i, e) in row.ends.iter().enumerate() {
                 if !movable(e.far) {

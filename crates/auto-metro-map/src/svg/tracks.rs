@@ -1,6 +1,7 @@
+use super::wayfinding::Trace;
 use super::{
-    along, delta, direction, distance, escape, pixels, point_distance, right, Color, Drawing, LinePaint, Map, Num, Point, Rail,
-    Track,
+    along, delta, direction, distance, dot, escape, pixels, point_distance, right, Color, Drawing, LinePaint, Map, Num, Point,
+    Rail, Track,
 };
 use std::{collections::BTreeMap, fmt::Write};
 
@@ -53,12 +54,15 @@ impl Bend {
         (along(center, right(tangent), -self.side * self.radius), tangent)
     }
 
+    fn lane_pitch(&self, count: usize, width: f64) -> f64 {
+        if count < 2 || self.side == 0.0 {
+            return width;
+        }
+        (2.0 * self.radius / count as f64).clamp(0.001_f64.min(width), width)
+    }
+
     fn append(&self, out: &mut impl Write, shift: f64, record: &mut impl FnMut(Point, f64)) {
-        let a = along(self.enter, right(self.incoming), shift);
         let b = along(self.leave, right(self.outgoing), shift);
-        let [x, y] = a.map(Num);
-        let _ = write!(out, "L{x} {y}");
-        record(a, 0.0);
         let [x, y] = b.map(Num);
         let r = self.radius - self.side * shift;
         if r >= 0.005 {
@@ -67,11 +71,40 @@ impl Bend {
             record(b, r);
             let r = Num(r);
             let _ = write!(out, "A{r} {r} 0 0 {} {x} {y}", u8::from(self.side > 0.0));
-        } else if a != b {
+        } else if self.enter != self.leave {
             let _ = write!(out, "L{x} {y}");
             record(b, 0.0);
         }
     }
+}
+
+// Bring a lane back to its usual pitch between tight turns. Each taper takes
+// only the length of the change in offset, so straight track keeps its pitch.
+fn straight(
+    out: &mut impl Write,
+    a: (Point, f64),
+    b: (Point, f64),
+    axis: Point,
+    shift: f64,
+    record: &mut impl FnMut(Point, f64),
+) {
+    let normal = right(axis);
+    let entry = (shift - a.1).abs();
+    let exit = (shift - b.1).abs();
+    let mut line = |point: Point| {
+        let [x, y] = point.map(Num);
+        let _ = write!(out, "L{x} {y}");
+        record(point, 0.0);
+    };
+    if entry + exit > 0.0 && dot(delta(b.0, a.0), axis) > entry + exit + super::MIN_SEGMENT_PX {
+        if entry > 0.0 {
+            line(along(along(a.0, axis, entry), normal, shift));
+        }
+        if exit > 0.0 {
+            line(along(along(b.0, axis, -exit), normal, shift));
+        }
+    }
+    line(along(b.0, normal, b.1));
 }
 
 fn offset(index: usize, count: usize, width: f64) -> f64 {
@@ -80,8 +113,10 @@ fn offset(index: usize, count: usize, width: f64) -> f64 {
 
 // Lines and direction are always viewed from the junction looking outwards.
 pub(super) struct Arm {
-    at: Point,
+    pub(super) at: Point,
+    // The paint tangent locates the lanes. The straight heading orients a marker at a bend.
     pub(super) dir: Point,
+    pub(super) heading: Point,
     pub(super) lines: Vec<usize>,
     pub(super) width: f64,
 }
@@ -205,11 +240,15 @@ pub(super) fn courses(map: &Map, scale: f64) -> Vec<Track> {
 }
 
 fn bends_for(points: &[Point], closed: bool, n: f64, width: f64, ends: &Junctions) -> Vec<Bend> {
+    rounded(points, closed, n, width, ends, width * (1.25 + n / 2.))
+}
+
+fn rounded<T>(points: &[Point], closed: bool, n: f64, width: f64, ends: &BTreeMap<[u64; 2], T>, radius: f64) -> Vec<Bend> {
     let last = points.len() - 1;
     let mut bends = Vec::new();
     for i in 1..=if closed { last } else { last - 1 } {
         let (a, p, b) = (points[i - 1], points[i], points[if i == last { 1 } else { i + 1 }]);
-        let mut bend = Bend::new(a, p, b, width * (1.25 + n / 2.0));
+        let mut bend = Bend::new(a, p, b, radius);
         if ends.contains_key(&key(p)) {
             // Limit how far the midpoint cuts inside a station corner.
             // Keep room for the inside lane of a shared track.
@@ -240,8 +279,10 @@ fn bends_for(points: &[Point], closed: bool, n: f64, width: f64, ends: &Junction
     bends
 }
 
+pub(super) mod strands;
+
 enum Layer {
-    Backing,
+    Backing(f64),
     Edge(Color),
     Route,
 }
@@ -257,38 +298,40 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], sca
         let closed = last > 2 && points[0] == points[last];
         let n = lines.len() as f64;
         let bends = bends_for(&points, closed, n, width, &ends);
-        // A tight hairpin can leave less room than the requested half-width.
-        // Narrow the bundle together so the innermost arc never folds back.
-        let step = bends.iter().filter(|b| b.side != 0.0 && n > 1.0).fold(width, |w, b| w.min(2.0 * b.radius / n)).max(0.01);
-        let arm = |at, dir, reverse| Arm {
+        let arm = |at, dir, heading, reverse, pitch| Arm {
             at,
             dir,
+            heading,
             lines: if reverse { lines.iter().rev().copied().collect() } else { lines.clone() },
-            width: step,
+            width: pitch,
         };
         for (p, bend) in points[1..].iter().zip(&bends) {
             if let Some(arms) = ends.get_mut(&key(*p)) {
                 let (at, dir) = bend.middle();
-                arms.push(arm(at, dir, false));
-                arms.push(arm(at, dir.map(|v| -v), true));
+                let pitch = bend.lane_pitch(lines.len(), width);
+                arms.push(arm(at, dir, bend.outgoing, false, pitch));
+                arms.push(arm(at, dir.map(|v| -v), bend.incoming.map(|v| -v), true, pitch));
             }
         }
-        let start = arm(points[0], direction(points[0], points[1]), false);
-        let end = arm(points[last], direction(points[last], points[last - 1]), true);
-        let (origin, dir) = if closed {
+        let first_dir = direction(points[0], points[1]);
+        let last_dir = direction(points[last], points[last - 1]);
+        let start = arm(points[0], first_dir, first_dir, false, width);
+        let end = arm(points[last], last_dir, last_dir, true, width);
+        let (origin, dir, start_pitch) = if closed {
             let b = &bends[bends.len() - 1];
-            (b.leave, b.outgoing)
+            (b.leave, b.outgoing, b.lane_pitch(lines.len(), width))
         } else {
-            (start.at, start.dir)
+            (start.at, start.dir, width)
         };
         let paper = drawing.paper_color;
-        let stroke_width = if paper.is_some() && n > 1. { 0.82 * step } else { step };
-        let mut stroke = |line: usize, shift: f64, layer: Layer| {
-            let mut pen = along(origin, right(dir), shift);
+        let mut stroke = |line: usize, lane: f64, layer: Layer| {
+            let shift = lane * width;
+            let mut previous = (origin, lane * start_pitch);
+            let mut pen = along(origin, right(dir), previous.1);
             let [x, y] = pen.map(Num);
             let paint = &colors[line];
             let _ = match layer {
-                Layer::Backing => {
+                Layer::Backing(pen) => {
                     let _ = drawing.body.write_str(r#"<path stroke-linecap="butt" stroke=""#);
                     if let Some(bg) = paper {
                         let _ = write!(drawing.body, "{bg}");
@@ -299,26 +342,30 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], sca
                     } else {
                         drawing.body.push_str(&paint.color);
                     }
-                    write!(drawing.body, r#"" stroke-width="{}""#, Num(step * if paper.is_some() { n + 0.48 } else { n - 0.5 }))
+                    write!(drawing.body, r#"" stroke-width="{}""#, Num(pen))
                 }
-                Layer::Edge(edge) => write!(drawing.body, r#"<path stroke="{edge}" stroke-width="{}""#, Num(stroke_width)),
+                Layer::Edge(edge) => write!(drawing.body, r#"<path stroke="{edge}" stroke-width="{}""#, Num(width)),
                 Layer::Route => write!(
                     drawing.body,
                     r#"<path data-line="{}" stroke="{}" stroke-width="{}""#,
                     escape(&map.lines[line].id),
                     paint.color,
-                    Num(if paint.edge.is_some() { stroke_width * 0.875 } else { stroke_width })
+                    Num(if paint.edge.is_some() { width * 0.875 } else { width })
                 ),
             };
-            if !matches!(layer, Layer::Backing) {
-                paint.dashes(&mut drawing.body, stroke_width);
+            if !matches!(layer, Layer::Backing(_)) {
+                paint.dashes(&mut drawing.body, width);
             }
             let _ = write!(drawing.body, r#" d="M{x} {y}"#);
+            let mut trace = (matches!(layer, Layer::Route) && drawing.body.is_enabled()).then(|| Trace::new(&points, pen));
             let mut record = |point: Point, arc_radius: f64| {
+                if let Some(t) = &mut trace {
+                    t.record(point, arc_radius)
+                }
                 if matches!(layer, Layer::Route) && point != pen {
                     let half = distance(pen, point) / 2.0;
                     let sag = arc_radius - (arc_radius * arc_radius - half * half).max(0.0).sqrt();
-                    drawing.rails.push(Rail { a: pen, b: point, line, radius: stroke_width / 2.0 + sag });
+                    drawing.rails.push(Rail { a: pen, b: point, line, radius: width / 2.0 + sag });
                 }
                 pen = point;
             };
@@ -328,31 +375,45 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], sca
                 if bend.incoming == bend.outgoing && !(closed && i + 1 == bends.len()) {
                     continue;
                 }
-                bend.append(&mut drawing.body, shift, &mut record);
+                let local = lane * bend.lane_pitch(lines.len(), width);
+                straight(&mut drawing.body, previous, (bend.enter, local), bend.incoming, shift, &mut record);
+                bend.append(&mut drawing.body, local, &mut record);
+                previous = (bend.leave, local);
             }
             if closed {
                 drawing.body.push_str(r#"Z"/>"#);
             } else {
-                let finish = along(end.at, right(end.dir), -shift);
-                record(finish, 0.0);
-                let [x, y] = finish.map(Num);
-                let _ = write!(drawing.body, r#"L{x} {y}"/>"#);
+                straight(&mut drawing.body, previous, (end.at, shift), end.dir.map(|v| -v), shift, &mut record);
+                drawing.body.push_str(r#""/>"#);
+            }
+            if let Some(t) = trace {
+                t.finish(&mut drawing.routes, &[line]);
             }
         };
-        // Extend the backing three quarters of a lane past the outer
-        // seams. This covers antialiased edges even on narrow bends, but
-        // leaves both outer contours to the actual route colours.
-        if n > 1.0 || paper.is_some() {
-            stroke(lines[0], 0.0, Layer::Backing);
+        // Hide antialiasing seams. At a tight turn, back the individual
+        // lanes or seams so the backing follows their closer spacing.
+        let tight = bends.iter().any(|bend| bend.lane_pitch(lines.len(), width) < width);
+        if tight {
+            if paper.is_some() {
+                for i in 0..lines.len() {
+                    stroke(lines[0], offset(i, lines.len(), 1.0), Layer::Backing(1.48 * width));
+                }
+            } else {
+                for i in 0..lines.len() - 1 {
+                    stroke(lines[0], offset(i, lines.len(), 1.0) + 0.5, Layer::Backing(0.7 * width));
+                }
+            }
+        } else if n > 1.0 || paper.is_some() {
+            stroke(lines[0], 0.0, Layer::Backing(width * if paper.is_some() { n + 0.48 } else { n - 0.5 }));
         }
         for (i, &line) in lines.iter().enumerate() {
-            let shift = offset(i, lines.len(), step);
+            let lane = offset(i, lines.len(), 1.0);
             // Inset both edges by 1/16 of the lane. The original outer
             // envelope still determines label clearance and lane spacing.
             if let Some(edge) = colors[line].edge {
-                stroke(line, shift, Layer::Edge(edge));
+                stroke(line, lane, Layer::Edge(edge));
             }
-            stroke(line, shift, Layer::Route);
+            stroke(line, lane, Layer::Route);
         }
         if !closed {
             for arm in [start, end] {
@@ -362,6 +423,25 @@ pub(super) fn tracks(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], sca
     }
     drawing.body.push_str("</g>");
     ends
+}
+
+// Input reaches are already projected and clipped by the water layout.
+// Use the rail fillet calculation without introducing offsets or station cuts.
+pub(crate) fn river(out: &mut String, line: &[Point], scale: f64, radius: f64) {
+    let mut points: Vec<_> = line.iter().map(|&p| pixels(p, scale)).collect();
+    points.dedup_by(|a, b| distance(*a, *b) < super::MIN_SEGMENT_PX);
+    if points.len() < 2 {
+        return;
+    }
+    let [x, y] = points[0].map(Num);
+    let _ = write!(out, "M{x} {y}");
+    for bend in rounded(&points, false, 1., radius, &Junctions::new(), radius) {
+        let [x, y] = bend.enter.map(Num);
+        let _ = write!(out, "L{x} {y}");
+        bend.append(out, 0., &mut |_, _| {});
+    }
+    let [x, y] = points.last().unwrap().map(Num);
+    let _ = write!(out, "L{x} {y}");
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ mod grid;
 mod mesh;
 mod rings;
 mod search;
+mod skeleton;
 mod spacing;
 mod topology;
 
@@ -25,6 +26,7 @@ use grid::*;
 use mesh::*;
 use rings::*;
 use search::*;
+pub(crate) use skeleton::{trunks, Frame, Plan};
 use spacing::*;
 pub(crate) use spacing::{final_turns, open_corridor, refine_hops};
 use topology::*;
@@ -44,16 +46,27 @@ pub fn lay_out(graph: &Graph, targets: &[Point], options: &Options) -> Result<Ro
     trial(graph, targets, options, 0)
 }
 
+pub(crate) fn guided(graph: &Graph, targets: &[Point], options: &Options, plan: Plan) -> Result<(Routed, Frame), Error> {
+    search(graph, targets, options, 0, false, plan)
+}
+
 pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u64) -> Result<Routed, Error> {
-    search(graph, targets, options, seed, false)
+    search(graph, targets, options, seed, false, Plan::default()).map(|(route, _)| route)
 }
 
 // Several projected candidates compete, so use a bounded lattice search.
 pub(crate) fn for_paper(graph: &Graph, targets: &[Point], options: &Options) -> Result<Routed, Error> {
-    search(graph, targets, options, 0, true)
+    search(graph, targets, options, 0, true, Plan::default()).map(|(route, _)| route)
 }
 
-fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper: bool) -> Result<Routed, Error> {
+fn search(
+    graph: &Graph,
+    targets: &[Point],
+    options: &Options,
+    seed: u64,
+    paper: bool,
+    plan: Plan,
+) -> Result<(Routed, Frame), Error> {
     let rotation = rotation(graph, targets)?;
     let mut rings = Vec::new();
     for mut ring in circuits(graph) {
@@ -150,6 +163,7 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
             for row in &mut mesh.junctions {
                 row.align_first = align_first;
             }
+            let frame = mesh.frame(graph, plan);
             let mut drawing = Drawing::new(&mesh, scale);
             if crowded {
                 // Trains and walks on a ring with forced corners have
@@ -166,7 +180,7 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                 let mut r = drawing.expand(graph);
                 // Alternating corners give four identical intervals already.
                 if four {
-                    return Ok(r);
+                    return Ok((r, frame));
                 }
                 // A legal edit can consume the free space needed for
                 // exact arc lengths. Try the original lattice as well.
@@ -182,18 +196,19 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                     }
                     for layout in layouts {
                         if [true, false].into_iter().any(|keep| equalize(graph, &rotation, &rings, layout, keep, symmetric)) {
-                            return Ok(repair_folds(graph, layout, true, false).unwrap_or_else(|| layout.clone()));
+                            return Ok((repair_folds(graph, layout, true, false).unwrap_or_else(|| layout.clone()), frame));
                         }
                     }
                 }
-                regular.get_or_insert(r);
+                regular.get_or_insert((r, frame));
             }
         }
         if let Some(r) = regular {
             return Ok(r);
         }
     }
-    let mesh = Mesh::new(graph, targets, &rotation, &[], 1.);
+    let mut mesh = Mesh::new(graph, targets, &rotation, &[], 1.);
+    let frame = mesh.frame(graph, plan);
     for scale in [1., 2., 1.5, 3., 4.].into_iter().take(if paper { 3 } else { 5 }) {
         // Start the finer lattice independently of the number of
         // failed attempts to fix a perimeter on the coarse lattice.
@@ -263,13 +278,13 @@ fn search(graph: &Graph, targets: &[Point], options: &Options, seed: u64, paper:
                     *p = p.map(|x| x * factor);
                 }
             }
-            return Ok(routed);
+            return Ok((routed, frame));
         }
     }
     if paper {
         return Err(Error::NoLayout);
     }
-    Ok(unfold(graph, &rotation))
+    Ok((unfold(graph, &rotation), Frame::default()))
 }
 
 // Spacing can shorten a diagonal that was several cells long on

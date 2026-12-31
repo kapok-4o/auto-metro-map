@@ -44,9 +44,13 @@ mod tests {
 
     #[test]
     fn chinese_and_japanese_names_keep_the_full_english_translation_across_rows() {
-        for json in [include_str!("../../../../examples/chengdu.json"), include_str!("../../tests/data/uniform_spacing.json")] {
+        // The small Japanese fixture fits on single rows in schematic style.
+        for (json, options) in [
+            (include_str!("../../../../examples/chengdu.json"), Options::default()),
+            (include_str!("../../tests/data/uniform_spacing.json"), Options::transit()),
+        ] {
             let network: Network = serde_json::from_str(json).unwrap();
-            let map = checked_map(&network, &Options::default(), "en");
+            let map = checked_map(&network, &options, "en");
             assert!(map.labels.iter().any(|label| label.text.len() > 1));
             for station in &network.stations {
                 check_rows(&map, &station.id, &format!("{} {}", station.name.trim(), station.names["en"].trim()));

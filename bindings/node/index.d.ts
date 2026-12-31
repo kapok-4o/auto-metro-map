@@ -1,6 +1,6 @@
 export type Point = [number, number]
 export type Mode = 'metro' | 'rail' | 'tram' | 'monorail'
-export type Style = 'classic' | 'transit'
+export type Style = 'schematic' | 'classic' | 'transit'
 
 interface Named {
   name: string
@@ -27,7 +27,9 @@ export type Water = Named & (
   | { kind: 'area'; rings: Point[][] }
 )
 
-export interface Network extends Named {
+export interface Network extends Omit<Named, 'name'> {
+  name?: string
+  data_date?: string
   stations: Station[]
   lines: Line[]
   links?: [string, string][]
@@ -42,12 +44,15 @@ export interface LayoutOptions {
   text_size?: number
   spread?: number
   target_aspect_ratio?: number
+  fold_aspect_ratio?: number
+  fold_tails?: boolean
   label_scales?: number[]
   cuts?: { line: string; station: string; toward: string }[]
   important_links?: [string, string][]
 }
 
 export interface RenderOptions {
+  style?: Style
   dark?: boolean
   text_size?: number
 }
@@ -66,6 +71,12 @@ export interface Map {
   style?: Style
   name: string
   attribution: string
+  legend?: {
+    local?: string
+    english?: string
+    date?: string
+    termini?: Record<string, [string, string][]>
+  }
   lines: (Required<Omit<Line, 'paths'>> & { added?: boolean })[]
   stations: { id: string; at: Point; lines: number[] }[]
   tracks: { points: Point[]; lines: number[] }[]

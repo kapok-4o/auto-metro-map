@@ -71,6 +71,9 @@ pub(super) struct Junction {
     pub(super) terminal: bool,
     pub(super) elbow: bool,
     pub(super) align_first: bool,
+    // Coordinate of the target to hold once the trunk settles.
+    pub(super) guide: Option<(usize, f64)>,
+    pub(super) trunk: bool,
     pub(super) returns: [u8; 8],
     pub(super) through: [u8; 8],
     pub(super) branch: [u8; 8],

@@ -8,8 +8,8 @@ fn translation(stop: &Station) -> Option<&str> {
     stop.names.get("en").map(|s| s.trim()).filter(|en| stop.name.chars().any(cjk) && !en.is_empty() && *en != stop.name.trim())
 }
 
-// Keep a short CJK interchange upright even with no word separator.
-// Prefer a known suffix. Do not break a Latin word or strand one glyph.
+// Trial sheets may test a rough two-row box before the wording is set.
+// The finishing pass replaces any break that cannot be printed whole.
 pub(super) fn hub_rows(main: &str) -> Option<[&str; 2]> {
     let len = main.chars().count();
     if len < 4 || !main.chars().all(|c| matches!(c, '\u{4e00}'..='\u{9fff}')) {
@@ -79,13 +79,8 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
         let old = &mut map.labels[i];
         let stop = &net.stations[graph.nodes[n].station.unwrap()];
         let translation = options.bilingual.then(|| translation(stop)).flatten();
-        let factor = if !modern || !options.label_scales.is_empty() {
-            old.font_scale.unwrap_or(1.)
-        } else if hubs[n] {
-            text::HUB
-        } else {
-            text::STOP
-        };
+        let factor = options.label_scale();
+        old.font_scale = (factor != 1.).then_some(factor);
         let at = route.at[n];
         let main = if translation.is_some() { stop.name.trim() } else { name(stop, &options.language).trim() };
         let em = size * factor.max(1.);
@@ -113,7 +108,7 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
             let main = if en.is_some() { stop.name.trim() } else { name(stop, &options.language).trim() };
             let layout = en.map_or_else(|| Typeset::new([main, "", ""], em), |b| Typeset::pair(main, b, em));
             let prefer_single = main.chars().count() <= 10 || split_name(main).is_none();
-            let rescue = en.is_none() && scale < 1.;
+            let rescue = en.is_none() && scale <= 1.;
             let pair = if en.is_some() {
                 None
             } else {
@@ -182,13 +177,8 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
             next.font_scale = (scale != 1.).then_some(scale);
             Some((next, choice.rect))
         };
-        // A tilt is a last resort for an interchange. Exhaust both row
-        // counts and all permitted sizes before opening the diagonal search.
-        let place = |en, angles| {
-            set(factor, en, angles)
-                .or_else(|| (factor > text::STOP).then(|| set(text::STOP, en, angles)).flatten())
-                .or_else(|| (modern && options.label_scales.is_empty()).then(|| set(text::COMPACT, en, angles)).flatten())
-        };
+        // Use the same body for every station, including interchanges.
+        let place = |en, angles| set(factor, en, angles);
         let choose = |en| {
             if modern && hubs[n] {
                 if let Some(label) = place(en, Angles::Horizontal) {
@@ -209,7 +199,7 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
             // The old name may have been placed in a narrow wedge by
             // the compact solver. Keep its centre and try fine offsets
             // within the space released by a smaller body.
-            let scale = text::COMPACT;
+            let scale = factor;
             let em = size * scale;
             let layout = Typeset::drawn(old, em);
             let rect = Rect { half: layout.half, ..boxes[i] };
@@ -242,7 +232,7 @@ pub(crate) fn restyle(net: &Network, graph: &Graph, options: &Options, result: &
             }
             if let Some(choice) = fallback {
                 boxes[i] = choice.rect;
-                old.font_scale = Some(scale);
+                old.font_scale = (scale != 1.).then_some(scale);
                 old.at = choice.baseline(em);
             }
         }

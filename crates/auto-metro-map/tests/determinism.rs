@@ -19,10 +19,15 @@ fn draw(net: &Network) -> (Vec<u8>, String) {
     (serde_json::to_vec(&map).unwrap(), svg::render(&map, &svg::Theme::default()))
 }
 
-fn painted_aspect(svg: &str) -> f64 {
+fn painted_size(svg: &str) -> [f64; 2] {
     let view = svg.split_once("viewBox=\"").unwrap().1.split('"').next().unwrap();
     let mut size = view.split_ascii_whitespace().skip(2).map(|n| n.parse::<f64>().unwrap());
-    size.next().unwrap() / size.next().unwrap()
+    [size.next().unwrap(), size.next().unwrap()]
+}
+
+fn painted_aspect(svg: &str) -> f64 {
+    let [width, height] = painted_size(svg);
+    width / height
 }
 
 fn measures(report: &quality::Report, ratio: f64) -> [f64; 3] {
@@ -44,14 +49,23 @@ fn checksum(bytes: &[u8]) -> String {
 }
 
 fn assert_shared_checksums(city: &str, net: &Network, expected: &Value) {
-    let classic = lay_out(net, &Options::default()).unwrap();
+    let classic = lay_out(net, &Options::classic()).unwrap();
+    let schematic = lay_out(net, &Options::default()).unwrap();
+    assert_eq!(schematic.style, auto_metro_map::Style::Schematic);
+    for (before, after) in [
+        (serde_json::to_vec(&classic.stations), serde_json::to_vec(&schematic.stations)),
+        (serde_json::to_vec(&classic.tracks), serde_json::to_vec(&schematic.tracks)),
+        (serde_json::to_vec(&classic.labels), serde_json::to_vec(&schematic.labels)),
+    ] {
+        assert!(before.unwrap() == after.unwrap(), "{city} geometry changed");
+    }
     let result = lay_out_detailed(net, &Options::transit()).unwrap();
     let styled = &result.map;
     assert_eq!(result.report.hard_violations, 0, "{city}");
     assert_eq!(result.report.labelled, result.report.stations, "{city}");
     assert_eq!(serde_json::to_vec(&classic.stations).unwrap(), serde_json::to_vec(&styled.stations).unwrap(), "{city}");
     assert_eq!(serde_json::to_vec(&classic.tracks).unwrap(), serde_json::to_vec(&styled.tracks).unwrap(), "{city}");
-    for (name, map) in [("classic", &classic), ("transit", styled)] {
+    for (name, map) in [("classic", &classic), ("transit", styled), ("schematic", &schematic)] {
         let svg = svg::render(map, &svg::Theme::default());
         let actual = json!({"map": checksum(&serde_json::to_vec(map).unwrap()), "svg": checksum(svg.as_bytes())});
         println!("{city} {name} {actual}");
@@ -67,6 +81,42 @@ fn matches_shared_checksums() {
         let net = network(city).unwrap_or_else(|| panic!("missing required example {city}"));
         assert_shared_checksums(city, &net, &expected);
     }
+}
+
+#[test]
+fn folded_guangzhou_matches_local_checksums() {
+    let Some(net) = network("guangzhou") else { return };
+    let before = lay_out_detailed(&net, &Options { fold_tails: false, ..Options::classic() }).unwrap();
+    let after = lay_out_detailed(&net, &Options::classic()).unwrap();
+    // Compare the same geometry and type policy with folding off. The old
+    // absolute area included a mixture of transfer and ordinary sizes.
+    assert!(after.report.label_fill >= 1.15 * before.report.label_fill);
+    assert!(after.report.horizontal_ratio >= 0.95);
+    assert_eq!(after.report.hard_violations, 0);
+    assert_eq!(after.report.labelled, before.report.stations);
+    let map = &after.map;
+    assert_eq!(before.report.folded_termini, 0);
+    assert!(after.report.folded_termini > 0);
+    assert_eq!(after.report.wrong_fold_directions, 0);
+    assert!(after.report.maximum_fold_angle.is_some_and(|angle| angle <= 60.));
+    assert_eq!(after.report.crowded_name_pairs, 0);
+    let theme = svg::Theme::default();
+    let folded = svg::render(map, &theme);
+    let width = painted_size(&folded)[0];
+    for label in &map.labels {
+        assert!(theme.text_size * theme.scale * label.font_scale.unwrap_or(1.) * 2600. / width >= 13.);
+    }
+    assert!(painted_size(&folded)[0] < painted_size(&svg::render(&before.map, &theme))[0]);
+    let actual = json!({"map": checksum(&serde_json::to_vec(map).unwrap()), "svg": checksum(folded.as_bytes())});
+    assert_eq!(actual, json!({"map": "de7e751071ec87b3", "svg": "2d898259bacd94c3"}));
+}
+
+#[test]
+fn a_small_network_keeps_its_drawing_when_folding_is_requested() {
+    let net = network("tiny").unwrap();
+    let before = lay_out(&net, &Options::default()).unwrap();
+    let after = lay_out(&net, &Options { fold_aspect_ratio: Some(0.8), ..Options::default() }).unwrap();
+    assert_eq!(serde_json::to_vec(&before).unwrap(), serde_json::to_vec(&after).unwrap());
 }
 
 #[test]
@@ -383,7 +433,11 @@ fn rounding_boundary_quality() {
     let mut misses = Vec::new();
     let mut largest_change = [0_f64; 3];
     for (city, target, seeds) in cases {
-        let net: Network = serde_json::from_slice(&fs::read(root.join(format!("{city}.json"))).unwrap()).unwrap();
+        let data = match fs::read(root.join(format!("{city}.json"))) {
+            Err(e) if e.kind() == ErrorKind::NotFound && city == "newyork" => continue,
+            result => result.unwrap(),
+        };
+        let net: Network = serde_json::from_slice(&data).unwrap();
         let mut changed: Vec<_> = seeds.iter().map(|&seed| (format!("{seed:08x}"), jitter(&net, seed))).collect();
         if let Some((id, lat)) = match (city, target) {
             ("chongqing", 72) => Some(("s129", 29.58314121791091)),
@@ -417,9 +471,10 @@ fn rounding_boundary_quality() {
 
 #[test]
 fn enlarged_ring_maps_keep_short_names_horizontal() {
+    let unfolded = Options { fold_tails: false, ..Options::classic() };
     for (city, horizontal) in [("guangzhou", 351), ("chengdu", 344)] {
         let Some(net) = network(city) else { continue };
-        let layout = lay_out_detailed(&net, &Options::default()).unwrap();
+        let layout = lay_out_detailed(&net, &unfolded).unwrap();
         let names = &layout.map.labels;
         assert_eq!(layout.report.hard_violations, 0, "{city}");
         assert_eq!(names.len(), net.stations.len(), "{city}");

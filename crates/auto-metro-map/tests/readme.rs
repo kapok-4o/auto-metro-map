@@ -11,7 +11,7 @@ fn example(language: &str) -> &str {
 #[test]
 fn readme_network_draws_both_stations() {
     let network: Network = serde_json::from_str(example("json")).expect("invalid README network");
-    let map = lay_out(&network, &Options::transit()).unwrap();
+    let map = lay_out(&network, &Options::default()).unwrap();
     assert_eq!(map.stations.len(), 2);
     assert_eq!(map.tracks.len(), 1);
     let drawing = svg::render(&map, &svg::Theme::light());
@@ -44,7 +44,7 @@ fn check_draw(root: &Path, input: &Path, output: &Path) {
         .arg(output)
         .args(flags.split_whitespace()));
     let network: Network = serde_json::from_str(&fs::read_to_string(root.join(input)).unwrap()).unwrap();
-    let map = lay_out(&network, &Options::transit()).unwrap();
+    let map = lay_out(&network, &Options::default()).unwrap();
     let expected = svg::render(&map, &svg::Theme::light());
     assert!(fs::read(output).unwrap() == expected.as_bytes(), "draw differs from the library for {input:?}");
 }

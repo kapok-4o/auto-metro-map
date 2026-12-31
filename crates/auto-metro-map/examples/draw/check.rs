@@ -163,6 +163,12 @@ fn water(value: &Value, path: &str) -> Result<(), Diagnostic> {
     let kind_path = path_field(path, "kind");
     let kind = required(water, "kind", path)?.as_str().ok_or_else(|| type_error(kind_path.clone(), "string"))?;
     match kind {
+        "channel" => {
+            if !matches!(required(water, "width", path)?.as_str(), Some("narrow" | "wide")) {
+                return Err(type_error(path_field(path, "width"), "narrow or wide"));
+            }
+            points(required(water, "points", path)?, &path_field(path, "points"))?;
+        }
         "river" => {
             if let Some(width) = water.get("width_m") {
                 if !width.is_null() {
@@ -177,18 +183,19 @@ fn water(value: &Value, path: &str) -> Result<(), Diagnostic> {
                 points(ring, &path_index(&rings_path, i))?;
             }
         }
-        _ => return Err(type_error(kind_path, "river or area")),
+        _ => return Err(type_error(kind_path, "river, channel or area")),
     }
     Ok(())
 }
 
 fn network(value: &Value) -> Result<Network, Diagnostic> {
     let network = object(value, "$")?;
-    string(required(network, "name", "")?, "name")?;
+    optional_string(network, "name", "")?;
     if let Some(names) = network.get("names") {
         string_map(names, "names")?;
     }
     optional_string(network, "attribution", "")?;
+    optional_string(network, "data_date", "")?;
 
     let stations_path = "stations";
     for (i, station_value) in array(required(network, "stations", "")?, stations_path)?.iter().enumerate() {

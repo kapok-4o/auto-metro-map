@@ -31,8 +31,8 @@ dash. Relative paths start in the current working directory.
 - `--paper` accepts the web presets `city` (natural shape, default), `poster`
   (0.72), `phone` (0.62), `square` (1) and `landscape` (1.78). For a custom
   width divided by height, use `--aspect 0.8` instead.
-- `--style classic|transit`, `--text-size` (positive) and `--spread` (0 to 1)
-  adjust the layout. `--dark` applies to SVG only.
+- `--style schematic|classic|transit`, `--text-size` (positive) and `--spread` (0 to 1)
+  select the drawing and layout settings. `--dark` applies to SVG only.
 
 `--help` writes usage to stdout. Argument, input, engine and output errors
 go to stderr and set a nonzero exit status. The command checks for an output
@@ -62,8 +62,9 @@ All calls are synchronous. Each result is independent of subsequent calls.
   (`id`, `name`, `lon`, `lat`) and lines (`id`, `name`, `color`, `paths`).
   Each path is an ordered list of station IDs. The result is a plain map
   object with grid coordinates. Defaults match the native `draw` command
-  (classic style, local names, spread 0.6 and text size 0.3). Pass
-  `{ style: 'transit' }` for the web style.
+  (schematic style, local names, spread 0.6 and text size 0.3). Pass
+  `{ style: 'classic' }` to restore the original drawing. `render(map, { style: 'schematic', dark: true })`
+  changes the drawing without running layout again. Untagged saved maps use Classic.
 - `render(map, options?)` returns the SVG string. Pass `{ dark: true }` for
   dark paper. If you set `text_size` in the layout, supply the same value
   here. See the bundled TypeScript declarations for the full data format.

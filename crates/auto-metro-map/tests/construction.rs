@@ -44,6 +44,7 @@ fn construction_preserves_reversed_tracks_rings_and_tight_bends() {
     }
     let script = r##"
 import json, sys
+from collections import deque
 from xml.etree import ElementTree as ET
 
 def layer(root, name):
@@ -62,21 +63,26 @@ for original, svg, transit, paper in json.load(sys.stdin.buffer):
     # Reversed edges join first. The short straight squeezes three lanes.
     # Closed courses run last, here with the construction lane on the outside.
     bundles = [["open", "new&2"], ["other", "new&2", "open"], ["other", "open"], ["new&2"], ["new&2", "open"]]
-    paths = iter(zip(before, after))
+    paths = deque(zip(before, after))
     for index, lines in enumerate(bundles):
-        if transit or len(lines) > 1:
-            old, backing = next(paths)
+        # Tight turns can have separate backing paths for their squeezed lanes.
+        # Only a backing has no service ID and a butt cap in the solid original.
+        count = 0
+        while paths and not paths[0][0].get("data-line") and paths[0][0].get("stroke-linecap") == "butt":
+            old, backing = paths.popleft()
+            count += 1
             assert not backing.get("data-line") and not backing.get("stroke-dasharray")
             if "new&2" in lines:
                 assert backing.get("stroke") in ("none", paper), "solid backing visible in gaps"
             else:
                 assert old.attrib == backing.attrib
+        assert bool(count) == (transit or len(lines) > 1)
         for line in lines:
-            old, lane = next(paths)
+            old, lane = paths.popleft()
             edge = None
             if not lane.get("data-line"):
                 old_edge, edge = old, lane
-                old, lane = next(paths)
+                old, lane = paths.popleft()
                 assert edge.get("d") == lane.get("d")
             assert lane.get("data-line") == line
             assert lane.get("d").endswith("Z") == (index == 4)
@@ -95,7 +101,7 @@ for original, svg, transit, paper in json.load(sys.stdin.buffer):
                 assert edge is not None
             if edge is not None:
                 assert edge.get("stroke-dasharray") == pattern and edge.get("stroke-linecap") == "butt"
-    assert next(paths, None) is None
+    assert not paths
     legend = layer(changed, "legend")
     samples = [p for p in legend.iter() if p.get("data-sample")]
     assert list(dict.fromkeys(p.get("data-sample") for p in samples)) == ["new&2", "other", "open"]

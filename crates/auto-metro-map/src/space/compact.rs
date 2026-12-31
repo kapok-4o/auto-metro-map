@@ -12,8 +12,10 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+pub(crate) mod axes;
 pub(crate) mod enlarge;
 mod pitch;
+pub(crate) mod walking;
 
 pub(crate) use pitch::fit_names;
 
@@ -570,6 +572,84 @@ fn cut(graph: &Graph, route: &Routed, map: &Map, size: f64, gaps: Option<&[f64]>
     Some(shifted_map(map, route, &mesh, &label_ids))
 }
 
+// Work in displacements, so pinning a ring vertex to zero keeps its
+// original coordinates exactly. A nearby station can borrow length from
+// the approaches while every segment keeps its bearing.
+pub(crate) fn room_for_names(graph: &Graph, map: &Map, crowded: &[usize], strength: f64) -> Option<Map> {
+    let route = crate::route::from_map(graph, map)?;
+    let mut mesh = Mesh::new(graph, &route)?;
+    let mut basis = mesh.basis(graph)?;
+    let ring = super::paper::ring_edges(graph, map.lines.len());
+    for (path, locked) in mesh.paths.iter().zip(ring) {
+        if locked {
+            for &i in path {
+                for k in 0..2 {
+                    basis.constrain(vec![(2 * i + k, 1.)]);
+                }
+            }
+        }
+    }
+    let mut problem = Problem { coords: basis.expand(), goals: vec![], bounds: vec![], walks: vec![] };
+    let at = &mesh.points;
+    for (i, &p) in at.iter().enumerate() {
+        let (d, v) = crowded
+            .iter()
+            .map(|&j| {
+                let v = delta(p, at[j]);
+                (dot(v, v).sqrt(), v)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let weight = if d < 2.6 { 6. } else { 0.035 };
+        let gain = strength * (2.5 / d).min(1.);
+        for (k, x) in v.into_iter().enumerate() {
+            problem.prefer(&vec![(2 * i + k, 1.)], x * gain, weight);
+        }
+    }
+    for path in &mesh.paths {
+        for &ends in path.array_windows() {
+            let [a, b] = ends.map(|i| at[i]);
+            let dir = bearing(a, b)?;
+            let length = dot(delta(b, a), dir);
+            problem.require(&distance(ends, dir), -(0.45 * length).min((length - 0.8).max(0.00001)));
+        }
+    }
+    // Keep previously disjoint strokes and platforms on their own
+    // side of the separating line. Do not squeeze adjacent parcels of ink.
+    let pen = map.pen_scale();
+    let mut bodies: Vec<_> = (0..map.stations.len()).map(|i| Footprint::segment(at, [i, i], label::MARKER * pen)).collect();
+    for (path, track) in mesh.paths.iter().zip(&map.tracks) {
+        let radius = track.lines.len() as f64 * label::HALF_LINE * pen;
+        bodies.extend(path.array_windows().map(|&ends| Footprint::segment(at, ends, radius)));
+    }
+    bodies.sort_by(|a, b| a.bounds[0][0].total_cmp(&b.bounds[0][0]));
+    for (i, a) in bodies.iter().enumerate() {
+        for b in &bodies[i + 1..] {
+            if b.bounds[0][0] > a.bounds[0][1] + 3. {
+                break;
+            }
+            if a.ends.iter().any(|v| b.ends.contains(v))
+                || b.bounds[1][0] > a.bounds[1][1] + 3.
+                || a.bounds[1][0] > b.bounds[1][1] + 3.
+            {
+                continue;
+            }
+            let (gap, ends, axis) = enlarge::separation(a, b, at, 1.);
+            if gap > 0. {
+                problem.require(&distance(ends, axis), -(gap * 0.4).min((gap - 0.55).max(1e-5)));
+            }
+        }
+    }
+    let offsets = problem.solve(&vec![0.; at.len() * 2])?;
+    for (p, v) in mesh.points.iter_mut().zip(offsets) {
+        for k in 0..2 {
+            if v[k].abs() > 1e-10 {
+                p[k] += v[k];
+            }
+        }
+    }
+    Some(shifted_map(map, &route, &mesh, &label_stops(map)))
+}
+
 fn shifted_map(map: &Map, route: &Routed, mesh: &Mesh, label_ids: &[usize]) -> Map {
     let mut next = map.clone();
     for (i, placed) in next.stations.iter_mut().enumerate() {
@@ -606,17 +686,18 @@ fn minimum_gap(mut points: Vec<Point>) -> f64 {
     smallest
 }
 
+pub(crate) fn outside_walks(map: &Map) -> usize {
+    map.links
+        .iter()
+        .filter(|&&[a, b]| {
+            let [x, y] = delta(map.stations[a].at, map.stations[b].at);
+            !(1. - 1e-7..=2. + 1e-7).contains(&math::hypot(x, y))
+        })
+        .count()
+}
+
 fn walks_fit(before: &Map, after: &Map) -> bool {
-    let outside = |map: &Map| {
-        map.links
-            .iter()
-            .filter(|&&[a, b]| {
-                let [x, y] = delta(map.stations[a].at, map.stations[b].at);
-                !(1. - 1e-7..=2. + 1e-7).contains(&math::hypot(x, y))
-            })
-            .count()
-    };
-    outside(after) <= outside(before)
+    outside_walks(after) <= outside_walks(before)
         && before.links.iter().all(|&pair| quality::walk_clear(after, pair) || !quality::walk_clear(before, pair))
 }
 
@@ -779,6 +860,7 @@ impl Pass<'_> {
         }
         let mut map = Map::assemble(self.network, self.graph, route, order, labels);
         map.protected_walks.clone_from(&before.protected_walks);
+        map.legend.clone_from(&before.legend);
         Some(map)
     }
 
@@ -1239,7 +1321,7 @@ fn tighten_page(pass: &mut Pass<'_>, best: &mut Candidate, page: &mut svg::PageD
     let alternate = (options.target_aspect_ratio.is_none()
         && best.report.label_fill < 0.012
         && best.report.stations >= 70
-        && best.report.empty > 0.62
+        && quality::measure_empty(&best.map, options.text_size) > 0.62
         && (0.50..=2.0).contains(&aspect))
     .then(|| best.clone());
     let Some(mut geometry) = route::from_map(graph, &best.map) else { return };
@@ -1300,7 +1382,8 @@ fn tighten_page(pass: &mut Pass<'_>, best: &mut Candidate, page: &mut svg::PageD
             candidate.report.label_fill = candidate_page.label_fill(None);
             if candidate.report.label_fill > best.report.label_fill * 1.25
                 && !pass.new_short_fold(&candidate.map)
-                && candidate.report.empty < best.report.empty * 0.9
+                && quality::measure_empty(&candidate.map, options.text_size)
+                    < quality::measure_empty(&best.map, options.text_size) * 0.9
                 && candidate.report.bends <= best.report.bends
                 && (candidate.report.ring_error - best.report.ring_error).abs() < 1e-7
                 && minimum_stop_gap(&candidate.map) + EPS >= (2. * MARKER_RADIUS).min(minimum_stop_gap(&best.map))
@@ -1312,7 +1395,8 @@ fn tighten_page(pass: &mut Pass<'_>, best: &mut Candidate, page: &mut svg::PageD
             }
         }
     }
-    if best.report.label_fill < 0.028 && best.report.empty > 0.50 && best.report.stations >= 60 {
+    if best.report.label_fill < 0.028 && best.report.stations >= 60 && quality::measure_empty(&best.map, options.text_size) > 0.50
+    {
         if let Some(geometry) = route::from_map(graph, &best.map) {
             let paper = best.map.aspect.map(|fit| (fit.target, fit.actual));
             let order: Vec<_> = best.map.tracks.iter().map(|track| track.lines.clone()).collect();

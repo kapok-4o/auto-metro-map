@@ -77,11 +77,8 @@ fn check_walks(net: &Network, layout: &Layout, expected: &[Walk]) {
 
 fn painted_walks(layout: &Layout) -> usize {
     let svg = svg::render(&layout.map, &Default::default());
-    // Count subpaths on the first stroke only. The outline repeats the path.
-    let (_, walks) = svg.split_once(r#"id="walks""#).unwrap();
-    let (walks, _) = walks.split_once("</g>").unwrap();
-    let (_, path) = walks.split_once(r#" d=""#).unwrap();
-    path.split('"').next().unwrap().matches('M').count()
+    // Each link has one outline or dotted path, independent of its core.
+    svg.matches(r#"<g class="walk">"#).count()
 }
 
 fn shuffle<T>(items: &mut [T], seed: &mut u32) {

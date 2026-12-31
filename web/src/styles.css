@@ -6,7 +6,7 @@
 }
 body, h1, h2, p { margin: 0; }
 .app {
-  --paper: #fff;
+  --paper: #f6f4ee;
   --panel: #f6f8fb;
   --ink: #172335;
   --muted: #4c5a6d;
@@ -29,7 +29,7 @@ body, h1, h2, p { margin: 0; }
   line-height: 1.4;
 }
 .app[data-dark="true"] {
-  --paper: #141a24;
+  --paper: #14181f;
   --panel: #1f2530;
   --ink: #f1f4fa;
   --muted: #bdc7d8;

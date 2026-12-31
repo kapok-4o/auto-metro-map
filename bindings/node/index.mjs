@@ -62,6 +62,6 @@ export function previewLine(map, line, options = {}) {
   return { map: drawing, level, compromised, blockages, pending_label_tiers }
 }
 
-export function render(map, { dark = false, text_size } = {}) {
-  return call('render', { ...map, dark, text_size })
+export function render(map, { dark = false, text_size, style = map?.style } = {}) {
+  return call('render', { ...map, dark, text_size, style })
 }

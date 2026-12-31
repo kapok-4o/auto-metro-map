@@ -10,7 +10,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-// A long straight gives the transit style room for a route marker. Leave one
+// A long straight gives both styles room for a route marker. Leave one
 // terminus free for a badge and put a continuation at the other.
 fn fixture(style: Style, mut text: impl FnMut(&'static str) -> String) -> (Map, String) {
     let start = text("station.id");
@@ -130,13 +130,15 @@ def check(case, control, transit):
         ("continuations", "text"): ["arrow"],
         ("water", "text"): ["river"],
         ("termini", "text"): ["line.short"],
-        ("legend", "text"): ["map.name", "line.short", "line.name", "attribution"],
+        ("map-header", "text"): ["map.name"],
+        ("legend", "text"): ["line.short", "line.name", "attribution"],
     }
     if transit:
-        for layer in ["termini", "legend", "wayfinding"]:
+        for layer in ["termini", "legend"]:
             fields[layer, "data-badge"] = ["line.id"]
-        fields["wayfinding", "data-route"] = ["line.id"]
-        fields["wayfinding", "text"] = ["line.short"]
+    fields["wayfinding", "data-badge"] = ["line.id"]
+    fields["wayfinding", "data-route"] = ["line.id"]
+    fields["wayfinding", "text"] = ["line.short"]
 
     assert values.keys() == fields.keys(), values.keys() ^ fields.keys()
     for key, names in fields.items():

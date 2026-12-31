@@ -26,12 +26,12 @@ fn select_by_station_id() {
     assert_eq!(
         plain,
         concat!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24.56 -34.56 154.32 61.92" width="154.32" height="61.92" "#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24.37 -34.56 154.13 61.92" width="154.13" height="61.92" "#,
             r##"font-family="Inter, &apos;PingFang SC&apos;, &apos;Noto Sans CJK SC&apos;, sans-serif" font-size="12" fill="#1c1c1e">"##,
-            r##"<rect x="-24.56" y="-34.56" width="154.32" height="61.92" fill="#ffffff"/>"##,
+            r##"<rect x="-24.37" y="-34.56" width="154.13" height="61.92" fill="#ffffff"/>"##,
             r#"<g id="tracks" fill="none" stroke-linejoin="round" stroke-linecap="round"></g>"#,
             r##"<g id="stations" fill="#fff" stroke="#192230"><g class="stop" data-station="a&amp;1">"##,
-            r#"<circle cx="0" cy="0" r="3.45" stroke-width="1.41"/></g></g>"#,
+            r#"<circle cx="0" cy="0" r="3.33" stroke-width="1.27"/></g></g>"#,
             r##"<g id="labels" xml:space="preserve" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" "##,
             r#"paint-order="stroke fill"><text x="40" y="0" text-anchor="start" textLength="67.2" "#,
             r#"lengthAdjust="spacingAndGlyphs">محطة 12 &amp; A</text></g><g id="termini"></g></svg>"#

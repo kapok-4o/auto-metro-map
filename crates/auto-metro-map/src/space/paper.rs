@@ -191,13 +191,12 @@ fn bounds(points: &[Point], axis: usize) -> Point {
 }
 
 fn loads<'a>(mesh: &'a Mesh, net: &Network, graph: &Graph, options: &Options) -> Vec<(&'a Point, f64)> {
-    let stops: Vec<_> =
-        graph.nodes.iter().zip(&mesh.points).filter_map(|(n, p)| Some((n, &net.stations[n.station?], p))).collect();
+    let stops: Vec<_> = graph.nodes.iter().zip(&mesh.points).filter_map(|(n, p)| Some((&net.stations[n.station?], p))).collect();
     stops
         .iter()
-        .map(|&(node, s, p)| {
-            let neighbours = stops.iter().filter(|(_, _, q)| (0..2).all(|k| (q[k] - p[k]).abs() < 2.5)).count();
-            let size = options.text_size * options.label_scale(node.lines.len());
+        .map(|&(s, p)| {
+            let neighbours = stops.iter().filter(|(_, q)| (0..2).all(|k| (q[k] - p[k]).abs() < 2.5)).count();
+            let size = options.text_size * options.label_scale();
             let width = label::text_width(label::name(s, &options.language), size).clamp(0., 4.);
             let width = if width.is_finite() { width } else { 0. };
             (p, (1. + width) * (neighbours.min(12) as f64).sqrt())
@@ -490,6 +489,7 @@ struct Sheet<'a> {
     original: PaperMetrics,
     important_walks: Vec<[usize; 2]>,
     natural_badges: Vec<[usize; 2]>,
+    legend: crate::model::MapLegend,
 }
 
 struct Choices {
@@ -526,6 +526,9 @@ impl Choices {
 impl Sheet<'_> {
     fn measure(&self, mut candidate: Candidate) -> Measured {
         candidate.map.protected_walks.clone_from(&self.important_walks);
+        if !self.legend.routing {
+            candidate.map.legend.clone_from(&self.legend);
+        }
         let page = svg::page_details(&candidate.map, self.options.text_size, Some(self.target));
         let size = page.nominal_size;
         let painted = svg::search_page_size(page.size, self.target);
@@ -739,7 +742,18 @@ pub(crate) fn fit(
     important_walks.extend(natural.map.protected_walks.iter().copied());
     important_walks.sort_unstable();
     important_walks.dedup();
-    let sheet = Sheet { net, graph, options, requests, centre, target, original, important_walks, natural_badges: page.badges };
+    let sheet = Sheet {
+        net,
+        graph,
+        options,
+        requests,
+        centre,
+        target,
+        original,
+        important_walks,
+        natural_badges: page.badges,
+        legend: natural.map.legend.clone(),
+    };
     let mut choices = Choices { layouts: vec![sheet.measure(natural)], best: 0, guide: 0, original };
     if !choices.meets(target) && choices.base().error(target) > 1.1 {
         sheet.quarter_turn(&mut choices);

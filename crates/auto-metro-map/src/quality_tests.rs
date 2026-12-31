@@ -420,7 +420,8 @@ fn reversed_cyclic_order() {
 fn lanes_are_compared_in_direction_of_travel() {
     let mut c = Case::new(&[[0., 0.], [2., 0.], [4., 0.]], &[&[0, 1, 2], &[2, 1, 0]]);
     c.map.tracks[1].points.reverse();
-    assert_eq!(c.report().parallel_crossings, 1);
+    let r = c.report();
+    assert_eq!((r.parallel_crossings, r.station_swaps, r.between_station_swaps), (1, 1, 0));
     c.map.tracks[1].lines.reverse();
     assert_eq!(c.report().parallel_crossings, 0);
     c.map.tracks[1].lines.pop();
@@ -1226,4 +1227,20 @@ fn preview_keeps_appended_stops_separate_from_merged_platforms() {
     for report in [explicit, c.report()] {
         assert_eq!((report.stations, report.added_crossings, report.hard_violations), (4, 1, 0));
     }
+}
+
+#[test]
+fn an_unmarked_cut_is_measured_separately_from_a_station_swap() {
+    let mut c = Case::new(&[[0., 0.], [4., 0.], [2., -2.], [2., 2.]], &[&[0, 1], &[0, 1], &[0, 1], &[2, 3]]);
+    for i in 0..2 {
+        let mut half = c.map.tracks[i].clone();
+        c.map.tracks[i].points[1] = [2., 0.];
+        half.points[0] = [2., 0.];
+        half.lines.reverse();
+        c.map.tracks.push(half);
+    }
+    let report = c.report();
+    assert_eq!((report.between_station_swaps, report.station_swaps), (3, 0));
+    c.map.tracks[2].lines.reverse();
+    assert_eq!(c.report().between_station_swaps, 0);
 }

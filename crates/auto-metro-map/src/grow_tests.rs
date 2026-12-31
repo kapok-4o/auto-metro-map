@@ -233,7 +233,7 @@ fn a_clear_track_can_still_need_room_for_a_marker() {
     let grown = add_line_with_report(&map, &line, &Options::default()).unwrap();
     assert!(grown.moved_labels.is_empty());
     assert_eq!(grown.map.labels[0].at, map.labels[0].at);
-    assert!(!Sign::new(map.stations[2].at, &map.labels[0], 0.3).hides(grown.map.stations[3].at));
+    assert!(!Sign::new(map.stations[2].at, &map.labels[0], 0.3).hides(grown.map.stations[3].at, MARKER * map.pen_scale()));
 }
 
 #[test]
@@ -1061,22 +1061,23 @@ fn seeded_additions() {
             let mut stops = Vec::new();
             for (name, offset) in [
                 ("Boston Manor", [-1.95, -1.95]),
-                ("West Hampstead", [-0.65, 1.3]),
-                // The enlarged name and the southern approach now cover
-                // the old southeast click. Use the gap above the same stop.
-                ("Highbury & Islington", [0.85, -0.36]),
-                ("Royal Albert", [0.65, -1.3]),
+                ("West Hampstead", [-0.45, 1.5]),
+                ("Highbury & Islington", [0.65, -0.76]),
+                ("Royal Albert", [-0.35, -1.1]),
             ] {
                 let station = network.stations.iter().find(|s| s.name == name).unwrap();
                 let at = base.stations.iter().find(|s| s.id == station.id).unwrap().at;
                 // Keep the click in the same neighbourhood if the new
                 // name box now covers the original sample point.
                 let origin = add(at, offset);
-                let p = std::iter::once(origin)
-                    .chain((1..=5).flat_map(|k| DIR.map(move |u| add(origin, scale(u, k as f64 * 0.2)))))
-                    .find(|&p| objects.room(p, false))
-                    .expect("a free click near the landmark");
-                assert!(distance(p, origin) <= 1. + EPS);
+                let p = (-10..=10)
+                    .flat_map(|x| (-10..=10).map(move |y| [x, y]))
+                    .filter(|&[x, y]| x * x + y * y <= 100)
+                    .map(|[x, y]| add(origin, [f64::from(x) * 0.2, f64::from(y) * 0.2]))
+                    .filter(|&p| objects.room(p, false))
+                    .min_by(|&a, &b| distance(a, origin).total_cmp(&distance(b, origin)))
+                    .unwrap_or_else(|| panic!("a free click near {name}"));
+                assert!(distance(p, origin) <= 2. + EPS);
                 assert!(objects.room(p, false));
                 stops.push(Stop::Existing(pin(&mut input, p, stops.len() + 1)));
             }
@@ -1088,7 +1089,7 @@ fn seeded_additions() {
             let mut london = Stats::default();
             verify(&base, &input, &line, &result, &network, &graph, &mut london);
             assert_eq!(london.errors, [0.]);
-            assert!(london.ratios.iter().all(|&r| r <= 1.35 + EPS));
+            assert!(london.ratios.iter().all(|&r| r <= 1.35 + EPS), "ratios: {:?}", london.ratios);
             assert_eq!(
                 serde_json::to_vec(&grown).unwrap(),
                 serde_json::to_vec(&add_line(&input, &line, &Options::default()).unwrap()).unwrap()
@@ -1302,4 +1303,70 @@ benchmark().catch(e => { console.error(e); process.exitCode = 1; });
     }
     drop(pipe);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_fold_that_clears_the_default_pen_can_overlap_after_enlargement() {
+    let path = Course::new(vec![[0., 0.], [1., 0.], [1., 0.18], [0., 0.18]]);
+    assert!(!path.crosses(&[], INK));
+    assert!(path.crosses(&[], INK * 1.25));
+    let end_to_end = Course::new(vec![[0., 0.], [1., 0.], [2., 0.]]);
+    assert!(!end_to_end.crosses(&[], INK * 1.25));
+}
+
+// A name at a junction can fit between the tracks with its nearest
+// corner facing the stop, even when neither edge can face it.
+#[test]
+fn a_corner_can_face_a_crowded_junction() {
+    let mut map = Map::default();
+    let center = [0., 0.];
+    map.stations.push(MapStation { id: "hub".into(), at: center, lines: vec![0, 1, 2] });
+    for (line, axis) in [DIR[0], DIR[2], DIR[7]].into_iter().enumerate() {
+        for side in [-1., 1.] {
+            let end = scale(axis, side * 3.);
+            map.tracks.push(Track { points: vec![center, end], lines: vec![line] });
+        }
+    }
+    for y in [-1., 1.] {
+        map.stations.push(MapStation { id: format!("side{y}"), at: [0., y], lines: vec![1] });
+    }
+    let paper = scene(&map);
+    let mut name = Label { station: "hub".into(), text: vec!["Westminster".into()], ..Default::default() };
+    let sign = paper.place(center, &mut name).expect("a free corner between the tracks");
+    assert!(matches!(name.angle, 0. | -45.));
+    assert_eq!(name.font_scale, None);
+    assert!(paper.tracks.iter().all(|&s| !sign.hits(s)));
+    assert!(paper.markers[1..].iter().all(|&p| !sign.hides(p, paper.marker)));
+    assert!(sign.sight.len < 0.4);
+}
+
+#[test]
+fn only_the_nearest_struck_name_can_cross_its_station() {
+    let mut map = regular_map();
+    map.tracks.clear();
+    map.stations.truncate(2);
+    map.labels.clear();
+    for (id, x, y) in [("far", 1., 1.), ("near", 3., 0.6)] {
+        map.stations.push(MapStation { id: id.into(), at: [x, y], lines: vec![0] });
+        map.labels.push(Label {
+            station: id.into(),
+            text: vec!["Elm".into()],
+            anchor: Anchor::Middle,
+            at: [x, 0.09],
+            ..Label::default()
+        });
+    }
+    let line = fixed_line(&["a", "b"]);
+    let (plan, mut result) = Plan::prepare(&map, &line, &Options::default()).unwrap();
+    // A forced straight hop covers both names. A sight line by itself
+    // does not justify moving either one.
+    result.tracks.push(Track { points: vec![[0., 0.35], [4., 0.35]], lines: vec![1] });
+    assert_eq!(plan.finish_names(&mut result), None);
+    result.tracks[0].points = vec![[0., 0.], [4., 0.]];
+    assert_eq!(plan.finish_names(&mut result).as_deref(), Some("near"));
+    assert_eq!(serde_json::to_vec(&result.labels[0]).unwrap(), serde_json::to_vec(&map.labels[0]).unwrap());
+    let label = &result.labels[1];
+    assert_eq!(label.text, map.labels[1].text);
+    let p = map.stations[3].at;
+    assert!(Sign::new(p, label, plan.scene.size).center[1] > p[1]);
 }

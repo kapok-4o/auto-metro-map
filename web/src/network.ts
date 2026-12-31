@@ -20,6 +20,7 @@ type Line = {
 export type Network = {
   name: string
   names?: Record<string, string>
+  data_date?: string
   stations: Station[]
   lines: Line[]
   links?: [string, string][]
@@ -141,8 +142,9 @@ export function parseNetwork(text: string): Network {
     fail('json', syntaxLocation(error, json))
   }
   const data = object(raw, 'JSON')
-  const name = string(data.name, 'name')
+  const name = data.name === undefined ? '' : string(data.name, 'name')
   const attribution = data.attribution === undefined ? undefined : string(data.attribution, 'attribution')
+  const data_date = data.data_date === undefined ? undefined : string(data.data_date, 'data_date')
   const stationIds = new Set<string>()
   const stations = list(data.stations, 'stations').map((item, i) => {
     const path = `stations[${i}]`
@@ -194,5 +196,5 @@ export function parseNetwork(text: string): Network {
   })
   // Omit unrelated properties, including deeply nested metadata, from the Wasm input.
   const background = data.water === undefined ? undefined : list(data.water, 'water').map((item, i) => water(item, `water[${i}]`))
-  return { name, names: names(data.names, 'names'), attribution, stations, lines, links, water: background }
+  return { name, names: names(data.names, 'names'), data_date, attribution, stations, lines, links, water: background }
 }

@@ -5,8 +5,8 @@ import { firstUnservedStation, type Network, type Problem } from './network.ts'
 import { replayLine } from './replay.ts'
 import type { Anchor, Placement } from './replay.ts'
 
-export type Options = { language: string; text_size: number; spread: number; dark: boolean; style?: 'classic' | 'transit'; bilingual?: boolean; target_aspect_ratio?: number }
-export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false, style: 'transit' }
+export type Options = { language: string; text_size: number; spread: number; dark: boolean; midline_badges?: boolean; style?: 'schematic' | 'classic' | 'transit'; bilingual?: boolean; target_aspect_ratio?: number; fold_aspect_ratio?: number; fold_tails?: boolean }
+export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false, style: 'schematic' }
 export const paperPresets = { city: undefined, poster: 0.72, phone: 0.62, square: 1, landscape: 1.78 } as const
 
 type Exports = {
@@ -80,8 +80,8 @@ export function wrap(instance: WebAssembly.Instance) {
   }
 
   return {
-    layout(network: Network, { language, text_size, spread, target_aspect_ratio, style, bilingual }: Options): Drawing {
-      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio, style, bilingual } }))
+    layout(network: Network, { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, bilingual }: Options): Drawing {
+      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, bilingual } }))
       if (map?.error !== undefined || !map?.stations?.length) throw layoutProblem(network, map ?? {})
       return map
     },
@@ -94,8 +94,8 @@ export function wrap(instance: WebAssembly.Instance) {
       }
       return result
     },
-    render(map: Drawing, { dark, text_size } = defaults) {
-      const svg = call('render', { ...map, dark, text_size })
+    render(map: Drawing, { dark, text_size, midline_badges } = defaults) {
+      const svg = call('render', { ...map, dark, text_size, midline_badges })
       if (!svg.startsWith('<svg')) throw { code: 'layout', field: '' }
       return svg
     },
@@ -145,15 +145,20 @@ export function renderer(engine: Engine, network: Network) {
   let previousBilingual: boolean | undefined
   let previousSize = 0
   let previousPaper: number | undefined
+  let previousFold: number | undefined
+  let previousFoldTails: boolean | undefined
   return (options: Options, lines: NewLine[] = []) => {
     if (!base || base.language !== options.language || base.spread !== options.spread ||
         previousStyle !== options.style || previousBilingual !== options.bilingual ||
-        previousSize !== options.text_size || previousPaper !== options.target_aspect_ratio) {
+        previousSize !== options.text_size || previousPaper !== options.target_aspect_ratio ||
+        previousFold !== options.fold_aspect_ratio || previousFoldTails !== options.fold_tails) {
       base = prepare(engine, network, options)
       previousStyle = options.style
       previousBilingual = options.bilingual
       previousSize = options.text_size
       previousPaper = options.target_aspect_ratio
+      previousFold = options.fold_aspect_ratio
+      previousFoldTails = options.fold_tails
     }
     const map = lines.reduce((map, line) => replayLine(engine, map, line, options), base.map)
     return renderMap(engine, network, { ...base, map }, options)

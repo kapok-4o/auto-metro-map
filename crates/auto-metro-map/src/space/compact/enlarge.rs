@@ -27,7 +27,7 @@ fn edge(object: &Footprint, at: &[Point], scale: f64, k: usize, side: usize) -> 
     anchor + scale * (object.bounds[k][side] - anchor)
 }
 
-fn separation(a: &Footprint, b: &Footprint, at: &[Point], scale: f64) -> (f64, [usize; 2], Point) {
+pub(super) fn separation(a: &Footprint, b: &Footprint, at: &[Point], scale: f64) -> (f64, [usize; 2], Point) {
     let mut best = (f64::NEG_INFINITY, [0, 0], AXES[0]);
     for (k, axis) in AXES.into_iter().enumerate() {
         for (left, right) in [(a, b), (b, a)] {
@@ -295,22 +295,7 @@ impl Search<'_> {
             map.labels[i].at = std::array::from_fn(|k| point[k] + offset[k]);
             map.stations[i].at = point;
         }
-        let reserve = if n > 200 && factor >= 1.24 {
-            1.2
-        } else if factor > 1.4 {
-            1.08
-        } else {
-            1.
-        };
-        if !label::refit_larger(
-            self.net,
-            self.graph,
-            &geometry,
-            self.options,
-            &mut map,
-            (&self.survey.priority, &self.survey.hits),
-            (reserve, self.upright),
-        ) {
+        if !label::refit_larger(self.net, self.graph, &geometry, self.options, &mut map, &self.survey.priority, self.upright) {
             return None;
         }
         for (track, path) in map.tracks.iter_mut().zip(&geometry.paths) {
@@ -320,8 +305,6 @@ impl Search<'_> {
         // The trial is in units of the larger pen. Return to sheet units,
         // taking the extra room out of the route and pen together. Legend
         // and margins stay fixed, so measure again after each correction.
-        let small: Vec<_> = map.labels.iter().map(|l| l.font_scale.is_some()).collect();
-        let mixed = small.contains(&true);
         let seed = map.labels.clone();
         let mut ink = factor;
         let mut prev = 1.;
@@ -330,9 +313,9 @@ impl Search<'_> {
             for p in map.stations.iter_mut().map(|s| &mut s.at).chain(map.tracks.iter_mut().flat_map(|t| &mut t.points)) {
                 *p = p.map(|v| v * ratio);
             }
-            for (l, &original) in map.labels.iter_mut().zip(&small) {
+            for l in &mut map.labels {
                 l.at = l.at.map(|v| v * ratio);
-                l.font_scale = (!original).then_some(ink);
+                l.font_scale = Some(ink);
             }
             map.ink_scale = Some(ink);
             let page = svg::compact_page_details(&map, size, None)?;
@@ -343,7 +326,7 @@ impl Search<'_> {
                 }
                 prev = ink;
                 ink *= (self.area / area).sqrt() * 0.998;
-                if ink <= 1. || mixed && ink < reserve {
+                if ink <= 1. {
                     return None;
                 }
                 continue;
@@ -530,6 +513,129 @@ pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Ca
         best.map = map;
         best.report = report;
     }
+}
+
+// Solve the whole sheet together. Each segment keeps its signed bearing.
+// Nearby objects retain a separating projection as the long gaps close.
+pub(crate) fn pack_sheet(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate, old: &mut svg::PageDetails) {
+    let map = &best.map;
+    let size = options.text_size;
+    let pen = map.pen_scale();
+    if !options.label_scales.is_empty()
+        || old.size[0] * 14. <= size * pen * svg::DEFAULT_SCALE * 2600.
+        || (best.report.label_fill >= 0.04 && map.stations.len() < 200)
+        || map.labels.len() != map.stations.len()
+        || !graph.station_groups.is_empty()
+    {
+        return;
+    }
+    let Some(route) = route::from_map(graph, map) else { return };
+    let Some(mut mesh) = Mesh::new(graph, &route) else { return };
+    let Some(points) = contract(&mesh, graph, map, size) else { return };
+    let ids = super::label_stops(map);
+    let start = mesh.points.clone();
+    for fraction in [1., 0.65, 0.35] {
+        for ((p, a), b) in mesh.points.iter_mut().zip(&start).zip(&points) {
+            *p = std::array::from_fn(|k| a[k] + fraction * (b[k] - a[k]));
+        }
+        let mut next = super::shifted_map(map, &route, &mesh, &ids);
+        if next.links.iter().any(|&[a, b]| {
+            let length = |m: &Map| crate::shape::distance(m.stations[a].at, m.stations[b].at);
+            length(&next) > length(map).max(2.) + EPS
+        }) {
+            continue;
+        }
+        let mut report = quality::measure_geometry(net, graph, &next, size);
+        if report.hard_violations != 0
+            && report.hard_violations
+                == report.ambiguous_labels
+                    + report.label_marker_overlaps
+                    + report.label_track_overlaps
+                    + report.label_label_overlaps
+        {
+            let mut trial = Candidate { map: next, report, lost: vec![], crowded: vec![] };
+            label::uniform(net, graph, options, &mut trial);
+            next = trial.map;
+            report = trial.report;
+        }
+        if report.hard_violations != 0 || report.score + 1.0 < best.report.score {
+            continue;
+        }
+        let Some(page) = svg::compact_page_details(&next, size, None) else { continue };
+        report.label_fill = page.label_fill(None);
+        if page.size[0] < old.size[0] * 1.035
+            && report.label_fill > best.report.label_fill * 0.95
+            && map.protected_walks.iter().all(|p| page.walks.contains(p))
+        {
+            *old = page;
+            best.map = next;
+            best.report = report;
+            break;
+        }
+    }
+}
+
+fn contract(mesh: &Mesh, graph: &Graph, map: &Map, size: f64) -> Option<Vec<Point>> {
+    use super::super::{bearing, distance, Problem};
+    let mut problem = Problem { coords: mesh.ring_basis(graph, true)?.expand(), goals: vec![], bounds: vec![], walks: vec![] };
+    let at = &mesh.points;
+    let pen = map.pen_scale();
+    let n = map.stations.len();
+    let mut items: Vec<_> = (0..n).map(|i| Footprint::segment(at, [i; 2], 0.235 * pen)).collect();
+    items.extend(map.labels.iter().enumerate().map(|(i, l)| Footprint::name(i, label::name_box(l, size))));
+    for (path, edge) in mesh.paths.iter().zip(&graph.edges) {
+        for &ends in path.array_windows() {
+            let [a, b] = ends.map(|i| at[i]);
+            let dir = bearing(a, b)?;
+            let length = dot(delta(b, a), dir);
+            let row = distance(ends, dir);
+            let min = if ends.iter().all(|&i| i < n) { 0.92 * pen } else { 0.61 * pen };
+            problem.prefer(&row, (0.57 * length).max(min).min(length), 1.);
+            problem.require(&row, min.min(length).max(0.46 * length));
+            items.push(Footprint::segment(at, ends, pen * (label::HALF_LINE * edge.lines.len() as f64 + 0.024)));
+        }
+    }
+    for &ends in &graph.links {
+        for &axis in &AXES[..2] {
+            problem.prefer(&distance(ends, axis), dot(delta(at[ends[1]], at[ends[0]]), axis), 30.);
+        }
+    }
+    // Reserve extra clearance in the centre while pulling distant
+    // segments toward a shorter common envelope.
+    let pressure = 0.2;
+    let growth = 1.34;
+    for (i, p) in at.iter().enumerate() {
+        for (k, &v) in p.iter().enumerate() {
+            problem.prefer(&vec![(2 * i + k, 1.)], v * 0.61, pressure);
+        }
+    }
+    let reach = 3. * pen;
+    items.sort_by(|a, b| a.bounds[0][0].total_cmp(&b.bounds[0][0]));
+    for (i, a) in items.iter().enumerate() {
+        for b in items[i + 1..].iter().take_while(|b| b.bounds[0][0] < a.bounds[0][1] + reach) {
+            if b.bounds[1][0] > a.bounds[1][1] + reach
+                || a.bounds[1][0] > b.bounds[1][1] + reach
+                || a.ends.iter().any(|v| b.ends.contains(v))
+            {
+                continue;
+            }
+            let (gap, pair, axis) = separation(a, b, at, 1.);
+            let span = dot(delta(at[pair[1]], at[pair[0]]), axis);
+            if span > EPS && gap < 0.72 * span {
+                let want = ((span - gap) * growth + 0.025).min(span * growth);
+                problem.require(&distance(pair, axis), want);
+            }
+        }
+    }
+    // Start in the proposed envelope so slack inequalities do not
+    // pull a long outer arm back to its original length.
+    let initial: Vec<_> = at.iter().flatten().map(|v| v * 0.68).collect();
+    let points = problem.solve_with_limit(&initial, 1.005)?;
+    mesh.paths
+        .iter()
+        .flat_map(|p| p.array_windows())
+        .all(|&[a, b]| bearing(at[a], at[b]) == bearing(points[a], points[b]))
+        .then_some(points)
 }
 
 #[cfg(test)]

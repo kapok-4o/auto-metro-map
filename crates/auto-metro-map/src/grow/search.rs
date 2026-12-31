@@ -6,7 +6,7 @@ impl Scene {
             if let Some(t) = self.tracks.iter().position(|s| s.gap(a) <= s.radius + self.marker + EPS) {
                 return format!("track segment {t} at click");
             }
-            if let Some(sign) = self.signs.iter().find(|l| l.hides(a)) {
+            if let Some(sign) = self.signs.iter().find(|l| l.hides(a, self.marker)) {
                 return self.owner(map, sign.owner, "label");
             }
             return "occupied click".into();
@@ -40,17 +40,17 @@ impl Scene {
         if self.level != 2 && (span < 12. || self.level == 5) {
             paths = self.enumerate(a, b, parts, self.factor(), false);
         }
-        if paths.is_empty() && self.level != 2 && span < 12. {
+        if paths.is_empty() && matches!(self.level, 1 | 5) && span < 12. {
             let nearby = self.nearby(Area::new(a, b, 1. + 0.5 * self.factor() * span));
             nearby.extra_bends(a, b, &mut paths, false);
             if paths.is_empty() && self.level <= 2 {
                 nearby.extra_bends(b, a, &mut paths, true);
             }
+            if paths.is_empty() && parts == 1 && span <= 9. {
+                nearby.join_rays(a, b, &mut paths);
+            }
         }
-        if paths.is_empty() && matches!(self.level, 1 | 5) && parts == 1 && span <= 9. {
-            let local = self.nearby(Area::new(a, b, 1. + 0.5 * RELAXED * span));
-            local.join_rays(a, b, &mut paths);
-        }
+
         // A short hop through closely spaced stations can still need a
         // detour. Try the bounded search before relaxing its clearance.
         if paths.is_empty()
@@ -66,7 +66,8 @@ impl Scene {
     // depth, so four turns don't require a search over a full map grid.
     pub(super) fn extra_bends(&self, a: Point, b: Point, paths: &mut Vec<Course>, reverse: bool) {
         let limit = self.factor() * octile(sub(b, a));
-        let mut front = vec![(0., 0., vec![a])];
+        let mut front = vec![(0., 0., [a; 3])];
+        let short_exit = self.level == 5 && self.tracks.iter().any(|t| t.ends_at(a));
         for depth in 1..=3 {
             let mut next = Vec::new();
             for (_, used, path) in &front {
@@ -86,9 +87,9 @@ impl Scene {
                     let d = octile(delta);
                     let short = [0.04, 0.085, 0.12, 0.2, 0.25];
                     let regular = [0.16, 0.29, 0.46, 0.65, 0.87, 1.12, 1.5, 2., d * 0.36, d * 0.63];
-                    for t in regular.into_iter().chain(short.into_iter().take(
-                        if depth == 1 && self.level == 5 && self.tracks.iter().any(|t| t.ends_at(a)) { short.len() } else { 0 },
-                    )) {
+                    for t in
+                        regular.into_iter().chain(short.into_iter().take(if depth == 1 && short_exit { short.len() } else { 0 }))
+                    {
                         let q = add(p, scale(v, t));
                         let remain = sub(b, q);
                         let estimate = used + t + octile(remain);
@@ -96,8 +97,8 @@ impl Scene {
                             continue;
                         }
                         if depth < 3 {
-                            let mut steps = path.clone();
-                            steps.push(q);
+                            let mut steps = *path;
+                            steps[depth] = q;
                             next.push((estimate + 0.07 * (t - 0.7).abs(), used + t, steps));
                         }
                         if depth == 1 {
@@ -123,7 +124,8 @@ impl Scene {
                                 {
                                     continue;
                                 }
-                                let mut points = path.clone();
+                                let mut points = Vec::with_capacity(depth + 3);
+                                points.extend_from_slice(&path[..depth]);
                                 points.extend([q, r, b]);
                                 if reverse {
                                     if dot(sub(r, b), sub(a, b)) <= EPS {
@@ -147,7 +149,7 @@ impl Scene {
                 return;
             }
             next.sort_by(|l, r| l.0.total_cmp(&r.0));
-            next.truncate(if depth == 1 { 20 } else { 40 });
+            next.truncate(if depth == 1 { 8 } else { 12 });
             front = next;
         }
     }
@@ -404,9 +406,13 @@ impl Scene {
             };
             let left = candidates(a);
             let right = candidates(b);
+            // The outer hops depend on one site each, not on the pair.
+            let left: Vec<_> = left.into_iter().map(|p| (p, i > 0 && !local.quick(self.markers[fixed[i - 1].1], p))).collect();
+            let right: Vec<_> =
+                right.into_iter().map(|q| (q, i + 1 < sections.len() && !local.quick(q, self.markers[fixed[i + 2].1]))).collect();
             let mut choices = Vec::new();
-            for &p in &left {
-                for &q in &right {
+            for &(p, slow_left) in &left {
+                for &(q, slow_right) in &right {
                     if distance(p, q) < 0.46 || dot(sub(q, p), sub(b, a)) <= EPS {
                         continue;
                     }
@@ -414,10 +420,10 @@ impl Scene {
                     if !local.quick(p, q) {
                         cost += 2.
                     }
-                    if i > 0 && !local.quick(self.markers[fixed[i - 1].1], p) {
+                    if slow_left {
                         cost += 0.6
                     }
-                    if i + 1 < sections.len() && !local.quick(q, self.markers[fixed[i + 2].1]) {
+                    if slow_right {
                         cost += 0.6
                     }
                     choices.push((cost, p, q));
@@ -453,9 +459,9 @@ impl Scene {
         }
     }
 
-    fn approaches(&self, start: Point, goal: Point, reverse: bool) -> Vec<Course> {
+    pub(super) fn approaches(&self, start: Point, goal: Point, reverse: bool) -> Vec<Course> {
         let mut paths = Vec::new();
-        let mut layer = vec![(0., 0., vec![start])];
+        let mut layer = vec![(0., 0., [start; 5])];
         for depth in 0..5 {
             let mut next = Vec::new();
             for (_, used, prefix) in &layer {
@@ -488,7 +494,7 @@ impl Scene {
                             {
                                 continue;
                             }
-                            let mut path = prefix.clone();
+                            let mut path = prefix[..=depth].to_vec();
                             path.push(q);
                             if reverse {
                                 path.reverse()
@@ -519,8 +525,8 @@ impl Scene {
                         {
                             continue;
                         }
-                        let mut push = prefix.clone();
-                        push.push(q);
+                        let mut push = *prefix;
+                        push[depth + 1] = q;
                         next.push((estimate + 0.20 * distance(q, goal), cost, push));
                     }
                 }
@@ -665,7 +671,7 @@ impl Scene {
         }
     }
 
-    fn quick(&self, a: Point, b: Point) -> bool {
+    pub(super) fn quick(&self, a: Point, b: Point) -> bool {
         let d = sub(b, a);
         DIR.into_iter().any(|u| {
             let side = det(u, d).abs();
@@ -730,6 +736,23 @@ impl Scene {
         incoming: Option<Point>,
         repair: bool,
     ) {
+        self.walk_clear(prefix, b, parts, paths, incoming, repair, (&[], None));
+    }
+
+    // Include the other new hops and the arrival turn during the search.
+    // Rejecting them after taking the first five paths can discard every
+    // result before a legal detour is reached.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn walk_clear(
+        &self,
+        prefix: &[Point],
+        b: Point,
+        parts: usize,
+        paths: &mut Vec<Course>,
+        incoming: Option<Point>,
+        repair: bool,
+        (avoid, departure): (&[Stroke], Option<Point>),
+    ) {
         let a = prefix[0];
         let start = prefix[prefix.len() - 1];
         let incoming = prefix.last_chunk::<2>().map(|&[p, q]| sub(q, p)).or(incoming);
@@ -738,7 +761,7 @@ impl Scene {
             collections::{BinaryHeap, HashMap},
         };
         let limit = (octile(sub(b, a)) * self.factor()).max(if repair {
-            16.
+            (parts as f64 * 3.).max(16.)
         } else if self.level == 5 {
             8.
         } else {
@@ -747,7 +770,11 @@ impl Scene {
         let goal = self.nearby(Area::new(b, b, 7.));
         let short = distance(a, b) < 10.;
         let first = if repair {
-            0.21
+            if parts > 1 {
+                0.35
+            } else {
+                0.21
+            }
         } else if self.level == 2 {
             0.19
         } else {
@@ -768,24 +795,39 @@ impl Scene {
             // The heap resolves equal costs by position and heading. The
             // tables are only used for direct lookups, never for iteration.
             let budget = if repair {
-                9000
+                2000
             } else if self.level == 2 {
-                140
+                70
+            } else if self.level == 1 {
+                380
             } else if short {
-                640
+                200
             } else if self.level == 5 {
                 2400
             } else {
                 400
             };
+            let mut expanded = std::collections::HashSet::new();
             for _ in 0..budget {
                 let Some(Reverse((_, cost, state @ (x, y, k)))) = queue.pop() else { break };
                 if visited.get(&state).is_none_or(|&(v, _)| v != cost) {
                     continue;
                 }
+                if self.level == 5 && !expanded.insert((x, y, if !short && parts == 1 { k } else { 0 })) {
+                    continue;
+                }
                 let p = pos(x, y);
                 let delta = sub(b, p);
-                if k != 8 && length(delta) < if self.level == 2 { 2.4 } else { 5. } {
+                if k != 8
+                    && length(delta)
+                        < if self.level == 5 && parts > 1 {
+                            3.0
+                        } else if self.level == 2 {
+                            2.4
+                        } else {
+                            5.
+                        }
+                {
                     let mut rev = vec![p];
                     let mut cursor = state;
                     while cursor != origin {
@@ -808,8 +850,8 @@ impl Scene {
                                     return;
                                 }
                                 let corner = add(p, scale(u, d));
-                                if !goal.clear(Stroke::new(p, corner, self.ink), a, b)
-                                    || (side.abs() > 1e-9 && !goal.clear(Stroke::new(corner, b, self.ink), a, b))
+                                if (side.abs() > 1e-9 && !goal.clear(Stroke::new(corner, b, self.ink), a, b))
+                                    || !goal.clear(Stroke::new(p, corner, self.ink), a, b)
                                 {
                                     return;
                                 }
@@ -826,7 +868,11 @@ impl Scene {
                                     return;
                                 }
                                 let c = Course::new(path);
-                                if c.score.is_finite() && !paths.iter().any(|old| old.path == c.path) {
+                                if c.score.is_finite()
+                                    && !c.crosses(avoid, self.ink)
+                                    && departure.is_none_or(|v| turn(c.last(), v).is_finite())
+                                    && !paths.iter().any(|old| old.path == c.path)
+                                {
                                     paths.push(c)
                                 }
                             };
@@ -852,6 +898,9 @@ impl Scene {
                         continue;
                     }
                     let next = (x + u[0].round() as i32, y + u[1].round() as i32, j);
+                    if expanded.contains(&(next.0, next.1, if !short && parts == 1 { j } else { 0 })) {
+                        continue;
+                    }
                     let q = pos(next.0, next.1);
                     let h = octile(sub(b, q));
                     if h + octile(sub(q, a)) > limit {
@@ -859,7 +908,10 @@ impl Scene {
                     }
                     let s = Stroke::new(p, q, self.ink);
                     let g = cost + (s.len * 100.).round() as i64 + if j == k || k == 8 { 0 } else { 65 };
-                    if visited.get(&next).is_some_and(|&(prev, _)| prev <= g) || !local.clear(s, a, b) {
+                    if visited.get(&next).is_some_and(|&(prev, _)| prev <= g)
+                        || !local.clear(s, a, b)
+                        || avoid.iter().any(|&t| super::preview::crosses(s, t))
+                    {
                         continue;
                     }
                     visited.insert(next, (g, state));
@@ -984,14 +1036,27 @@ impl Scene {
     }
 
     fn bounded(&self, a: Point, b: Point, parts: usize, factor: f64) -> Vec<Course> {
-        let candidates = self.enumerate(a, b, parts, factor, false);
+        let nearby = self.corridor(a, b, factor);
+        let candidates = nearby.candidates(a, b, parts, factor, false);
         if !candidates.is_empty() || parts != 1 || distance(a, b) > 12. {
             return candidates;
         }
-        self.enumerate(a, b, parts, factor, true)
+        nearby.candidates(a, b, parts, factor, true)
     }
 
     pub(super) fn enumerate(&self, a: Point, b: Point, parts: usize, factor: f64, channels: bool) -> Vec<Course> {
+        self.corridor(a, b, factor).candidates(a, b, parts, factor, channels)
+    }
+
+    // Include the maximum excursion allowed by the length budget and
+    // the one-cell parallel clearance. Both sampling passes share it.
+    fn corridor(&self, a: Point, b: Point, factor: f64) -> Self {
+        let delta = sub(b, a);
+        let [x, y] = delta.map(f64::abs);
+        self.nearby(Area::new(a, b, 1. + (factor * octile(delta) - x.min(y)) * 0.5))
+    }
+
+    fn candidates(&self, a: Point, b: Point, parts: usize, factor: f64, channels: bool) -> Vec<Course> {
         let delta = sub(b, a);
         let shortest = octile(delta);
         let mut result = Vec::new();
@@ -999,26 +1064,21 @@ impl Scene {
             return result;
         }
         let limit = factor * shortest;
-        // The maximum excursion outside the endpoint box follows from
-        // the length budget. Include the one-cell parallel clearance too.
         let [x, y] = delta.map(f64::abs);
-        let nearby = self.nearby(Area::new(a, b, 1. + (limit - x.min(y)) * 0.5));
         let mut offer = |points: &[Point]| {
-            if nearby.accepts(points) {
+            if self.accepts(points) {
                 result.push(Course::new(points.to_vec()));
             }
         };
         if x.min(y) < 1e-9 || (x - y).abs() < 1e-9 {
             offer(&[a, b]);
         }
-        const MIN: f64 = 0.12;
+        // A narrow exit can need a short lead-in before the first turn.
+        let min = if self.level == 1 { 0.06 } else { 0.12 };
         let free = |p, u| {
-            let s = Stroke::new(p, add(p, scale(u, MIN)), self.ink);
-            !nearby.signs.iter().any(|sign| sign.hits(s))
-                && !nearby
-                    .tracks
-                    .iter()
-                    .any(|&t| s.area.intersects(t.area) && det(s.axis, t.axis).abs() < EPS && s.bad_spacing(t))
+            let s = Stroke::new(p, add(p, scale(u, min)), self.ink);
+            !self.signs.iter().any(|sign| sign.hits(s))
+                && !self.tracks.iter().any(|&t| s.area.intersects(t.area) && det(s.axis, t.axis).abs() < EPS && s.bad_spacing(t))
         };
         let exits = DIR.map(|u| (dot(delta, u) > EPS || (self.level == 5 && parts == 1 && dot(delta, u) >= -EPS)) && free(a, u));
         let entries = DIR.map(|w| free(b, scale(w, -1.)));
@@ -1027,7 +1087,7 @@ impl Scene {
                 let d = det(u, w);
                 if d.abs() > EPS && dot(u, w) >= -EPS {
                     let (m, n) = (det(delta, w) / d, det(u, delta) / d);
-                    if m >= MIN && n >= MIN && m + n <= limit + EPS {
+                    if m >= min && n >= min && m + n <= limit + EPS {
                         offer(&[a, add(a, scale(u, m)), b]);
                     }
                 }
@@ -1038,9 +1098,9 @@ impl Scene {
                     let d = det(v, w);
                     let (m, dm) = (det(delta, w) / d, -det(u, w) / d);
                     let (n, dn) = (det(v, delta) / d, -det(v, u) / d);
-                    let mut range = Interval { lo: MIN, hi: limit };
-                    if !range.require(m, dm, MIN)
-                        || !range.require(n, dn, MIN)
+                    let mut range = Interval { lo: min, hi: limit };
+                    if !range.require(m, dm, min)
+                        || !range.require(n, dn, min)
                         || !range.require(limit - m - n, -1. - dm - dn, 0.)
                     {
                         continue;
@@ -1053,7 +1113,7 @@ impl Scene {
                     if channels {
                         if range.hi - range.lo > EPS {
                             let q = sub(b, scale(w, n));
-                            nearby.channels(range, [(a, u), (q, scale(w, -dn))], v, |t| {
+                            self.channels(range, [(a, u), (q, scale(w, -dn))], v, |t| {
                                 sample(t);
                             });
                         }

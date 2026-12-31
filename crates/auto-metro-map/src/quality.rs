@@ -136,6 +136,20 @@ pub struct Report {
     /// Sum of station name box areas divided by the rendered SVG viewBox area.
     #[serde(default)]
     pub label_fill: f64,
+    /// Smallest gap between horizontal name rows, in units of the larger
+    /// adjacent character (an M for Latin text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_name_gap: Option<f64>,
+    /// Pairs of names on one baseline leaving less than a character of white.
+    #[serde(default)]
+    pub crowded_name_pairs: usize,
+    /// Largest error from the geographic bearing of a folded terminus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_fold_angle: Option<f64>,
+    #[serde(default)]
+    pub folded_termini: usize,
+    #[serde(default)]
+    pub wrong_fold_directions: usize,
     /// Distinct placed stations with at least one nonblank name.
     pub labelled: usize,
     /// Unlabelled interchanges and service termini, counted once per station.
@@ -163,6 +177,12 @@ pub struct Report {
     pub ring_error: f64,
     /// Pairwise swaps on shared track and where services join or split.
     pub parallel_crossings: usize,
+    /// Inverted pairs within an unchanged bundle at unmarked crossings.
+    #[serde(default)]
+    pub between_station_swaps: usize,
+    /// Inverted pairs continuing together through a station, excluding forks.
+    #[serde(default)]
+    pub station_swaps: usize,
     /// Higher is better. A perfect drawing scores 100.
     pub score: f64,
     /// Page diagnostics, present on a layout requested with a paper ratio.
@@ -289,6 +309,11 @@ fn measure_page(network: Option<&Network>, graph: &Graph, map: &Map, text_size: 
     let mut report = evaluate(network, graph, map, text_size, added);
     let target = map.aspect.map(|fit| fit.target);
     report.label_fill = crate::svg::page_details(map, text_size, target).label_fill(target);
+    report.empty = measure_empty(map, text_size);
+    crate::space::rows::measure(&map.labels, text_size, &mut report);
+    if let Some(network) = network {
+        crate::space::fold::measure(network, graph, map, &mut report);
+    }
     report
 }
 
@@ -581,7 +606,8 @@ fn norm(a: Point) -> f64 {
     math::hypot(a[0], a[1])
 }
 fn near(a: Point, b: Point) -> bool {
-    norm(sub(a, b)) <= EPS
+    let [x, y] = sub(a, b);
+    x.abs().max(y.abs()) <= 2. * EPS && math::hypot(x, y) <= EPS
 }
 fn valid(p: Point) -> bool {
     p.iter().all(|v| v.is_finite())
@@ -635,6 +661,15 @@ enum Contact {
     None,
     Overlap,
     Point(Point),
+}
+
+pub(crate) fn track_gap([a, b]: [Point; 2], [u, v]: [Point; 2]) -> f64 {
+    let (a, b) = (Segment(a, b), Segment(u, v));
+    if matches!(a.contact(b, EPS), Contact::None) {
+        a.distance(b.0).min(a.distance(b.1)).min(b.distance(a.0)).min(b.distance(a.1))
+    } else {
+        0.
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -697,6 +732,9 @@ impl Run {
 }
 
 fn inversions(a: &[usize], b: &[usize], lines: &Lines) -> usize {
+    if lines.len() < 2 || a.len() < 2 || b.len() < 2 {
+        return 0;
+    }
     let positions: BTreeMap<_, _> = b.iter().enumerate().map(|(i, l)| (l, i)).collect();
     let common: Vec<_> = a.iter().filter(|l| lines.contains(l)).filter_map(|l| positions.get(l).copied()).collect();
     common.iter().enumerate().map(|(i, x)| common[..i].iter().filter(|&y| y > x).count()).sum()
@@ -751,22 +789,24 @@ fn runs(map: &Map, lines: &[usize], added: &Lines, mut markers: Vec<(usize, Poin
                 let [.., before, at] = run.points[..] else { break };
                 let onward = |p: Point| turn(sub(at, before), sub(p, at)).abs();
                 let matches = runs.iter().enumerate().filter_map(|(i, t)| {
-                    if t.first.iter().copied().collect::<Lines>() != set {
-                        return None;
-                    }
                     let n = t.points.len();
-                    if near(at, t.points[0]) {
-                        Some((i, false, onward(t.points[1])))
+                    let (reverse, next) = if near(at, t.points[0]) {
+                        (false, t.points[1])
+                    } else if near(at, t.points[n - 1]) {
+                        (true, t.points[n - 2])
                     } else {
-                        near(at, t.points[n - 1]).then(|| (i, true, onward(t.points[n - 2])))
-                    }
+                        return None;
+                    };
+                    (t.first.iter().copied().collect::<Lines>() == set).then(|| (i, reverse, onward(next)))
                 });
                 let Some((i, reverse, _)) = matches.min_by(|a, b| a.2.total_cmp(&b.2)) else { break };
                 let mut next = runs.swap_remove(i);
                 if reverse {
                     next.reverse()
                 }
-                report.parallel_crossings += inversions(&run.last, &next.first, &set);
+                let swaps = inversions(&run.last, &next.first, &set);
+                report.between_station_swaps += swaps;
+                report.parallel_crossings += swaps;
                 run.points.extend(next.points.into_iter().skip(1));
                 run.added &= next.added;
                 run.last = next.last;
@@ -1250,7 +1290,9 @@ fn junctions(r: &Reference, placed: &BTreeMap<usize, Point>, runs: &BTreeMap<Pai
         if lines.len() > 1 {
             let mut incoming = left.order(s);
             incoming.reverse();
-            report.parallel_crossings += inversions(&incoming, &right.order(s), lines);
+            let swaps = inversions(&incoming, &right.order(s), lines);
+            report.station_swaps += swaps;
+            report.parallel_crossings += swaps;
         }
         for (via, trunk, exit) in [(a, left, right), (b, right, left)] {
             if trunk.first.len() < 2 || a == b {
@@ -1609,7 +1651,7 @@ impl Row {
     fn new(label: &Label, line: usize, text: &str, size: f64) -> Option<Self> {
         let baseline = (line as f64 * text::LEADING - 0.3 * label.row_size(line, 1.)) * size;
         let size = label.row_size(line, size);
-        let w = text::text_width(text, size);
+        let w = crate::text::text_width(text, size);
         if text.trim().is_empty() || w <= 0.0 || !w.is_finite() {
             return None;
         }
@@ -1703,6 +1745,68 @@ fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], stations: &[Poi
                 Contact::None => false,
             }
     })
+}
+
+/// Check a trial name against the fixed tracks and station symbols. The
+/// caller compares names with each other and checks the painted page.
+pub(crate) fn name_clearance(map: &Map, size: f64) -> impl Fn(usize, &Label) -> bool {
+    let stations: Vec<_> = map.stations.iter().map(|s| s.at).collect();
+    let markers = stations.iter().copied().enumerate().collect();
+    let mut by_x: Vec<_> = stations.iter().copied().filter(|&p| valid(p)).collect();
+    by_x.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    let runs = runs(map, &line_indices(None, map), &Lines::new(), markers, &mut Report::default());
+    let pen = map.pen_scale();
+    // The sight line and every ink row lie inside the x range from
+    // the station to the outermost row edge. Prefix maxima also retain
+    // long strokes starting well to the left of that range.
+    let mut strokes = measure_courses(&runs, pen, &mut Report::default());
+    strokes.sort_unstable_by(|a, b| a.bounds.low[0].total_cmp(&b.bounds.low[0]));
+    let mut right = f64::NEG_INFINITY;
+    let rightmost: Vec<_> = strokes
+        .iter()
+        .map(|s| {
+            right = right.max(s.bounds.high[0]);
+            right
+        })
+        .collect();
+    let painted: Vec<_> = if map.style == crate::Style::Transit {
+        crate::svg::strokes(map, size)
+            .into_iter()
+            .map(|(a, b, radius)| {
+                let segment = Segment(a, b);
+                Stroke { run: 0, part: 0, segment, radius, bounds: segment.bounds(radius) }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    move |i, label| {
+        let rows: Vec<_> = label.text.iter().enumerate().filter_map(|(j, s)| Row::new(label, j, s, label.size(size))).collect();
+        let at = stations[i];
+        let Some(closest) = rows.iter().map(|r| r.closest(at)).min_by(|a, b| norm(sub(*a, at)).total_cmp(&norm(sub(*b, at))))
+        else {
+            return false;
+        };
+        let marker = MARKER * pen;
+        let bounds = rows.iter().skip(1).fold(rows[0].bounds, |b, row| Bounds {
+            low: std::array::from_fn(|i| b.low[i].min(row.bounds.low[i])),
+            high: std::array::from_fn(|i| b.high[i].max(row.bounds.high[i])),
+        });
+        let reach = norm(sub(closest, at)).max(marker);
+        let lo = by_x.partition_point(|p| p[0] + reach < bounds.low[0]);
+        let hi = by_x.partition_point(|p| p[0] - reach <= bounds.high[0]);
+        let points = &by_x[lo..hi];
+        let left = bounds.low[0].min(at[0]).min(closest[0]) - EPS;
+        let right = bounds.high[0].max(at[0]).max(closest[0]) + EPS;
+        let lo = rightmost.partition_point(|&x| x < left);
+        let hi = strokes.partition_point(|s| s.bounds.low[0] <= right);
+        let strokes = &strokes[lo..hi];
+        !ambiguous(i, at, closest, &rows, points, &runs, strokes)
+            && rows.iter().all(|r| {
+                !points.iter().any(|&p| r.nearer(p, marker) && r.distance(p) < marker)
+                    && !strokes.iter().chain(&painted).any(|s| r.touches(s))
+            })
+    }
 }
 
 struct Name {
@@ -1863,6 +1967,20 @@ fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
     count as f64 / (SAMPLES * SAMPLES) as f64
 }
 
+// Reserve the ink survey for the few page passes that use it and for the
+// final report. Route and name candidates do not rank by blank space.
+pub(crate) fn measure_empty(map: &Map, size: f64) -> f64 {
+    let markers = map.stations.iter().enumerate().filter_map(|(i, s)| valid(s.at).then_some((i, s.at))).collect();
+    let courses = runs(map, &line_indices(None, map), &Lines::new(), markers, &mut Report::default());
+    let strokes = measure_courses(&courses, map.pen_scale(), &mut Report::default());
+    let rows: Vec<_> = map
+        .labels
+        .iter()
+        .map(|l| l.text.iter().enumerate().filter_map(|(i, s)| Row::new(l, i, s, l.size(size))).collect())
+        .collect();
+    empty_area(map, &strokes, &rows)
+}
+
 // Wrapping can consume whitespace at a break, or split a name without
 // spaces. Preserve every character inside each row, including word spaces.
 fn spells(rows: &[String], name: &str) -> bool {
@@ -1954,7 +2072,6 @@ fn labels(
         boxes.push(bounds);
         rows.push(text);
     }
-    report.empty = empty_area(map, strokes, &rows);
     report.labelled = names.len();
     report.horizontal_ratio = names.values().filter(|name| name.axis[1].abs() < EPS).count() as f64 / names.len().max(1) as f64;
     names

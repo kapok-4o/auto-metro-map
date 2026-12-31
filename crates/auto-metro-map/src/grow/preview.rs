@@ -1,15 +1,23 @@
 use super::*;
 
-fn crosses(s: Stroke, t: Stroke) -> bool {
+pub(super) fn crosses(s: Stroke, t: Stroke) -> bool {
+    if !s.area.intersects(t.area) {
+        return false;
+    }
+    // A hairpin can cover its own incoming stroke without ever
+    // crossing its centreline. Use the fitted pen on both legs.
+    if det(s.axis, t.axis).abs() < EPS {
+        return det(s.axis, sub(t.a, s.a)).abs() < s.radius + t.radius && s.bad_spacing(t);
+    }
     s.crossing(t).is_some_and(|[d, e]| d.min(s.len - d) > EPS || e.min(t.len - e) > EPS)
 }
 
 impl Course {
-    pub(super) fn crosses(&self, earlier: &[Stroke]) -> bool {
+    pub(super) fn crosses(&self, earlier: &[Stroke], ink: f64) -> bool {
         self.path.array_windows().enumerate().any(|(i, &[a, b])| {
-            let piece = Stroke::new(a, b, INK);
+            let piece = Stroke::new(a, b, ink);
             earlier.iter().any(|&t| crosses(piece, t))
-                || self.path[..i + 1].array_windows().any(|&[p, q]| crosses(piece, Stroke::new(p, q, INK)))
+                || self.path[..i + 1].array_windows().any(|&[p, q]| crosses(piece, Stroke::new(p, q, ink)))
         })
     }
 }
@@ -60,7 +68,7 @@ impl Scene {
                 return;
             }
             let sharp = incoming.is_some_and(|v| !turn(v, c.first()).is_finite());
-            let key = (c.crosses(earlier), sharp, self.conflicts(&c), c.score);
+            let key = (c.crosses(earlier, self.ink), sharp, self.conflicts(&c), c.score);
             if key < rank {
                 rank = key;
                 best = c
@@ -122,13 +130,16 @@ impl Scene {
             let b = end(&interval[interval.len() - 1]).or_else(|| paths.first()?.path.last().copied()).unwrap_or_default();
             let mut done = false;
             let mut alternatives = Vec::new();
-            if !paths.iter().any(|c| angle(c).is_finite() && self.accepts(&c.path) && !c.crosses(&self.tracks[first_track..])) {
+            if !paths
+                .iter()
+                .any(|c| angle(c).is_finite() && self.accepts(&c.path) && !c.crosses(&self.tracks[first_track..], self.ink))
+            {
                 self.search(a, b, interval.len() - 1, &mut alternatives, incoming);
                 paths.extend(&alternatives);
                 paths.sort_by(|a, b| score(a).total_cmp(&score(b)));
             }
             for &c in paths.iter().take(12) {
-                if !self.accepts(&c.path) || !angle(c).is_finite() || c.crosses(&self.tracks[first_track..]) {
+                if !self.accepts(&c.path) || !angle(c).is_finite() || c.crosses(&self.tracks[first_track..], self.ink) {
                     continue;
                 }
                 let state = Checkpoint::new(self, map);
@@ -148,11 +159,58 @@ impl Scene {
                 c.path.reverse()
             }
             paths.extend(&reversed);
+            // On a forced connection, probe the finer repair grid from both
+            // ends before accepting a path through a fixed name. An entry
+            // from the reverse search still has to clear the previous hop.
+            if interval.iter().any(|stop| matches!(stop, Stop::New { .. })) {
+                for reverse in [false, true] {
+                    let mut more = Vec::new();
+                    if reverse {
+                        self.walk(&[b], a, interval.len() - 1, &mut more, None, true);
+                        for c in &mut more {
+                            c.path.reverse();
+                        }
+                    } else {
+                        self.walk(&[a], b, interval.len() - 1, &mut more, incoming, true);
+                    }
+                    for c in more {
+                        if !angle(&c).is_finite() || !self.accepts(&c.path) || c.crosses(&self.tracks[first_track..], self.ink) {
+                            continue;
+                        }
+                        let state = Checkpoint::new(self, map);
+                        if self.layout(map, interval, &c).is_some() {
+                            done = true;
+                            break;
+                        }
+                        state.restore_scene(self);
+                        state.restore_map(map);
+                    }
+                    if done {
+                        break;
+                    }
+                }
+                if done {
+                    continue;
+                }
+            }
             let earlier = &self.tracks[first_track..];
             let direct = self.nearby(Area::new(a, b, octile(sub(b, a)) + 3.)).least_blocked(a, b, earlier, incoming);
             paths.push(&direct);
             let mut ranked: Vec<_> =
-                paths.iter().map(|&c| ((c.crosses(earlier), !angle(c).is_finite(), self.conflicts(c)), c)).collect();
+                paths.iter().map(|&c| ((c.crosses(earlier, self.ink), !angle(c).is_finite(), self.conflicts(c)), c)).collect();
+            // A forced departure may cut through the existing station name.
+            // Try clearing the whole row before placing intermediate stops
+            // on an obstructed course. Fixed clicks have their own repair
+            // pass, which also knows the departure at the following stop.
+            let detour;
+            if interval.iter().any(|stop| matches!(stop, Stop::New { .. }))
+                && !ranked.iter().any(|(n, _)| *n == (false, false, 0))
+            {
+                detour = self.bypass(a, b, earlier, incoming, None);
+                if let Some(c) = &detour {
+                    ranked.push(((false, false, 0), c));
+                }
+            }
             ranked.sort_by(|(n, c), (m, d)| n.cmp(m).then(score(c).total_cmp(&score(d))));
             let mut chosen = &direct;
             let mut best = (true, true, usize::MAX);
@@ -197,7 +255,7 @@ impl Scene {
         retry: bool,
     ) -> bool {
         let first = base.tracks.len();
-        let mut budget = 112;
+        let mut budget = if retry { 320 } else { 112 };
         let mut directions = DIR.to_vec();
         if retry {
             directions.extend(DIR.into_iter().zip(DIR.into_iter().cycle().skip(1)).map(|(a, b)| {
@@ -256,7 +314,7 @@ impl Scene {
             if !broken
                 && !local.tracks.iter().any(|&t| sign.hits(t))
                 && !local.signs.iter().any(|&s| sign.overlaps(s))
-                && !local.markers.iter().any(|&p| sign.hides(p))
+                && !local.markers.iter().any(|&p| sign.hides(p, local.marker))
                 && sign.sight.len >= self.marker - EPS
                 && map.tracks[first + lo..first + hi].iter().all(|t| {
                     local.accepts(&t.points) && t.points.array_windows().all(|&[p, q]| !sign.hits(Stroke::new(p, q, self.ink)))
@@ -264,6 +322,7 @@ impl Scene {
             {
                 continue;
             }
+            let trapped = local.tracks.iter().any(|&t| sign.hits(t)) || local.signs.iter().any(|&s| sign.overlaps(s));
             let mut paper = local.nearby(Area::new(
                 center,
                 center,
@@ -271,7 +330,17 @@ impl Scene {
             ));
             let old_len = paper.tracks.len();
             let old_signs = paper.signs.len();
-            let mut searches = 6;
+            let mut searches = if trapped {
+                if retry {
+                    20
+                } else {
+                    6
+                }
+            } else if retry {
+                3
+            } else {
+                1
+            };
             let before = (lo > 0).then(|| {
                 let &[a, b] = map.tracks[first + lo - 1].points.last_chunk().expect("a hop has two endpoints");
                 sub(b, a)
@@ -284,6 +353,8 @@ impl Scene {
                 || map.tracks[first + lo..first + hi].iter().any(|t| {
                     !local.accepts(&t.points) || t.points.array_windows().any(|&[a, b]| sign.hits(Stroke::new(a, b, self.ink)))
                 });
+            let right_first =
+                !trapped && adjacent.len() == 2 && !local.accepts(&adjacent[1].points) && local.accepts(&adjacent[0].points);
             let mut attempts = 0;
             'sites: for r in [0., 0.5, 0.96, 0.75, 0.25, 0.625, 0.875, 0.375, 0.125] {
                 for &u in &directions {
@@ -301,14 +372,25 @@ impl Scene {
                     }
                     budget -= 1;
                     attempts += 1;
-                    if attempts > if touches_ink { 64 } else { 8 } {
+                    if attempts
+                        > if trapped {
+                            64
+                        } else if touches_ink {
+                            16
+                        } else {
+                            4
+                        }
+                    {
                         break 'sites;
                     }
                     let mut text = base.labels[label].clone();
+                    text.font_scale = self.new_font_scale;
                     let named = !text.text[0].trim().is_empty();
-                    if retry && named {
-                        // On a second pass, preserve the first clear
-                        // name position while looking for both exits.
+                    // A trapped name must fit even without the adjacent
+                    // hops. Reserve it once instead of typesetting it for
+                    // every combination of incoming and outgoing tracks.
+                    let reserve = retry || trapped;
+                    if reserve && named {
                         let Some(sign) = paper.place(at, &mut text) else { continue };
                         paper.signs.push(sign);
                     }
@@ -317,17 +399,17 @@ impl Scene {
                             return vec![Course::new(vec![at, at])];
                         }
                         let fits = |c: &Course| {
-                            !c.crosses(&other_hops)
+                            !c.crosses(&other_hops, self.ink)
                                 && arrival.is_none_or(|v| turn(v, c.first()).is_finite())
                                 && departure.is_none_or(|v| turn(c.last(), v).is_finite())
                         };
                         let mut ways = paper.enumerate(from, to, 1, RELAXED, touches_ink);
                         ways.retain(fits);
-                        if ways.is_empty() && (attempts <= 3 || touches_ink) {
+                        if ways.is_empty() && (attempts <= 3 || trapped) {
                             paper.extra_bends(from, to, &mut ways, false);
                             ways.retain(fits);
                         }
-                        if ways.is_empty() && touches_ink && from != at && attempts <= 3 {
+                        if ways.is_empty() && touches_ink && from != at && attempts <= if trapped { 3 } else { 1 } {
                             ways.extend(paper.short_exits(from, to, 1).into_iter().filter(fits));
                         }
                         if ways.is_empty() && searches > 0 {
@@ -345,15 +427,31 @@ impl Scene {
                                 ways.retain(fits);
                             }
                         }
+                        if ways.is_empty() && retry && touches_ink && attempts <= if trapped { 4 } else { 2 } {
+                            paper.walk(&[from], to, 1, &mut ways, arrival, true);
+                            ways.retain(fits);
+                        }
                         ways.sort_by_key(|c| awkward(&c.path));
                         ways.truncate(12);
                         ways
                     };
-                    let left = courses(if k > 0 { self.markers[fixed[lo].1] } else { at }, at, before, None);
-                    if left.is_empty() {
-                        continue;
-                    }
-                    let right = courses(at, if k < hi { self.markers[fixed[hi].1] } else { at }, None, after);
+                    // If only the outgoing hop is obstructed, reject
+                    // unreachable sites before rebuilding the clear hop.
+                    let from = if k > 0 { self.markers[fixed[lo].1] } else { at };
+                    let to = if k < hi { self.markers[fixed[hi].1] } else { at };
+                    let (left, right) = if right_first {
+                        let right = courses(at, to, None, after);
+                        if right.is_empty() {
+                            continue;
+                        }
+                        (courses(from, at, before, None), right)
+                    } else {
+                        let left = courses(from, at, before, None);
+                        if left.is_empty() {
+                            continue;
+                        }
+                        (left, courses(at, to, None, after))
+                    };
                     let mut label_tries = 0;
                     for prev in &left {
                         for next in &right {
@@ -381,7 +479,7 @@ impl Scene {
                                 continue;
                             }
                             let mut placed = text.clone();
-                            if !retry && named && paper.place(at, &mut placed).is_none() {
+                            if !reserve && named && paper.place(at, &mut placed).is_none() {
                                 continue;
                             }
                             self.markers[j] = at;
@@ -433,7 +531,11 @@ impl Scene {
         }
         for k in first..map.tracks.len() {
             let path = &map.tracks[k].points;
-            if self.accepts(path) {
+            if self.accepts(path)
+                && finished.signs[old_signs..]
+                    .iter()
+                    .all(|sign| path.array_windows().all(|&[a, b]| !sign.hits(Stroke::new(a, b, self.ink))))
+            {
                 continue;
             }
             let mut paper = self.clone();
@@ -454,15 +556,23 @@ impl Scene {
             let b = *path.last().unwrap();
             let detour = paper.bypass(a, b, &others, incoming, outgoing).or_else(|| {
                 let mut paths = vec![];
-                paper.walk(&[a], b, 1, &mut paths, incoming, true);
+                paper.walk_clear(&[a], b, 1, &mut paths, incoming, true, (&others, outgoing));
                 let fits = |c: &Course| {
-                    !c.crosses(&others)
+                    !c.crosses(&others, self.ink)
                         && incoming.is_none_or(|d| turn(d, c.first()).is_finite())
                         && outgoing.is_none_or(|d| turn(c.last(), d).is_finite())
                 };
                 paths.retain(fits);
                 if paths.is_empty() {
-                    paper.walk(&[b], a, 1, &mut paths, outgoing.map(|d| scale(d, -1.)), true);
+                    paper.walk_clear(
+                        &[b],
+                        a,
+                        1,
+                        &mut paths,
+                        outgoing.map(|d| scale(d, -1.)),
+                        true,
+                        (&others, incoming.map(|d| scale(d, -1.))),
+                    );
                     for c in &mut paths {
                         c.path.reverse();
                     }
@@ -543,7 +653,7 @@ impl Scene {
                             let cost = c.score
                                 + incoming.map_or(0., |d| turn(d, c.first()))
                                 + outgoing.map_or(0., |d| turn(c.last(), d));
-                            if cost < score && !c.crosses(others) && self.accepts(&c.path) {
+                            if cost < score && !c.crosses(others, self.ink) && self.accepts(&c.path) {
                                 best = Some(c);
                                 score = cost;
                             }
@@ -566,8 +676,11 @@ impl Scene {
                 candidate.at = add(p, scale(u, gap));
                 candidate.anchor = if u[0] < 0. { Anchor::End } else { Anchor::Start };
                 let sign = Sign::new(p, &candidate, self.size);
+                if sign.ink_gap_squared(p) < crate::math::square(self.marker) {
+                    continue;
+                }
                 let hits = self.signs.iter().filter(|&&l| l.overlaps(sign)).count()
-                    + self.markers.iter().filter(|&&m| m != p && sign.hides(m)).count()
+                    + self.markers.iter().filter(|&&m| m != p && sign.hides(m, self.marker)).count()
                     + self.tracks.iter().filter(|&&s| sign.hits(s)).count();
                 if best.is_none_or(|n| hits < n) {
                     *label = candidate;

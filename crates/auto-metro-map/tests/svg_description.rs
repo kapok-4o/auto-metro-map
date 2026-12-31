@@ -50,7 +50,14 @@ fn empty_options_keep_the_original_bytes() {
     let map = tiny();
     let theme = Theme::light();
     let plain = render(&map, &theme);
-    assert!(!plain.contains(" role=") && !plain.contains("<title") && !plain.contains("<desc"));
+    // Only the root role belongs to the optional map introduction.
+    // Individual line signs have their own accessible names.
+    let root = plain.split_once('>').unwrap().0;
+    assert!(!root.contains(" role=") && !plain.contains("<title") && !plain.contains("<desc"));
+    for sign in plain.split("<g data-route=").skip(1) {
+        let group = sign.split_once('>').unwrap().0;
+        assert!(group.contains(r#" role="img""#) && group.contains(r#" aria-label=""#));
+    }
     assert_eq!(render_with(&map, &theme, &RenderOptions::default()), plain);
     let blank = RenderOptions { title: Some(" \n".into()), description: Some(String::new()) };
     assert_eq!(render_with(&map, &theme, &blank), plain);

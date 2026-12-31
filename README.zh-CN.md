@@ -7,7 +7,8 @@
 
 ## 在浏览器里试一试
 
-打开网页，在「城市」里选一座城市。首页的三张图都由程序直接生成，未手工调整线条或站名。
+打开网页，在「城市」里选一座城市。首页的三张图都用默认画法和原始站名。
+长线沿途会补画线号牌，步行换乘尽量走直线。加线时，原有站名留在原位。
 
 | 城市 | 线网数据 | 线网图 | 可以试试 |
 | --- | --- | --- | --- |
@@ -25,12 +26,12 @@
 ## 从命令行画图
 
 安装 Rust 和 Cargo，进入仓库根目录（有 [Cargo.toml](Cargo.toml) 的目录）。
-任选一条命令。首次运行可能需要联网下载依赖。
+下面的命令分别演示译名、深色背景和双语站名。去掉最后的语言或深色选项即可重画首页的图。首次运行可能需要联网下载依赖。
 
 ```sh
-cargo run --release --example draw -- examples/vienna.json vienna.svg --style transit --language zh-Hans
-cargo run --release --example draw -- examples/london.json london.svg --style transit --dark
-cargo run --release --example draw -- examples/chengdu.json chengdu.svg --style transit --bilingual en
+cargo run --release --example draw -- examples/vienna.json vienna.svg --style schematic --language zh-Hans
+cargo run --release --example draw -- examples/london.json london.svg --style schematic --dark
+cargo run --release --example draw -- examples/chengdu.json chengdu.svg --style schematic --bilingual en
 ```
 
 `--` 后面依次是输入 JSON、输出 SVG 和绘图选项。用浏览器打开生成的 SVG 看图。
@@ -39,11 +40,12 @@ cargo run --release --example draw -- examples/chengdu.json chengdu.svg --style 
 
 | 选项 | 用途 |
 | --- | --- |
-| `--style transit` | 使用网页默认的线网图画法，优先横排换乘站名。命令行省略时用经典画法 `classic` |
+| `--style schematic` | 网页和命令行默认都用等宽线、圆点和胶囊。`--style classic` 切回经典版，`--style transit` 保留原有的换乘站排字方式 |
 | `--language zh-Hans` | 选简体中文译名。省略时使用原始站名 |
 | `--bilingual en` | 在原名后加英文译名，不能和 `--language` 同用 |
 | `--dark` | 使用深色背景，保留线路原色 |
 | `--aspect 0.72` | 指定目标宽高比（宽除以高），这里是竖版，实际比例可能有所不同 |
+| `--no-fold-tails` | 关闭大线网默认的外围折线排版。用 `--fold-aspect 1.5` 可以调整折叠时的目标宽高比 |
 | `--text-size 0.3` | 设置基准字高，单位是网格，默认值为 0.3 |
 | `--spread 0.6` | 调节站距，从 0（接近真实距离）到 1（尽量均匀），默认值为 0.6 |
 
@@ -66,7 +68,7 @@ cargo run --release --example draw -- examples/chengdu.json chengdu.svg --style 
 ```
 
 ```sh
-cargo run --release --example draw -- network.json map.svg --style transit
+cargo run --release --example draw -- network.json map.svg --style schematic
 ```
 
 `map.svg` 里「江湾」和「书院」之间有一个红色区间。
@@ -108,7 +110,7 @@ use std::{error::Error, fs};
 fn main() -> Result<(), Box<dyn Error>> {
     let json = fs::read_to_string("network.json")?;
     let network: Network = serde_json::from_str(&json)?;
-    let map = lay_out(&network, &Options::transit())?;
+    let map = lay_out(&network, &Options::default())?;
     let drawing = svg::render(&map, &svg::Theme::light());
     fs::write("library.svg", drawing)?;
     Ok(())

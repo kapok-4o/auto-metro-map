@@ -267,10 +267,8 @@ impl Drawing<'_> {
         }
         let axes = baselines(g, self.mesh);
         let mut priority = vec![false; g.nodes.len()];
-        if g.local_refinements() {
-            for &v in &self.mesh.active {
-                priority[v] = self.mesh.through_priority(g, v);
-            }
+        for &v in &self.mesh.active {
+            priority[v] = self.mesh.junctions[v].trunk || g.local_refinements() && self.mesh.through_priority(g, v);
         }
         let protect_straights = self.mesh.pinned
             && self.mesh.junctions.iter().all(|row| !row.crossing)
@@ -341,6 +339,9 @@ impl Drawing<'_> {
                 self.straighten_transfers(g, &axes);
             }
         }
+        if !g.local_refinements() && self.mesh.junctions.iter().any(|r| r.trunk) {
+            self.straighten_transfers(g, &axes);
+        }
         self.separate_diagonals();
     }
 }
@@ -385,7 +386,12 @@ impl Drawing<'_> {
                 let far = &self.mesh.junctions[w];
                 // Translate the perpendicular approach so the crossing
                 // becomes a right angle without tilting the through line.
-                if gap(dir(a), dir(moving)) != 2 || far.fixed || g.nodes[w].station.is_none() || self.mesh.walk_degree[w] == 0 {
+                if gap(dir(a), dir(moving)) != 2
+                    || far.fixed
+                    || far.guide.is_some()
+                    || g.nodes[w].station.is_none()
+                    || self.mesh.walk_degree[w] == 0
+                {
                     continue;
                 }
 

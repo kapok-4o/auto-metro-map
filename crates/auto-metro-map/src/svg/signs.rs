@@ -27,7 +27,7 @@ pub(super) fn sign_position(
             && !names.iter().any(|name| name.hits(r))
             && !rails.iter().any(|rail| rail.hits(r))
     };
-    for factor in [1.0, 0.82] {
+    for factor in [1.0, 0.82].into_iter().take(if drawing.schematic { 1 } else { 2 }) {
         let dims = dimensions.map(|v| v * factor);
         let h = dims[1];
         let padding = h * 0.075;
@@ -103,9 +103,26 @@ pub(super) fn sign_position(
     best
 }
 
+// A blocked terminus may need hundreds of trials. Reuse the same
+// nearby obstacles for every trial, including leader segments. A trial
+// outside the window still gets the full drawing check.
+fn local_clear<'a>(drawing: &'a Drawing<'a>, at: Point, dims: Point, gap: f64) -> impl Fn(Rect) -> bool + 'a {
+    let window = Rect::centered(at, dims.map(|v| 2. * v)).grow(gap + 9. * dims[1]);
+    let occupied: Vec<_> = drawing.occupied.iter().filter(|b| b.overlaps(window)).collect();
+    let names: Vec<_> = drawing.names.iter().filter(|n| n.bounds.overlaps(window)).collect();
+    let rails: Vec<_> = drawing.rails.iter().filter(|r| r.bounds().overlaps(window)).collect();
+    move |rect| {
+        if window.nearest(rect.min) != rect.min || window.nearest(rect.max) != rect.max {
+            return drawing.clear(rect);
+        }
+        !occupied.iter().any(|b| b.overlaps(rect)) && !names.iter().any(|n| n.hits(rect)) && !rails.iter().any(|r| r.hits(rect))
+    }
+}
+
 // At an interchange a through lane or another terminus can block the
 // forward half-plane. Search all four sides in order of edge distance.
 fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64)> {
+    let clear = local_clear(drawing, at, dims, gap);
     let mut best = None;
     let mut cost = f64::INFINITY;
     let h = dims[1];
@@ -116,7 +133,7 @@ fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -
         if distance >= cost {
             break;
         }
-        for factor in [0.85, 0.7, 0.6] {
+        for &factor in if drawing.schematic { &[1.][..] } else { &[0.85, 0.7, 0.6][..] } {
             let [w, t] = dims.map(|x| x * factor);
             for axis in [[1., 0.], [0., 1.]] {
                 let side = right(axis);
@@ -130,7 +147,7 @@ fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -
                         let rect = Rect::centered(p, [w, t]);
                         let score = super::distance(at, rect.nearest(at))
                             + h * ((1. - factor) * 1.4 + (1. - dot(dir, direction(at, p))) * 0.2);
-                        if score < cost && drawing.clear(rect.grow(h * 0.06)) {
+                        if score < cost && clear(rect.grow(h * 0.06)) {
                             best = Some((p, factor));
                             cost = score;
                         }
@@ -144,7 +161,8 @@ fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -
 
 // Reserve a short connector when a normal badge slot is crowded.
 fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64, [Point; 2])> {
-    let factor = 0.82;
+    let clear = local_clear(drawing, at, dims, gap);
+    let factor = if drawing.schematic { 1. } else { 0.82 };
     let dims = dims.map(|v| v * factor);
     let side = right(dir);
     for u in [
@@ -157,7 +175,7 @@ fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) 
             let start = along(at, u, gap);
             let end = along(at, u, gap + extra * dims[1]);
             let p = along(end, u, reach);
-            if drawing.clear(Rect::centered(p, dims).grow(1.)) && drawing.clear(Rect::between(start, end).grow(0.4)) {
+            if clear(Rect::centered(p, dims).grow(1.)) && clear(Rect::between(start, end).grow(0.4)) {
                 return Some((p, factor, [start, end]));
             }
         }
@@ -168,6 +186,14 @@ fn with_leader(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) 
 pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: &[LinePaint], theme: Ink, paper: bool) {
     use std::fmt::Write;
     let Ink { size, width, scale, .. } = theme;
+    // Measure and reserve the same rectangle that will be painted. Round
+    // the minimum up at SVG precision so even the printed ratio is >= 0.9.
+    let font = if drawing.schematic {
+        let em = map.labels.iter().map(|l| l.size(size)).reduce(f64::max).unwrap_or(size);
+        (1.84 * width / 1.25).max((super::hundredths(em) as f64 * 0.9).ceil() / 100.)
+    } else {
+        size
+    };
     drawing.body.push_str(r#"<g id="termini">"#);
     let stations: BTreeMap<_, _> = map.stations.iter().enumerate().map(|(i, s)| (key(pixels(s.at, scale)), (i, s))).collect();
     for (point, arms) in ends {
@@ -188,11 +214,12 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                 }
                 let line = &map.lines[index];
                 let dir = arm.dir.map(|v| -v);
-                let gap = width + size * 0.35;
-                let dimensions = badge_size(line, size);
+                let gap = width + font * 0.35;
+                let dimensions =
+                    if drawing.schematic { super::schematic::badge_size(line, font) } else { badge_size(line, size) };
                 let at = arm.lane(i);
                 let mut placed = sign_position(drawing, at, dir, dimensions, gap, id);
-                if placed.is_none() && (paper || drawing.paper_color.is_some()) && owner.is_some() {
+                if placed.is_none() && (drawing.schematic || paper || drawing.paper_color.is_some()) && owner.is_some() {
                     if let Some((p, factor, [a, b])) = with_leader(drawing, at, dir, dimensions, gap) {
                         let [[x, y], [u, v]] = [a, b].map(|point| point.map(Num));
                         let _ = write!(
@@ -204,7 +231,7 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                         placed = Some((p, factor));
                     }
                 }
-                if placed.is_none() && drawing.paper_color.is_some() && owner.is_some() {
+                if placed.is_none() && !drawing.schematic && drawing.paper_color.is_some() && owner.is_some() {
                     // A branch can end inside a dense hub. Look to both
                     // sides of the lane before conceding its terminus.
                     for shrink in [0.86, 0.72] {
@@ -214,12 +241,20 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                         }
                     }
                 }
-                if placed.is_none() && drawing.paper_color.is_some() && owner.is_some() {
+                if placed.is_none() && (drawing.schematic || drawing.paper_color.is_some()) && owner.is_some() {
                     placed = beside_end(drawing, at, dir, dimensions, gap);
                 }
                 if let Some((p, factor)) = placed {
-                    badge(&mut drawing.body, line, &colors[index], p, size * factor, drawing.paper_color.is_some());
-                    drawing.occupied.push(Rect::centered(p, badge_size(line, size * factor)));
+                    if let Some(r) = drawing.routes.get_mut(index) {
+                        r.terminal(*point);
+                    }
+                    if drawing.schematic {
+                        super::schematic::badge(&mut drawing.body, line, &colors[index], p, font);
+                        drawing.occupied.push(Rect::centered(p, dimensions));
+                    } else {
+                        badge(&mut drawing.body, line, &colors[index], p, size * factor, drawing.paper_color.is_some());
+                        drawing.occupied.push(Rect::centered(p, badge_size(line, size * factor)));
+                    }
                 }
                 if let Some(&(o, _)) = owner {
                     let ids = [o, index];

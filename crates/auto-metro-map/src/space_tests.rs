@@ -38,7 +38,7 @@ fn city_spacing_preserves_the_routed_bearings() {
         let elapsed = start.elapsed();
         let report = quality::measure_network(&net, &graph, &before);
         let start = Instant::now();
-        let after = crate::finish(&net, &graph, &route, &opts, &[]).map;
+        let after = crate::finish(&net, &graph, &route, &opts, &[], &Default::default()).map;
         let took = start.elapsed();
         let result = quality::measure_network(&net, &graph, &after);
         eprintln!(
@@ -392,13 +392,23 @@ fn grid_of_four_hundred_stations() {
         }
         net.lines.push(Line { id: row.to_string(), paths: vec![path], ..Line::default() });
     }
-    let start = Instant::now();
-    let map = crate::lay_out(&net, &Options::default()).unwrap();
-    eprintln!("grid 400 stations, {} names, elapsed {:.2?}", map.labels.len(), start.elapsed());
-    assert_eq!(map.stations.len(), 400);
-    assert_eq!(map.labels.len(), 400);
-    let report = quality::measure_network(&net, &graph::build(&net).unwrap(), &map);
-    assert_eq!((report.hard_violations, report.ambiguous_labels, report.label_flips), (0, 0, 0));
+    for name in ["Park", "Central Park"] {
+        for station in &mut net.stations {
+            station.name = name.into();
+        }
+        let start = Instant::now();
+        let map = crate::lay_out(&net, &Options::default()).unwrap();
+        eprintln!("grid 400 stations, {} names, elapsed {:.2?}", map.labels.len(), start.elapsed());
+        assert_eq!(map.stations.len(), 400);
+        assert_eq!(map.labels.len(), 400);
+        assert!(map.labels.iter().all(|label| label.text == [name]));
+        let report = quality::measure_network(&net, &graph::build(&net).unwrap(), &map);
+        assert_eq!((report.hard_violations, report.ambiguous_labels, report.crowded_name_pairs), (0, 0, 0));
+        // The longer one-row name can alternate sides to leave a letter of space.
+        if name == "Park" {
+            assert_eq!(report.label_flips, 0);
+        }
+    }
 }
 
 #[test]
@@ -421,7 +431,7 @@ fn a_name_can_take_priority_over_an_impossibly_short_walk() {
     let (mut net, mut graph, routed) = chain(&[[0., 0.], [0.1, 0.]], false);
     net.lines.push(crate::model::Line { id: "0".into(), paths: vec![vec!["0".into(), "1".into()]], ..Default::default() });
     graph.links.push([0, 1]);
-    let map = crate::finish(&net, &graph, &routed, &Options::default(), &[]).map;
+    let map = crate::finish(&net, &graph, &routed, &Options::default(), &[], &Default::default()).map;
     assert_eq!(map.labels.len(), 2);
     assert!(length(&[map.stations[0].at, map.stations[1].at]) > 0.1);
 }
@@ -457,7 +467,7 @@ fn large_network_names_preserve_the_fitted_ring() {
     let routed = route::lay_out(&g, &shape::plan(&g, &options), &options).unwrap();
     let map = Map::assemble(&net, &g, &routed, &order::bundle(&g, &routed), Vec::new());
     let before = quality::measure_network(&net, &g, &map);
-    let after = crate::finish(&net, &g, &routed, &options, &[]).report;
+    let after = crate::finish(&net, &g, &routed, &options, &[], &Default::default()).report;
     assert_eq!(after.hard_violations, 0);
     assert_eq!(after.labelled, after.stations);
     assert!(after.ring_error <= before.ring_error + 1e-7, "{} -> {}", before.ring_error, after.ring_error);

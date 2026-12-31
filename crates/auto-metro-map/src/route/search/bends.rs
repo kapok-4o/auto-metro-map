@@ -168,6 +168,7 @@ impl Drawing<'_> {
     fn anchored(&self, v: usize, terminal: bool) -> bool {
         let degree = if terminal { 1 } else { 2 };
         self.mesh.junctions[v].fixed
+            || self.mesh.junctions[v].guide.is_some()
             || self.mesh.junctions[v].ends.len() != degree
             || self.mesh.walk_degree[v] != 0
             || self.mesh.corners[v]

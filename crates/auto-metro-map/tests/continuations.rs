@@ -64,7 +64,7 @@ fn two_ends_can_be_shortened_and_invalid_cuts_are_errors() {
 }
 
 #[test]
-fn font_tiers_follow_the_number_of_stopping_lines() {
+fn legacy_tiers_use_one_size_and_bold_transfers() {
     let net = network();
     let options = Options { label_scales: vec![1., 1.2, 1.4], ..Options::default() };
     let result = lay_out_detailed(&net, &options).unwrap();
@@ -72,10 +72,20 @@ fn font_tiers_follow_the_number_of_stopping_lines() {
     assert_eq!(result.report.hard_violations, 0);
     let scales = |station| result.map.labels.iter().find(|l| l.station == station).unwrap().font_scale;
     assert_eq!(scales("a"), None);
-    assert_eq!(scales("c"), Some(1.2));
-    assert_eq!(scales("b"), Some(1.4));
+    assert_eq!(scales("c"), scales("a"));
+    assert_eq!(scales("b"), scales("a"));
     let image = svg::render(&result.map, &svg::Theme::default());
-    assert!(image.contains(r#"font-size="16.8" stroke-width="4.2""#));
+    let labels = image.split_once(r#"id="labels""#).unwrap().1.split_once("</g>").unwrap().0;
+    assert!(!labels.contains("font-size="));
+    // Every stop in this fixture is a terminus or a transfer.
+    assert_eq!(labels.matches(r#"font-weight="600""#).count(), result.map.labels.len());
+    assert_eq!(labels.matches(r#"stroke-width="2.87""#).count(), 1);
+    assert_eq!(labels.matches("stroke-width=").count(), 1);
+    let mut classic = result.map.clone();
+    classic.style = auto_metro_map::Style::Classic;
+    let image = svg::render(&classic, &svg::Theme::default());
+    let labels = image.split_once(r#"id="labels""#).unwrap().1.split_once("</g>").unwrap().0;
+    assert_eq!(labels.matches(r#"font-weight="700""#).count(), 2);
     for label_scales in [vec![0.], vec![1., 0.9], vec![f64::NAN]] {
         let options = Options { label_scales, ..Options::default() };
         assert_eq!(lay_out(&net, &options).unwrap_err(), Error::InvalidLabelScales);
@@ -138,7 +148,7 @@ fn two_nearby_arrows_point_from_their_own_cut_stations() {
 }
 
 #[test]
-fn new_names_use_their_tier_and_existing_names_defer_a_change() {
+fn new_names_inherit_the_existing_size() {
     use auto_metro_map::grow::{self, NewLine, Stop};
     let net = corridor(&["abcdefg"]);
     let options = Options { label_scales: vec![0.8, 1.3, 1.6], ..Default::default() };
@@ -151,7 +161,7 @@ fn new_names_use_their_tier_and_existing_names_defer_a_change() {
         stops: vec![Stop::Existing("a".into()), Stop::New { id: "z".into(), name: "New station".into() }],
     };
     let draft = grow::add_line_with_report(&map, &line, &options).unwrap();
-    assert_eq!(draft.pending_label_tiers, ["a"]);
+    assert!(draft.pending_label_tiers.is_empty());
     for id in ["a", "z"] {
         assert_eq!(draft.map.labels.iter().find(|label| label.station == id).unwrap().font_scale, Some(0.8));
     }

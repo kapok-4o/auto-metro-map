@@ -97,7 +97,8 @@ fn city_report() {
                     })
                     .sum::<usize>();
                 assert_eq!(extra, 0, "{city} {}", f.name);
-                assert_eq!(labels.matches(&format!(">{}</text>", f.name)).count(), 1, "{city}");
+                let title = river_title(&f.name, &map.water);
+                assert_eq!(labels.matches(&format!(">{title}</text>")).count(), 1, "{city}");
                 previous.push(points.as_slice());
                 let crossings = map.tracks.iter().filter(|t| parity(&t.points, points)).count();
                 let sharp = points.windows(3).filter(|w| turn(sub(w[1], w[0]), sub(w[2], w[1])) > 2.).count();
@@ -359,4 +360,103 @@ fn check_hops(net: &Network, frame: &Frame<'_>, source: &[Point], path: &[Point]
             assert_eq!(seen[b], Some(parity(&[graph.nodes[a].at, graph.nodes[b].at], source)), "{} {hop:?}", net.name);
         }
     }
+}
+
+fn channels(lines: &[&[Point]]) -> Vec<Vec<Point>> {
+    let (mut net, graph, map) = rectangle();
+    for line in lines {
+        let points = line.iter().map(|&[x, y]| [x * 0.002, -y * 0.002]).collect();
+        net.water.push(Water {
+            geometry: Geometry::Channel { points, width: Width::Wide, source_index: None, trim: None },
+            ..river()
+        });
+    }
+    let result = place(&net, &graph, &map, &Options::default());
+    assert_eq!(result.len(), lines.len());
+    let frame = Frame::new(&net, &graph, &map).unwrap();
+    let mut paths = Vec::new();
+    for (input, output) in net.water.iter().zip(result) {
+        let Geometry::Channel { points, .. } = output.geometry else { unreachable!() };
+        let Geometry::Channel { points: geo, .. } = &input.geometry else { unreachable!() };
+        let source = frame.project_line(geo, false).unwrap();
+        octilinear(&points);
+        for (node, &p) in graph.nodes.iter().zip(&frame.at) {
+            let (a, v) = foot(node.at, &source).unwrap();
+            let (b, u) = foot(p, &points).unwrap();
+            assert!(distance(p, b) > 0.2);
+            assert_eq!(cross(v, sub(node.at, a)) > 0., cross(u, sub(p, b)) > 0.);
+        }
+        for (e, t) in graph.edges.iter().zip(&map.tracks) {
+            let geographic = e.ends.map(|n| graph.nodes[n].at);
+            let count = |track: &[Point], line: &[Point]| line.windows(2).filter(|w| parity(track, w)).count();
+            assert_eq!(count(&geographic, &source), count(&t.points, &points));
+        }
+        paths.push(points);
+    }
+    paths
+}
+
+#[test]
+fn straight_channel_avoids_a_displaced_stop() {
+    channels(&[&[[-3., 5.], [13., 5.]]]);
+}
+
+#[test]
+fn bent_channel_leaves_on_the_adjacent_side() {
+    let paths = channels(&[&[[-3., 2.], [7., 2.], [7., 13.]]]);
+    assert!(paths[0].len() >= 3);
+}
+
+#[test]
+fn two_branches_share_a_fork() {
+    let paths = channels(&[&[[-2., 4.5], [12., 2.]], &[[-2., 4.5], [12., 8.]]]);
+    assert_ne!(paths[0], paths[1]);
+}
+
+#[test]
+fn island_station_stays_between_channels() {
+    channels(&[&[[-2., 5.], [2., 2.], [8., 2.], [12., 5.]], &[[-2., 5.], [2., 8.], [8., 8.], [12., 5.]]]);
+}
+
+#[test]
+fn one_hop_crosses_the_same_channel_twice() {
+    let paths = channels(&[&[[13., 2.], [8., 2.], [8., 7.], [13., 7.]]]);
+    let edge = [[10., 0.], [10., 10.]];
+    assert_eq!(paths[0].windows(2).filter(|w| parity(&edge, w)).count(), 2);
+}
+
+#[test]
+fn channel_arcs_are_tangent_and_reject_a_short_return() {
+    let line = [[0., 0.], [3., 0.], [3., 3.]];
+    let turns = ribbon::bends(&line, 0.5).unwrap();
+    assert_eq!(turns[1].enter, [2.5, 0.]);
+    assert_eq!(turns[1].exit, [3., 0.5]);
+    assert!(ribbon::bends(&[[0., 0.], [3., 0.], [3., 0.7], [1., 0.7]], 0.5).is_none());
+}
+
+#[test]
+fn shared_river_name_is_printed_once_at_station_scale() {
+    let mut map = Map { style: crate::Style::Schematic, ..Default::default() };
+    map.labels.push(crate::model::Label { font_scale: Some(1.25), ..Default::default() });
+    for (i, name) in ["珠江前航道", "珠江西航道", "珠江黄埔航道分叉", "珠江西航道支叉2", "小河支叉3", "River Thames", "River Lee"]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 5. * i as f64;
+        map.water.push(Water {
+            name: name.into(),
+            names: Default::default(),
+            geometry: Geometry::Channel {
+                points: vec![[0., y], [30., y]],
+                width: Width::Wide,
+                source_index: Some(i),
+                trim: None,
+            },
+        });
+    }
+    let layer = render(&map, [40., 6.4, 12., -100., -100., 1300., 1500.], false, str::to_owned, |_, _| true, &mut vec![]);
+    assert_eq!(layer.matches(">珠江</text>").count(), 1);
+    assert!(layer.contains("font-size=\"18.0000\""));
+    assert!(!layer.contains("航道") && !layer.contains("叉"));
+    assert!(layer.contains(">River Thames<") && layer.contains(">River Lee<"));
 }

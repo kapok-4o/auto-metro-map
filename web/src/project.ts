@@ -65,7 +65,7 @@ function readOptions(value: unknown): Options {
   if (typeof dark !== 'boolean') fail('option', 'options.dark')
   const options: Options = { language, text_size, spread, dark }
   if (style !== undefined) {
-    if (style !== 'classic' && style !== 'transit') fail('option', 'options.style')
+    if (style !== 'schematic' && style !== 'classic' && style !== 'transit') fail('option', 'options.style')
     options.style = style
   }
   if (bilingual !== undefined) {

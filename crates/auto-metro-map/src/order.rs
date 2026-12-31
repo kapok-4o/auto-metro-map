@@ -44,7 +44,119 @@ pub fn bundle(graph: &Graph, routed: &Routed) -> Vec<Vec<usize>> {
             }
         }
     }
+    carry_through_crossings(graph, routed, &incidence, &edge_keys, &mut result);
     result
+}
+
+// Edges are stored by node index. At a crossing both halves can point
+// towards the cut, so a common list in storage can mean opposite orders
+// on the page. Orient the entire unmarked run before comparing its ends.
+fn carry_through_crossings(
+    graph: &Graph,
+    routed: &Routed,
+    incidence: &[Vec<usize>],
+    edge_keys: &[Vec<Point>],
+    order: &mut [Vec<usize>],
+) {
+    let mut reversed = vec![None; order.len()];
+    for seed in 0..order.len() {
+        if order[seed].len() < 2
+            || reversed[seed].is_some()
+            || !graph.edges[seed].ends.iter().any(|&n| graph.nodes.get(n).is_some_and(|node| node.station.is_none()))
+        {
+            continue;
+        }
+        let run = oriented_run(graph, incidence, order, seed, &mut reversed);
+        if !run.iter().any(|&e| reversed[e] == Some(true)) {
+            continue;
+        }
+
+        // A split at either end takes precedence over avoiding swaps under
+        // a station. Resolve ties by following the neighbouring lanes.
+        let mut exits = preferences(graph, routed, &run, incidence, edge_keys);
+        for pref in &mut exits {
+            if reversed[pref.edge] == Some(true) {
+                std::mem::swap(&mut pref.left, &mut pref.right);
+            }
+        }
+        let lines = &order[seed];
+        let mut through = Vec::new();
+        for &edge in &run {
+            for (end, &node) in graph.edges[edge].ends.iter().enumerate() {
+                if graph.nodes.get(node).is_none_or(|n| n.station.is_none()) {
+                    continue;
+                }
+                for &other in &incidence[node] {
+                    if run.contains(&other) {
+                        continue;
+                    }
+                    let flip = reversed[edge].unwrap() ^ (graph.edges[other].ends[end] == node);
+                    for (i, &a) in order[other].iter().enumerate().filter(|(_, a)| lines.contains(a)) {
+                        for &b in order[other][i + 1..].iter().filter(|b| lines.contains(b)) {
+                            let (left, right) = if flip { (b, a) } else { (a, b) };
+                            through.push(Preference { edge, left, right });
+                        }
+                    }
+                }
+            }
+        }
+        let mut weights = preference_weights(lines, &exits);
+        for (row, ties) in weights.iter_mut().zip(preference_weights(lines, &through)) {
+            for (weight, tie) in row.iter_mut().zip(ties) {
+                *weight = *weight * (through.len() + 1) + tie;
+            }
+        }
+        let selected = weighted_order(lines, &weights);
+        for edge in run {
+            order[edge].clone_from(&selected);
+            if reversed[edge].unwrap() {
+                order[edge].reverse();
+            }
+        }
+    }
+}
+
+// Follow the same bundle through unmarked nodes and local stops where
+// the painter must carry an express lane through without a visible seam.
+fn oriented_run(
+    graph: &Graph,
+    incidence: &[Vec<usize>],
+    order: &[Vec<usize>],
+    seed: usize,
+    reversed: &mut [Option<bool>],
+) -> Vec<usize> {
+    let lines = &order[seed];
+    let mut run = vec![seed];
+    reversed[seed] = Some(false);
+    let mut i = 0;
+    while i < run.len() {
+        let edge = run[i];
+        i += 1;
+        for (end, &node) in graph.edges[edge].ends.iter().enumerate() {
+            let Some(stop) = graph.nodes.get(node) else { continue };
+            if stop.station.is_some() && lines.iter().all(|l| stop.lines.contains(l)) {
+                continue;
+            }
+            // All edges with this service set inherited the same component
+            // order. Other tracks merely cross this one.
+            let mut matches = incidence[node].iter().copied().filter(|&e| e != edge && order[e] == *lines);
+            let Some(mut next) = matches.next() else { continue };
+            if matches.next().is_some() {
+                // Two branches of the same bundle can cross one another.
+                let Some(other) = graph.straight_on(node, edge, lines[0]) else { continue };
+                if order[other] != *lines {
+                    continue;
+                }
+                next = other;
+            }
+            if reversed[next].is_none() {
+                let same_end = graph.edges[next].ends[end] == node;
+                reversed[next] = Some(reversed[edge].unwrap() ^ same_end);
+                run.push(next);
+            }
+        }
+    }
+    run
 }
 
 /// Counts pairwise line crossings caused by the supplied bundle orders.
@@ -88,13 +200,15 @@ fn canonical_order(graph: &Graph, line_keys: &[LineSignature]) -> Vec<Vec<usize>
 }
 
 fn select_order(lines: &[usize], preferences: &[Preference]) -> Vec<usize> {
-    let mut local_lines: Vec<usize> = (0..lines.len()).collect();
-    let weights = preference_weights(lines, preferences);
-    if lines.len() <= EXACT_LIMIT {
-        return exact_order(lines, &weights);
-    }
+    weighted_order(lines, &preference_weights(lines, preferences))
+}
 
-    improve_order(&mut local_lines, &weights);
+fn weighted_order(lines: &[usize], weights: &[Vec<usize>]) -> Vec<usize> {
+    if lines.len() <= EXACT_LIMIT {
+        return exact_order(lines, weights);
+    }
+    let mut local_lines: Vec<usize> = (0..lines.len()).collect();
+    improve_order(&mut local_lines, weights);
     local_lines.into_iter().map(|local| lines[local]).collect()
 }
 

@@ -9,8 +9,10 @@ which drawings leave enough room for every name.
 |---|---|---|
 | Graph | `graph` | which tracks are shared, where lines cross without a station |
 | Shape | `shape` | rings, straight trunk lines, a wider centre |
+| Frame | `skeleton`, `route::skeleton` | which transfer corridors to align with the ring and each other |
 | Route | `route` | the grid position of every station and the course of every track |
 | Space | `space` | how long each track is, so that names fit and stations are evenly spaced |
+| Fold | `space::fold` | which long terminal arms can use spare room at the edge of the sheet |
 | Order | `order` | which line runs left of which on shared track |
 | Labels | `label` | where every name goes |
 | Drawing | `svg` | colours, corners, station markers |
@@ -65,6 +67,30 @@ and keep names on the same side along straight track. Missing names
 reduce coverage. A wrong name violates the hard rules. Keep lane order
 stable and walking transfers short.
 
+### Parallel track order
+
+Parallel services keep their relative order between stations. Trace both
+lines in the same direction, including through bends and unmarked cuts.
+A reversed edge in the data must not make the lines swap sides on paper.
+At a junction, the order also depends on the branches each service takes.
+
+At a crossing the graph cuts both routes into edges. Each edge lists
+services from left to right when looking from its first node to its last.
+Two edges pointing into the same cut therefore need opposite stored
+lists. Follow equal service sets through unmarked cuts, recording the
+direction of each piece. Continue through a local stop if the painter
+must carry a bypassing service straight through. A change of membership
+or a station serving the whole bundle ends the run.
+
+For a run that reverses, express both ends' exit preferences in one
+direction. Give a single branch crossing more weight than all possible
+changes of order under the adjacent station markers combined. For up to
+eight lines the subset search minimizes that cost exactly. Larger runs
+use the existing insertion and adjacent-swap search. Write the chosen
+order back in each edge's own direction.
+
+### Additional diagnostics
+
 Two diagnostics leave the score unchanged. `short_bends` counts each
 corner once if either straight arm measures less than half a grid cell
 along the track. Arms end at the next bend or station. A vertex inserted
@@ -76,9 +102,22 @@ itself. Lines sharing one stroke do not multiply the length.
 Placement, measurement and rendering use `text::text_width` for each row and `text::LEADING`
 for the distance between baselines (1.15 times the text size). The rectangle
 extends 0.8 text sizes above the baseline and 0.2 below it. These are
-estimates in grid cells. Each station name row in the SVG has a
-`textLength` matching that width, rounded to a hundredth of a pixel.
+estimates in grid cells. In the default schematic style, station names
+run horizontally or rise 45 degrees to the right (SVG rotation −45°).
+Leave the glyphs at their natural width. When space is tight, change the
+line break, move the name or retry the sheet at a smaller uniform size.
+Classic and Transit set each row's `textLength` to the measured width.
 Glyph outlines still depend on the installed font.
+
+Provisional wrapping helps the spacing search fit long names. A finishing read
+keeps Chinese word groups together and avoids an isolated last word in an
+English name. It tries another break or a nearby legal position at the same
+size. Transfers use bold type at the same size as ordinary stops. Horizontal rows are checked
+after typesetting. Baselines within 60% of the smaller glyph height read as
+one row. The gap between neighbouring ink boxes must be at least the width of
+the larger character, measured as an em for CJK or an uppercase M otherwise.
+If a compact natural drawing still has a tight row, give the entire draft a
+slightly smaller common base size and check every name again.
 
 The report's `label_fill` is the sum of the station name box areas divided
 by the SVG viewBox area, as a fraction. A name box has the width of its
@@ -88,6 +127,59 @@ unchanged. The measurement uses the painted names, including any wrapping
 needed at walking transfers, and includes the legend and margins in the
 page area. Continuations, terminal badges, and river names contribute only
 to the page area.
+
+### Registering the centre
+
+On a natural sheet with the full network, the layout engine tries a
+frame before it places the remaining junctions. The low-level
+`route::lay_out` function still exposes the independent lattice search.
+Requested aspect ratios and cut lines keep their own fits. The engine
+uses only the input network. Run
+`cargo test --locked -p auto-metro-map --lib route::skeleton::tests`
+to check that fixed sides guide the corridors and spacing preserves
+straight trunk segments.
+
+1. Peel terminal branches to find the circuits. The ring fit below gets
+   first choice of positions and bearings. Rank the services by the
+   number of distinct interchanges, including walking connections. A
+   three-way change counts once per service. Break ties by canonical
+   line order. Two services with at least three changes each justify a
+   trial. Take up to four services beyond those already pinned.
+2. Follow each service between forks, trimming the ends beyond the
+   outermost transfers. Try spans of three to ten active junctions,
+   longest first. Reject reversals and transverse ranges over 34% of the
+   axial length. Allow 1.25 cells of transverse spread, or three with
+   walks and a weaker pull. Prefer a fixed junction, then an earlier
+   guide within 0.45 cells of the median, then the median itself.
+   Leave the coordinate along the line free. Port and crossing repairs
+   take precedence until the search settles. Finishing moves protect
+   settled guides and give priority to straight approaches at transfers.
+3. Fit names before accepting the frame. Remember the actual pinned
+   edges and the chains on the selected corridors. Discard a competing
+   frame if spacing rotated or bent one of their straight hops. When
+   coverage ties, require at least 81% of the other sheet's label area
+   fraction, at most three percentage points fewer horizontal labels
+   and no extra label flips. Count a bend at a transfer twice. Neither
+   the combined cost nor the number of turns at transfers may rise.
+   Allow at most half a point of score loss
+   and two units of additional ring error. Keep the longest walk within
+   its previous length or two cells, whichever is greater. Keep the
+   number of walks outside the one-to-two-cell band from rising. One of the
+   score, total turns or turns at transfers must improve. Identical
+   routes need only one fit. Compare the two completed fits, including
+   interval adjustments and a common trial pen. Try
+   local guides only after the ordinary guide fails, on networks with
+   walking links, four eligible services and over 80 stations.
+4. On fully labelled maps over 80 stops, find disjoint runs of different
+   services at least 4% of the network's short dimension long, with a
+   transfer on at least one run. Hold exact agreements and try up to
+   six more within a cell. Constrain just the shared x or y coordinate
+   in the spacing solver. Keep bearings and ring constraints. Prefer
+   retaining pitches and walk vectors, then retry with displacement
+   alone. Reject a move over 0.65 cells, a segment shortened by over
+   20%, a new crossing fold, a lost protected walk, extra short bends,
+   a hard error, or a loss of over 1% of label area fraction or 0.1
+   points. Test each new pair together with all accepted pairs.
 
 ### Shape, grid and short turns
 
@@ -149,6 +241,68 @@ transfer alignment, station folds and local interval corrections.
 Larger layouts retain the ordinary grid refinement, crossing repair,
 page compression and name-based pitch adjustment. Shape planning and
 free-end bearing checks apply on both sides of the limit.
+
+### Folding the suburbs
+
+First register the transfer frame and set the lengths of its intervals.
+On networks of at least 200 stops, peel ordinary single-service stops
+back from the termini to find the movable outer branches. Transfers,
+walking links, crossings and the part of a fork that joins two fixed
+approaches stay in place. If a crossing begins an arm, use the nearest
+physical station on its approach as the reference for its bearing.
+
+Outer arms compete for room by rotating a suffix or redrawing it with one
+or two octilinear corners. Its terminus must lie within 60 degrees of its
+geographic bearing from the departure station. The folded portion keeps
+its east or west bias when geographic horizontal displacement exceeds
+21% of its length. The search checks the full arm as well as the folded
+portion. It tries an upright row, staggered names above and below the
+rail, wider intervals and, when necessary, a consistently slanted row.
+The full white strip beside unrelated tracks and names includes room for
+the track stroke itself.
+
+Each trial verifies service order, names and clearances. The retained
+page must improve the space available to station names. After choosing
+an arm, spend the space on type while holding the track positions. The
+report includes the number of folded termini, worst bearing deviation,
+and pairs of neighbouring names with less than one character of clearance.
+Compare the reports from these commands to see how folding changes
+the number of folded termini and the area available for labels.
+
+```sh
+cargo run --release --locked --example draw -- examples/london.json folded.svg
+cargo run --release --locked --example draw -- examples/london.json unfolded.svg --no-fold-tails
+```
+
+On a wide sheet the interval solver keeps each signed segment direction
+and gives adjacent symbols and names room on their separating axes.
+A trial is discarded if it stretches a walking link past both its former
+length and two cells. The final type search targets 14 pixels at a page
+width of 2600 pixels, allowing some margin for changes in the page bounds.
+Trials reuse valid baselines and reconsider conflicting names at the same
+size. If a trial fails, the entire sheet keeps the last feasible size.
+Some sheets fall short of the target. The `px` measurement from
+[`name_stats`](#requested-paper-proportions) reports the resulting size.
+
+Folding is on by default. `draw --no-fold-tails` keeps unfolded geometry.
+The search compares envelopes at 4:3, or at `--fold-aspect` when supplied.
+An explicit `--aspect` supplies the sheet shape and takes priority.
+
+### Drawing the sheet
+
+In Classic, services use one pen size, including rings. Parallel colour strokes keep
+that pen size and touch along the straight runs. Ordinary stops use a
+circle. Interchanges have a paper-filled circle with a dark outline. A
+round-ended bar of the same thickness spans contiguous parallel services,
+perpendicular to their heading. It can lie on any of the four line axes.
+
+The [default schematic style](#schematic-drawing) leaves a gap between
+parallel strokes and draws ordinary stops as dots. The heading uses the
+supplied local city name, then the
+English name and data date where provided. Route legends align badges,
+service names and the endpoints of their supplied paths in columns. The
+type scales with the sheet. Reserve room for the legend before adding the
+same outer margin on all four edges of the painted bounds.
 
 For eligible sparse networks without a pinned ring, the natural layout can try
 placing busy junctions first or letting two terminating services approach
@@ -398,12 +552,66 @@ A portrait candidate is limited to a 20 percent increase in the long-hop
 ratio and a 20 percent decrease in centre area relative to the natural
 layout. `quality::measure_paper` also measures a natural drawing.
 
-`Options::label_scales` specifies font multipliers for one, two, and more
-stopping lines. For example, `[1.0, 1.15, 1.3]` gives three sizes, with
-the final tier applying to stops on three or more lines. Multipliers
-must be positive, finite and nondecreasing. An empty list starts all
-stations at the base size and allows automatic enlargement. A configured
-tier must render between 1 and 256 pixels at the default grid scale. `Map::label_coverage` records placed
+Run `cargo run --locked --release --example name_stats -- examples/*.json`
+to print one JSON record per natural sheet. Layout seconds exclude the audit.
+The audit uses the final platform centres and oriented ink rectangles of
+individual rows (0.8 em above the baseline and 0.2 below). Distances use
+the painted service width, lane pitch divided by 1.25. The nearest row
+gives each name's distance. The widest separating gap on the two pairs
+of row axes gives a conservative clearance. `far` lists names beyond
+2.5 widths, and `tight` lists row pairs below half a width. The report
+includes the count rising to the right, all falling names, wrapped count,
+names of three or more rows, and text over walking strokes. The field
+`px` scales the smallest station em by 2600 divided by the SVG width.
+`ratio` compares the largest station em to the smallest. The arrays
+`bad_angle`, `down`, `three` and `walk` give exceptions for inspection.
+`unclear` lists each name with its nearest competing station ID and the
+distances to its owner and competitor in service widths. A tie counts as
+unclear. The geometry report separately checks intervening tracks and
+positions on the unpainted map.
+
+On the natural schematic sheet, try a horizontal baseline or a 45 degree rise to
+the right. Use the same type size and full advances for every station.
+Try word breaks of at most two rows, slide the baseline along an edge,
+and allow a neighbour to change sides. For a narrow wedge, sample the
+near corner of each candidate more finely. Each candidate must keep the
+owner closer than any other station, before and after platform adjustment.
+Allow 0.03 service widths for rounding. Use the rendering scale when
+locating contacts on arcs. Recheck spacing, spelling and hard faults after
+placement. A safe single row keeps its advantage over a closer two-row
+setting. Retry the entire sheet at a common size if necessary.
+
+Before increasing the type on a large sheet, test each name without
+its neighbours. If even that leaves no space, redistribute the lengths
+of nearby track segments while keeping their bearings. Pin every point
+of each service ring and check the ring error again after the move.
+Give the blocked names first choice of the new space. Reject a trial
+with a hard fault, crowded rows or a loss of more than one score point.
+
+On classic maps a transfer can meet several labels at once. When a
+short detour cannot pass, use the same search through visible corners
+as the schematic painter. Reserve each line of a wrapped name separately,
+including its ascender and descender clearance.
+
+Check `bad_angle` and `down` in the `name_stats` output. The
+[SVG checks](style-audit.md) also verify the painted rotations and
+the absence of forced lengths on schematic station names.
+
+An extension reserves each existing row separately and keeps a clear
+sight line to the closest row. This leaves the empty corner next to a
+shorter row available for an approach.
+
+A schematic walk connects the closest points of the two marker spines.
+When the final ink still blocks a straight connection, try a short
+detour. If several rows obstruct the same link, find a path around
+visible corners inside a bounded neighbourhood, preserving both ends. Both strokes of a bent walk stay open and
+unfilled. Only the outline of a platform can form a filled polygon.
+
+The first entry in `Options::label_scales` gives the station size
+multiplier for the entire map. Older tier lists still deserialize. All
+entries must be positive, finite, nondecreasing and render between 1 and
+256 pixels at the default grid scale. An empty list enables automatic
+enlargement. `Map::label_coverage` records placed
 and total station name counts when coverage is incomplete.
 
 ### Enlarging names on the natural sheet
@@ -437,11 +645,9 @@ Keep longer runs first so their shared stops can anchor shorter ones.
 A successful trial supplies the offsets and line breaks for the next
 size. A rejected trial cannot displace those names.
 
-An obstructed ordinary stop can keep its original size when the larger
-text has no position. At most one stop in twenty can use this exception,
-rounded down. Transfers keep the larger type. Han names of four or
-more characters can break near the middle. A long name can try other
-word breaks and a vertical baseline when the usual positions fail.
+Every trial uses a single body size. Reject the trial when a name
+cannot fit. Han names can break at a familiar suffix. Long names can
+try other word breaks after side changes fail.
 
 Choose the trial sizes by station count. A new line break can make a
 larger size fit even when a smaller one fails.
@@ -509,6 +715,183 @@ every short path between two clicks.
 Project the row onto the candidate directions and try a detour past
 either end, checking the adjacent turns, all names and the other hops.
 
+### Schematic drawing
+
+Terminal badge lettering uses at least 90% of the largest station em,
+rounded up to a hundredth of an SVG unit. Keep the former 1.84 lane
+widths as a floor. Measure the short code at that size and reserve the
+full pill before placing another sign. Check the adjusted name rows,
+platform outlines and walking paths. If the forward slot is blocked,
+try a leader and search beside the end at the same size.
+
+See the [station and badge counts for the three drawings](style-audit.md).
+New requests use `schematic`. Untagged saved maps retain Classic. The
+CLI accepts `--style schematic|classic|transit`. The equivalent Rust
+setting is `Options.style`. Render an existing map with a different
+`Map.style` to retain its station positions, ordered lanes and name rows.
+The schematic pass runs after the Classic layout has finished, including
+folding, line cuts and the final choice of name sizes. It reuses the
+terminal sign search and walking tree. Only the painted page size and
+coverage are measured again.
+
+The lane pitch is `Theme.line_width × scale × ink_scale`, with a missing
+ink scale treated as one. One **u** is the pitch divided by 1.25. Each
+route uses a round pen of width 1u, leaving 0.25u between lanes. The
+inside radius is 2.2u where space permits. A shared bend has a common
+centre. Tight corners retain the existing tangent and station limits.
+Adjacent lanes with the same RGB and construction status occupy one slot.
+For m slots, slot j has offset (j − (m − 1)/2) × 1.25u. Each path carries
+its service IDs in `data-line`. The tracks group counts merged courses
+in `data-merged`. An uncovered step is tapered back by three times its
+offset or 2.2u, whichever is larger, capped at 85% of the straight.
+
+Station markers sit on the painted lines. A bend, a taper or a merge
+can move a stroke away from the original grid point. Check each stopping
+service against the final marker, including every service sharing a
+stroke. A bypassing service need not touch the marker.
+
+The initial platform positions come from the unmerged lanes. During
+both measurement and painting, record the merged lanes' actual endpoints
+after tapering and their offset arc midpoints. Keep a platform slide when
+the serving contacts still reach the outline and a contact lies within
+0.3u of its spine. Otherwise translate the existing outline to the centre
+of the stopping contacts. For a circle use the contact nearest that
+centre. Keep the radius, rim width and capsule length unchanged.
+
+- The 0.66u stop dot uses dark ink above relative luminance 0.5.
+- A transfer has diameter 2.2u and a 0.3u rim. The outer stopping lanes
+  define a capsule. For non-collinear lanes expand the convex hull by
+  1.1u. A cluster shorter than 3.25u and wider than 55% of its length
+  uses an enclosing circle.
+- Walks join the nearest pair of platform points. Draw the 1u outlines
+  before all 0.44u cores and station faces. Walks over 12u use 0.46u
+  dots spaced 1u apart. A single-service terminus has a 2u ring in the
+  line colour with a 0.46u stroke. Transfers take precedence.
+- Labels keep their computed sizes, line breaks and rotation, with 1.15
+  line spacing and natural glyph widths. Weight is 500 for ordinary
+  stops and 600 otherwise. The 0.56u stroke behind the text takes the water colour
+  when the final name box intersects a river. Elsewhere it takes the paper colour.
+  Move a horizontal name at most 1.6u on one axis to clear its ring by
+  0.5u. The label follows any change in its serving lanes' mean offset.
+- Light paper and ink are `#f6f4ee` and `#1b2430`. Dark paper and type
+  are `#14181f` and `#eceae4`. Dark mode adds a 0.14u edge beneath lines
+  and badges below luminance 0.08. Route colours stay unchanged.
+
+The heading uses the selected local or translated name with the network
+name as fallback. Include the category, distinct English name and supplied
+`data_date` on the second line. The example dates follow the matching
+service counts in `tools/fixes` (`expected.date` or `expected.as_of`).
+Leave missing dates blank. Script selection uses the station text,
+including kana for Japanese. One **v** is 1% of the foreground width.
+The title is 3.6v, subtitle 0.74v and outer margin 2.2v. The bottom key
+starts with four rows, adding rows until the columns fit. Align badge
+and name starts separately in each column. The four station and transfer
+symbols sit on the right. The source credit uses 0.44v below the last row. On a narrow sheet, fit the title, source and single-column key to the
+foreground width. Only an explicitly requested side key adds width. An explicit paper ratio
+may add whitespace around the whole sheet.
+
+### Walking transfers
+
+Prefer a straight link between the two station outlines, even when the
+bearing differs from the grid. A bend is a fallback for an obstruction.
+Check the final stroke against the names and platforms on both sides.
+
+After folding and opening slots for names, use the projected station
+coordinates in metres. Tighten before changing to style-specific type. A separation of at most 300 m calls for a station
+gap of at most 6u, and up to 600 m calls for 12u. For each of the four
+axes, move both ends towards one another. Carry a non-parallel rail
+segment with its station and spend only the available clearance along a
+parallel segment. Keep all vertices of each service cycle fixed, including
+cycles formed by multiple paths. Stop a move at a fixed vertex, another
+platform, or a clearance limit. Try smaller movements when the geometry,
+names or score would suffer. Retain the old layout when none passes.
+The caps are layout goals, not permission to change the topology.
+
+Use the shortest spanning forest on the supplied pairs, after reserving
+explicitly protected pairs and same-station connectors. Keep the full
+set of walking pairs in the SVG description, including omitted sides of
+triangles. Internal connectors do not count as walking transfers.
+
+Join the nearest platform faces directly at any bearing, clipping the
+stroke to the two rims. Only a crossing of an unrelated service or a
+collision with a label row or another marker allows an elbow. Search
+for the shortest clear two-leg route with the same endpoints, an interior
+angle of at least 90 degrees and length at most 1.3 times the direct
+distance. Check both limits again after SVG rounding. If no candidate
+fits, retain the straight stroke. Both passes use open paths with no fill.
+The final typesetter tries moving a neighbouring name and checks the
+painted paths before accepting a crowded placement. If a name still
+blocks the walk, retry the sheet with a smaller uniform type size,
+keeping the normal glyph proportions.
+
+Run `cargo run --locked --release --example walks -- examples tmp/walks`
+to rank the twenty longest walks and save one JSON report and SVG per
+city. The report distinguishes painted path length from station gap in
+route widths. Points are in SVG coordinates. Count a line once per walk
+when its centreline crosses the path and it serves neither endpoint.
+Count each touched station name once across all its rows. Signed edge
+errors are in route widths, positive for a detached endpoint. Angles
+are the smaller angles in degrees to the serving lanes at each marker.
+The median averages the two middle observations for an even count.
+The 90th percentile takes rank `ceil(0.9 × count)` in ascending order.
+Layout seconds exclude rendering the saved SVG and measuring walks.
+
+### Midline numbers
+
+On long lines, repeat the route code where a rider would otherwise
+have to follow the line a long way to find a sign. Short lines and
+well-covered stretches keep their existing signs. The extra badges
+are enabled by default in all three styles. Use
+`svg::RenderOptions::default().with_midline_badges(false)` or set
+`midline_badges` to false in the extended options or browser render
+request to hide them. The signs appear in
+`g#wayfinding`. Each has a service ID, an accessible route code and
+the same colour, lettering and shape as a normal terminus at 80% size.
+The four entries in the symbol key stay the same with or without route numbers.
+
+Measure in units of the printed stroke, excluding the space between
+lanes. Record paths after lane offsets, merges, tapers and rounding to
+hundredths of a pixel. A path contributes its length to each service it
+carries. Join paths only at their original course endpoints. A branch
+can reach a number by either route through its junction. A crossing
+alone never creates a shortcut. Use minor arc lengths for bends and
+chords padded by their sag for collision tests.
+
+A terminal counts at the junction only if its sign was painted.
+Project each new badge centre onto its straight. Propagate distances
+from those sources through the service graph. On a source-free interval
+of length L with nearest distances a and b at its ends, the maximum is
+(a + L + b) / 2. A component without a sign has infinite distance,
+reported as JSON null. This includes unsigned rings in the baseline.
+
+Leave services up to 90 widths long and services already within 90
+untouched. Try both sides of straights in the finished drawing, keeping
+the full projected span clear of stops. Test the printed rectangle
+against station markers, rotated name rows, transfer links, arrows,
+river labels, the key and earlier badges. Keep an edge gap of 0.4 to
+1 width from the serving stroke and at least 1.5 from other strokes.
+Prefer matching positions across parallel lanes. Number a single
+merged stroke in service order along the straight. Skip an inner lane
+if both sides are blocked. Never reroute or typeset a name to make room.
+
+Add one sign at a time, revisiting its position as others are added.
+Stop at a maximum distance of 90, three additions or no improvement.
+Prefer covering unsigned components and reducing excess distance first.
+Compare service colours in D65 CIE Lab using CIE76 ΔE < 25. Record
+each pair's nearest crossing or parallel overlap midpoint. For equal
+gaps, use the worse baseline coverage and hold the location fixed.
+For crossings and parallels within six widths, favour signs within 30
+widths along each route. The coverage count uses 90 on both services.
+
+Run `cargo run --locked --release --example wayfinding -- examples` for
+one JSON object per city with all service and pair measurements.
+Pass `--maps` before a directory of saved layouts to skip routing.
+Encounter points are SVG coordinates. An absent encounter means no
+crossing or overlapping parallel projection. Compare the [three example
+drawings](wayfinding.md) or run
+`cargo test --locked -p auto-metro-map --lib svg::wayfinding::tests`
+to check placement on straights, branches and shared tracks.
+
 ### Transit drawing
 
 At a crowded terminus, try the continuation of the line and a short
@@ -517,9 +900,8 @@ quarter-height steps. The last offset adds 6 badge heights to the
 initial clearance. Stop when the next offset cannot improve the best
 score. Each slot must clear painted rails, names and occupied boxes.
 
-The web editor opens with the transit style. Pass `Options::transit()` or
-`--style transit` to request it elsewhere. Missing style fields mean
-`classic` in both requests and saved maps. Set `--style classic` or choose
+Pass `Options::transit()` or `--style transit` to request this older
+typesetting. Set `--style classic` or choose
 Classic in the editor to get the original drawing for the same input.
 
 Keep the route search independent of the pen. Choose the sheet and the
@@ -529,44 +911,47 @@ including both ends of a walking transfer. Try horizontal type first,
 on one line or two. For a short name, try sliding the single line before
 accepting a break. Split at a word boundary or a familiar suffix where
 possible. An unbroken name of four or more Han characters can also split
-near the middle. Try all permitted sizes horizontally before tilting a
-name. Revisit tilted interchanges once their neighbours have moved.
+near the middle. Try horizontal alternatives before tilting a name. Revisit tilted interchanges once their neighbours have moved.
 Ordinary stops keep the original preference for their side and angle.
 Explicit user scales take precedence over the standard type sizes.
 
 One unit **u** is the requested text size, normally 0.30 grid cells or
-12 pixels at 40 pixels per cell. The lane pitch **p** is 2u/3, limited to
-0.16–0.24 cells at the extremes of the text slider. At a tight bend all
-lanes narrow together so the inside radius stays positive.
+12 pixels at 40 pixels per cell. The pen width **p** is 0.16 cells in
+Classic and 2u/3 in Transit, limited to 0.16–0.24 cells. A drawing's pen
+scale applies to both styles. Shared straight tracks place their lane
+centres one pen apart. At a tight bend the centres taper closer together
+to preserve the inside radius, with the same width of ink throughout.
 
 | Feature | Size |
 | --- | --- |
-| Single line | p |
-| Parallel lanes | 0.82p ink and 0.18p clear between lanes |
-| Crossing | Paper-coloured backing extends 0.24p past the bundle on each side |
-| Through stop | Outer radius 0.64p |
-| Terminus | Outer radius 0.90p and a route badge |
-| Interchange | Outer radius p, or a capsule spanning the stopping lanes |
-| Ordinary name | 1.20u regular |
-| Interchange name | 1.44u bold |
-| Tight space | Step down through the ordinary size to 0.90u, retaining weight |
+| Single line | p, including rings |
+| Parallel lanes | p per lane, touching on straight track |
+| Crossing | Paper-coloured backing extends 0.24p past the Transit bundle on each side |
+| Ordinary stop or terminus | Circle with 0.62p outer radius, with a route badge at termini when it fits |
+| Interchange | Circle with 0.88p outer radius, or a capsule of the same thickness across consecutive stopping lanes |
+| Ordinary name | Common station size, regular |
+| Interchange name | Common station size, bold |
 | Walking connection | 0.40p dotted line over a 0.82p strip of paper |
 | Water | 2.60p under the network |
 
-A single shared symbol or a chain of circles with solid, outlined links
-means a change in the same station. A dotted walk joins distinct platforms. A through service splits the white platform
-into islands so its coloured lane remains visible. At a crossing the
-upper course paints its clearance before its colour. Only stopping lanes
-get a marker. Test names against the outside lanes and curved corners,
-including the sag between the chords used to bound each arc.
+The same pen applies to the full route, including the approaches to a
+shared bundle. A low-contrast colour may have an inset edge within its
+pen. Compare the uniform pen with rings drawn at 1.125p on the same
+layout. The uniform pen keeps the ring legible by shape and leaves other
+services equally clear at interchanges.
 
-Follow each service along the painted lane. Try a repeat badge about
-every 54u, or 74u for names longer than three characters. Slide along a
-straight or use its other side. Leave out a repeat if the available
-space is occupied. Reserve the terminus badges first, including a
-side position for a branch ending in a crowded interchange. These
-checks use the rotated rows of the names. A repeat cannot enlarge
-the sheet.
+A single shared symbol or a chain of circles with solid, outlined links
+means a change in the same station. A dotted walk joins distinct platforms.
+Markers have white interiors and dark outlines. A capsule lies perpendicular
+to a stopping track's straight approach and takes one of the four octilinear
+axes. A through service splits the platform into separate marks so its colour
+remains visible. At a crossing the upper course paints its clearance before
+its colour. Test names against the outside lanes and curved corners, including
+the sag between the chords used to bound each arc.
+
+The historical Transit renderer repeats numbers about every 54u, or
+74u for names longer than three characters. This behaviour remains
+available with midline numbers disabled.
 
 Group the title, sorted route key and attribution in one panel. Use the
 corner with the greatest clearance, then a free interior rectangle if
@@ -590,13 +975,12 @@ or white on dark paper in sixteenths, stopping at the first shade that
 meets 3:1. Each edge takes 1/16 of the lane width. The middle 7/8 keeps
 the original colour and the gap between parallel lanes stays at 0.18p.
 
-With the extended fixtures installed, check both themes by service ID
-in the rendered SVG with
-`METRO_FIXTURES="$PWD/world" cargo test --locked -p auto-metro-map --lib route_colors_match_extended_inputs -- --ignored`.
-The test uses the four bundled examples and 163 additional networks
-from the fixture directory.
+Run `cargo test --locked -p auto-metro-map --lib transit_names_fit_both_sides_of_a_transfer`
+to check the service colours in both themes on London and Vienna.
 
-Single-language labels remain the default. With `bilingual` enabled, a
+Single-language labels remain the default. The `draw` example takes
+`--bilingual en` to append an English translation to each main name
+before line breaking. With the browser's `bilingual` option enabled, a
 Chinese station with an English translation uses the main name over
 `names.en`. The English size is 67% of the main size, in regular weight.
 The second baseline is 1.15 main em below the first. Give long translations
@@ -691,18 +1075,49 @@ The map's `added` flags have no authority. A through crossing between
 distinct services involving a preview-only course is reported under
 `added_crossings`. Original tracks, including bundles that carry an
 original service, still need a real crossing with each other. Self-crossings,
-tangencies and overlaps retain their usual checks. Adding a line should
-leave the original drawing in place. `grow::add_line_with_report` returns
-the preview level and blockages. Level 5 can include conflicts.
-New names use their configured tiers. The growth report lists existing
-stations in `pending_label_tiers` when their font changes at the next
-full layout.
+tangencies and overlaps retain their usual checks.
+
+When adding a line, keep the existing station names in place, including
+their angles, line breaks and sizes. Route around the occupied rows and
+place only the new names. The preview tests compare the original labels
+with the same entries in the extended map.
+
+`grow::add_line_with_report` returns
+the preview level and blockages. Check returning strokes at the fitted
+pen width. If every course for a section with new stops is blocked,
+try going around the entire row of names before inserting the stops.
+Fixed clicks keep their two-sided repair pass. Level 5 can still
+include conflicts.
+New names inherit the type size of the existing drawing. The legacy
+`pending_label_tiers` list stays empty.
+After a paper change, replay can use the first relaxed routing level if
+each projected free stop stays at its exact position. The saved anchors,
+intervals and drawing bounds are still checked.
 
 ### Checking changes
 
+From the repository root, run the checks below against the bundled
+networks. The first prints one JSON record per input with the quality
+report, station names, walks, badge coverage and SVG. The second checks
+the actual marker positions, name clearances and transfer paths on
+small maps. The third verifies that previewing parallel service leaves
+the existing drawing in place.
+
+```sh
+cargo run --release --locked --example name_stats -- --audit examples/*.json
+cargo test --locked -p auto-metro-map --lib svg::schematic::tests
+cargo test --locked -p auto-metro-map --lib adds_a_parallel_line_without_mutating_old_content
+```
+
+In the report, check `hard_violations`, `labelled` and `stations` together.
+Compare the SVG with the [three sample drawings](style-audit.md).
+Use `cargo test --locked --test local_layout` for small cases covering
+right angles, turns on shared track, station spacing and walking links.
+
 The native and browser tests compare the complete serialized map and
-the SVG in both styles for Chengdu, London, Vienna and `tiny`. All four
-examples are required. The comparisons include water and walking links. Repeated and concurrent layouts must produce identical
+SVG in Classic, Transit and Schematic for Chengdu, London, Vienna and
+`tiny`. All four examples are required. The comparisons include water
+and walking links. Repeated and concurrent layouts must produce identical
 bytes, as must reordering the station, line, path and walking-link
 lists. The sequence of stops within each path is significant.
 
@@ -716,9 +1131,7 @@ for a drawing with zero bends.
 Run `cargo test --release --locked -p auto-metro-map --test determinism paper_layouts -- --ignored --nocapture`
 for the paper matrix. It measures layout and SVG rendering, and checks
 the serialized map and SVG after small coordinate changes, input
-reordering and concurrent layout. The boundary cases for the extended
-city fixtures run in the ignored `rounding_boundary_quality` test with
-`METRO_FIXTURES` pointing to their directory.
+reordering and concurrent layout on Chengdu, London and Vienna.
 
 `report` records spread, text size and language. Only matching settings
 enter the regression ranking. A missing setting remains unknown, including
@@ -736,6 +1149,9 @@ fold has a free exit in cyclic order before collecting nearby tracks.
 Repair keeps the costs of illegal moves. The spacing sweep breaks ties
 by input index to preserve the order of floating-point operations.
 Label placement indexes markers and track bounds by horizontal position.
+Rejoining tracks at unmarked crossings checks for a common endpoint
+before comparing services. Paper fitting reuses a page measurement until
+its geometry, labels or legend change.
 
 On sparse natural layouts, the optional second projection competes
 with local page compression. If walking links number at least 4.5% of
@@ -744,9 +1160,19 @@ page covered by names by more than 25%, the search skips that projection.
 This heuristic can miss an improvement on other networks. Requested
 sheet proportions still use the full projection search.
 
-London, 13 lines and 344 stations, takes about a quarter of a second natively
-on a laptop and roughly twice that in a browser. Adding a line to a finished map
-takes a few milliseconds.
+The two fallback projections depend only on the graph and options. Trunk
+guides share their routes and fitted candidates within one drawing.
+During cooling, a junction remembers the cost difference and fold choices
+for each tried offset. A change to any bucket covering the old or new
+tracks, far exits or walks invalidates nearby proposals. Finishing passes
+skip settled sites until a nearby edit. Random draws keep their order.
+
+For large translations, the spacing sweep follows the first vertex to
+screen out pairs that stay far apart. Exact tests use the original
+coordinates. Sorting the resulting constraints in the original sweep
+order preserves rounding. The solver reuses reduced rows and solves
+independent diagonal anchors once. Label searches reuse buffers across
+angles and discard offsets whose minimum cost cannot win.
 
 ## Data
 
@@ -759,7 +1185,8 @@ operator's.
 ## Water
 
 An optional `water` array on a network describes named features. Each entry
-has a local `name`, translations in `names`, and one of two geometries.
+has a local `name`, translations in `names`, and one of three geometries.
+A `channel` carries a graded geographic survey, as described below.
 A `river` has `kind: "river"` and a centre line in `points`. An `area` has
 `kind: "area"` and a list of `rings` with even-odd fill. Input points are
 [longitude, latitude] in degrees. Map points are in grid cells. Empty water
@@ -785,20 +1212,60 @@ follow a parallel offset, narrowing where stops leave little space.
 A final check rejects a reach if its banks or edge parities disagree.
 The map never moves a station, track or label to accommodate water.
 
-Supply main rivers first. Up to six reaches or rings are drawn. A known
+For hand-selected `river` and `area` geometry, supply main rivers first. Up to six reaches or rings are drawn. A known
 `width_m` below eight metres, short reaches and small slivers are filtered.
 River names use the station language and are placed on straight runs clear
 of track, stops, signs and station names. On long reaches the transit
 style also checks the gaps between the first nine candidate positions.
 The SVG background layer uses
-rounded corners and a stroke 2.6 times the line width. It keeps the bends
+rounded corners and a stroke 3.2u wide in Schematic. The water label
+uses 1.8u type with 0.3em spacing and italic Latin letters. Classic
+and Transit retain the 2.6-pen stroke. It keeps the bends
 between approaches to stations while the river stays inside the foreground
 margin. Remote ends and reaches that detour outside that margin can be
 clipped. The search considers
 the first 32 features, at most 12 rings per area and up to 512 input points
 per line or ring. Simplify longer surveys before layout.
 
-Run `cargo test --release -p auto-metro-map --lib water::tests::city_report -- --ignored --nocapture`
+### Graded channels
+
+The water layer takes its survey points from the input network.
+Each output channel keeps its input index.
+
+The router counts distinct crossing services and nearby stops on each side
+of each survey. The most crossed reach with stops on both banks seeds
+the system. An enclosing through course supplies its tails. Grow the
+trunk at free ends, preferring the same name, and test substantial arms
+that return to that trunk. A heavily crossed feeder needs a surveyed
+continuation upstream and a clear route to the edge.
+
+Search the eight grid directions between successive signed track crossings.
+Reserve the earlier courses. If the main stem cannot reach the edge or
+pass the rounded checks, retry the system on a different grid. At a fork, move the common tip or land on a
+straight part of the parent. Recheck the original stations within 3 km,
+the sequence and direction of crossings, and the quarter-cell clearance
+along parallel tracks. Check the rounded path too. Move straights or
+replace elbows where the circular arcs would cut across track. Open tails
+run two cells past the outermost track and continue to the drawing margin
+when there is room. All water is painted behind the foreground.
+
+A through stroke is 3.2 pen widths and an arm 2.2. In Schematic
+the pen is 1u (lane pitch divided by 1.25) for routing and painting alike. Tangent circular arcs
+have the stroke width as centre-line radius. Light paper uses `#d9e9ee`
+with `#4f7f92` type. Search clear intervals on the longest tangent runs
+first. The text transform records its centre and direction. Schematic
+river type is 1.2 times the station em, independent of channel width.
+Keep the original reach name and source index in the map for bank
+checks. For display, collapse shared Chinese prefixes ending in 江, 河,
+溪 or 川. Omit ungrouped 分叉 and 支叉 annotations. Reserve the title
+once, only after it fits a clear run, so a later reach can supply space.
+
+Run `cargo test --locked -p auto-metro-map --lib water::` to check
+bank preservation, river crossings and clipping on public inputs.
+
+### Hand-selected examples
+
+Run `cargo test --locked --release -p auto-metro-map --lib water::tests::city_report -- --ignored --nocapture`
 to check the example water layers, including any local copies in
 `tools/cache/water-test`. This compares station banks and service hops,
 checks the unchanged foreground and reports seven timings for placement

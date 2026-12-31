@@ -190,13 +190,15 @@ pub extern "C" fn render(input: *mut u8, len: usize) -> *const u8 {
         #[serde(default)]
         dark: bool,
         text_size: Option<f64>,
+        midline_badges: Option<bool>,
     }
     call(input, len, |r: Request| {
         let mut theme = if r.dark { svg::Theme::dark() } else { svg::Theme::light() };
         if let Some(size) = r.text_size {
             theme.text_size = size;
         }
-        Ok(svg::render(&r.map, &theme).into_bytes())
+        let options = svg::RenderOptions::default().with_midline_badges(r.midline_badges.unwrap_or(true));
+        Ok(svg::render_with(&r.map, &theme, &options).into_bytes())
     })
 }
 

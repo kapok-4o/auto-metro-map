@@ -103,3 +103,47 @@ fn disconnected_splits_add_and_bundle_matches_the_best_sample() {
         }
     }
 }
+
+#[test]
+fn a_fourth_line_crossing_three_lanes_does_not_reverse_their_order() {
+    let (mut graph, routed) = tracks(
+        &[[0., 0.], [2., 0.], [1., -1.], [1., 1.], [1., 0.], [3., -1.], [3., 0.], [3., 1.]],
+        &[
+            ([0, 4], &[0, 1, 2]),
+            ([1, 4], &[0, 1, 2]),
+            ([2, 4], &[3]),
+            ([3, 4], &[3]),
+            ([1, 5], &[0]),
+            ([1, 6], &[1]),
+            ([1, 7], &[2]),
+        ],
+    );
+    graph.nodes[4].station = None;
+    let order = bundle(&graph, &routed);
+    assert_eq!(order[0], [0, 1, 2]);
+    assert_eq!(order[1], [2, 1, 0]);
+    assert_eq!(count_crossings(&graph, &routed, &order), 0);
+}
+
+#[test]
+fn the_express_lane_cannot_swap_back_at_a_local_stop_next_to_the_cut() {
+    let (mut graph, routed) = tracks(
+        &[[0., 0.], [1., 0.], [3., 0.], [2., -1.], [2., 1.], [2., 0.], [4., 1.], [4., -1.]],
+        &[
+            ([0, 1], &[0, 1]),
+            ([1, 5], &[0, 1]),
+            ([2, 5], &[0, 1]),
+            ([3, 5], &[2]),
+            ([4, 5], &[2]),
+            ([2, 6], &[0]),
+            ([2, 7], &[1]),
+        ],
+    );
+    graph.nodes[1].lines = vec![0];
+    graph.nodes[5].station = None;
+    let order = bundle(&graph, &routed);
+    assert_eq!(order[0], [1, 0]);
+    assert_eq!(order[0], order[1]);
+    assert_eq!(order[2], [0, 1]);
+    assert_eq!(count_crossings(&graph, &routed, &order), 0);
+}

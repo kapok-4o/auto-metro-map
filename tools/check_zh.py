@@ -42,7 +42,7 @@ def check_example(text):
         raise ValueError("示例需要两个不同的中文站名")
 
     command = ["cargo", "run", "--release", "--example", "draw", "--"]
-    options = ["--style", "transit"]
+    options = ["--style", "schematic"]
     example = command + ["network.json", "map.svg"] + options
     if not any(line.split() == example for line in text.splitlines()):
         raise ValueError(f"缺少两站绘图命令：{' '.join(example)}")

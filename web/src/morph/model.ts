@@ -34,7 +34,7 @@ type WaterName = { name: string; names?: Record<string, string> }
 export type Water = WaterName & ({ kind: 'river'; points: Point[]; width_m?: number } | { kind: 'area'; rings: Point[][] })
 
 export interface Map {
-  style?: 'classic' | 'transit'
+  style?: 'schematic' | 'classic' | 'transit'
   name: string
   attribution: string
   lines: MapLine[]

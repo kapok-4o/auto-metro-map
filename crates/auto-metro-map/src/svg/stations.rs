@@ -7,10 +7,23 @@ pub(super) fn terminal(arms: &[Arm], line: usize) -> bool {
     arms.iter().filter(|arm| arm.lines.contains(&line)).take(2).count() == 1
 }
 
-pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, arms: &[Arm], width: f64) -> Point {
+fn marker_axis([x, y]: Point) -> (Point, i32) {
+    use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
+    if y.abs() <= x.abs() * (SQRT_2 - 1.0) {
+        ([1.0, 0.0], 0)
+    } else if x.abs() <= y.abs() * (SQRT_2 - 1.0) {
+        ([0.0, 1.0], 90)
+    } else if x.is_sign_positive() == y.is_sign_positive() {
+        ([FRAC_1_SQRT_2; 2], 45)
+    } else {
+        ([FRAC_1_SQRT_2, -FRAC_1_SQRT_2], -45)
+    }
+}
+
+pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, arms: &[Arm], width: f64, linked: bool) -> Point {
     let stops = |line: &usize| station.lines.contains(line);
     let end = station.lines.iter().any(|&line| terminal(arms, line));
-    let transfer = station.lines.len() > 1;
+    let transfer = linked || station.lines.len() > 1;
     let class = if end {
         "terminal"
     } else if transfer {
@@ -21,43 +34,22 @@ pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, ar
     let _ = write!(drawing.body, r#"<g class="{class}" data-station="{}">"#, escape(&station.id));
     // Use the widest set of stopping lanes as the platform axis. A passing
     // lane in the middle splits the platform into separate white islands.
-    let main = arms.iter().max_by_key(|a| {
-        let diagonal = a.dir[0].abs().min(a.dir[1].abs()) > 0.1;
-        (a.lines.iter().filter(|l| stops(l)).count(), a.lines.len(), diagonal)
-    });
+    let main = arms.iter().max_by_key(|a| (a.lines.iter().filter(|l| stops(l)).count(), a.lines.len()));
     let mut anchor = None;
-    let modern = drawing.paper_color.is_some();
-    let nominal = if modern {
-        if transfer {
-            1.0
-        } else if end {
-            0.9
-        } else {
-            0.64
-        }
-    } else if end {
-        0.91
-    } else if transfer {
-        0.78
-    } else {
-        0.65
-    };
-    let mut mark = |center: Point, axis: Point, span: f64, radius: f64, cap: f64| {
+    let nominal = width * if transfer { 0.88 } else { 0.62 };
+    let mut mark = |center: Point, normal: Point, span: f64, radius: f64| {
+        let (axis, angle) = marker_axis(normal);
         let (center, radius) = drawing.platform(station, center, axis, span, radius);
         // A walk must end on a painted island, even when the centre of
         // the bundle is a passing lane or the platform has moved.
         if anchor.is_none_or(|p| distance(center, at) < distance(p, at)) {
             anchor = Some(center);
         }
-        let border = radius.min(2.0 * cap) * if modern && transfer { 0.27 } else { 0.34 };
+        let border = radius * 0.32;
         let r = radius - border / 2.0;
         let [x, y] = center.map(Num);
-        if transfer {
-            let angle = Num(crate::math::atan2(axis[1], axis[0]).to_degrees());
-            // Include the border in the measured width. A taller platform
-            // must not stick out beyond the two outer lane edges.
-            let corner = cap.min(radius) - border / 2.0;
-            let half = span / 2.0 + corner;
+        if span > 0.0 {
+            let half = span / 2.0 + r;
             let _ = write!(
                 drawing.body,
                 r#"<rect transform="translate({x} {y}) rotate({angle})" x="{}" y="{}" width="{}" height="{}" rx="{}" stroke-width="{}"/>"#,
@@ -65,63 +57,36 @@ pub(super) fn station(drawing: &mut Drawing, station: &MapStation, at: Point, ar
                 Num(-r),
                 Num(2.0 * half),
                 Num(2.0 * r),
-                Num(corner),
+                Num(r),
                 Num(border)
             );
         } else {
             let _ = write!(drawing.body, r#"<circle cx="{x}" cy="{y}" r="{}" stroke-width="{}"/>"#, Num(r), Num(border));
         }
-        let corner = if transfer { cap.min(radius) } else { radius };
-        let extent = [0, 1].map(|i| span * axis[i].abs() + 2.0 * (corner + (radius - corner) * right(axis)[i].abs()));
+        let extent = axis.map(|x| span * x.abs() + 2.0 * radius);
         drawing.occupied.push(Rect::centered(center, extent));
     };
     if let Some(arm) = main.filter(|a| a.lines.iter().any(stops)) {
         let axis = right(arm.dir);
-        if transfer && arms.iter().all(|a| a.lines.iter().all(stops)) {
-            // A branch can meet the trunk off centre. Project every stopping
-            // lane, including its round end, onto the trunk's local axes.
-            let extent = |dir| {
-                let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-                for a in arms {
-                    for i in 0..a.lines.len() {
-                        let d = dot(delta(a.lane(i), at), dir);
-                        lo = lo.min(d - a.width / 2.0);
-                        hi = hi.max(d + a.width / 2.0);
-                    }
-                }
-                ((lo + hi) / 2.0, hi - lo)
-            };
-            let (x, length) = extent(axis);
-            let (y, depth) = extent(arm.dir);
-            let center = along(along(at, axis, x), arm.dir, y);
-            let cap = if modern { arm.width } else { arm.width / 2.0 };
-            let radius = (nominal * arm.width).max(depth / 2.0);
-            // Coincident single lanes get a compact rounded square.
-            let span = if modern || arm.lines.len() == 1 {
-                (length.max(2.0 * radius) - 2. * cap).max(0.0)
-            } else {
-                (length - arm.width).max(0.0)
-            };
-            mark(center, axis, span, radius, cap);
-        } else {
-            let radius = if arm.lines.iter().all(stops) { nominal * arm.width } else { arm.width * 0.48 };
-            let mut i = 0;
-            while i < arm.lines.len() {
-                if !stops(&arm.lines[i]) {
-                    i += 1;
-                    continue;
-                }
-                let start = i;
-                while i < arm.lines.len() && stops(&arm.lines[i]) {
-                    i += 1;
-                }
-                let span = (i - start - 1) as f64 * arm.width;
-                let center = along(arm.lane(start), axis, span / 2.0);
-                mark(center, axis, span, radius, arm.width / 2.0);
+        // The line between the outer stopping lane centres is the spine of
+        // the capsule. A through lane divides it into separate marks.
+        let mut i = 0;
+        while i < arm.lines.len() {
+            if !stops(&arm.lines[i]) {
+                i += 1;
+                continue;
             }
+            let start = i;
+            while i < arm.lines.len() && stops(&arm.lines[i]) {
+                i += 1;
+            }
+            let span = (i - start - 1) as f64 * arm.width;
+            let center = along(arm.lane(start), axis, span / 2.0);
+            let radius = if start > 0 || i < arm.lines.len() { nominal.min(arm.width * 0.48) } else { nominal };
+            mark(center, right(arm.heading), span, radius);
         }
     } else {
-        mark(at, [1.0, 0.0], 0.0, nominal * width, nominal * width);
+        mark(at, [1.0, 0.0], 0.0, nominal);
     }
     drawing.body.push_str("</g>");
     anchor.unwrap_or(at)

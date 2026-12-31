@@ -87,11 +87,15 @@ export function replayLine(engine: Engine, map: Drawing, line: NewLine, options:
   } catch {
     return failure()
   }
-  if (next.level > line.placement.level) failure()
+  // A new paper shape can need more bends to reach the same blank point.
+  // Allow the first routing relaxation only if every draft remains exact.
+  const extraBends = next.level > line.placement.level
+  if (extraBends && (next.level !== 1 || !points.length)) failure()
+  const tolerance = extraBends ? 1e-7 : 0.5
   const placed = positions(next)
   for (const [i, stop] of stops.entries()) {
     const at = placed.get(stop.id)
-    if (!at || (stop.at && dist(at, stop.at) > 0.5)) failure()
+    if (!at || (stop.at && dist(at, stop.at) > tolerance)) failure()
     if (i > 0 && (stop.at || stops[i - 1].at)) {
       const a = placed.get(stops[i - 1].id)
       const was = line.placement.intervals[i - 1]

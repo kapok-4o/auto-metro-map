@@ -5,8 +5,10 @@ dist
 !/docs/*.svg
 .DS_Store
 /report
-/labs/
+/labs
 /notes/
+/tmp/
+/world/
 /examples/*.json
 !/examples/chengdu.json
 !/examples/london.json

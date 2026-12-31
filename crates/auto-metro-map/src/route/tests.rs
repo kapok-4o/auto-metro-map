@@ -1059,7 +1059,7 @@ fn walking_transfers() {
         };
         let network: Network = serde_json::from_slice(&bytes).unwrap();
         let g = graph::build(&network).unwrap();
-        let options = Options::default();
+        let options = Options { fold_tails: false, ..Options::default() };
         let start = Instant::now();
         let map = crate::lay_out(&network, &options).unwrap();
         let elapsed = start.elapsed();

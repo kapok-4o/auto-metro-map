@@ -1,42 +1,58 @@
 {
   "chengdu": {
     "classic": {
-      "map": "f8baad37a4fad328",
-      "svg": "485ae7aa0dbbbc9f"
+      "map": "290539d69c164eb8",
+      "svg": "045bc5e98a94e5ae"
     },
     "transit": {
-      "map": "41a0fbbb352735e1",
-      "svg": "0dea8f8dfed50024"
+      "map": "15d6a0ee962affa9",
+      "svg": "c536f8bdb286c9aa"
+    },
+    "schematic": {
+      "map": "c131be9bd93a1dd9",
+      "svg": "de2b41ce76578c74"
     }
   },
   "london": {
     "classic": {
-      "map": "23a2322bb209e433",
-      "svg": "c85f881f4c36e17d"
+      "map": "5cffb17b7ce979ff",
+      "svg": "c16f4a01d926f08c"
     },
     "transit": {
-      "map": "ea32d42636cca15f",
-      "svg": "3b4769b16dccb03e"
+      "map": "f1a0d8e6c2d97660",
+      "svg": "40e50a771951da74"
+    },
+    "schematic": {
+      "map": "54ef849d56336495",
+      "svg": "716209b85c56aabc"
     }
   },
   "tiny": {
     "classic": {
-      "map": "eb09405e8a5d4b34",
-      "svg": "002a8c1ed5d1ef72"
+      "map": "010d1de9e4963d2f",
+      "svg": "a3e74c9dc3fd1717"
     },
     "transit": {
-      "map": "468adce7dec9c28b",
-      "svg": "aa09335a5f9c927f"
+      "map": "30357cab1947257f",
+      "svg": "e2cdecdd9b182919"
+    },
+    "schematic": {
+      "map": "22666b33a523e4dd",
+      "svg": "6a1db570f973ffe5"
     }
   },
   "vienna": {
     "classic": {
-      "map": "9bd346f2bc74373b",
-      "svg": "acce7fc3432b2286"
+      "map": "5c9c60776b3ee2a1",
+      "svg": "9de0c399a071d8a9"
     },
     "transit": {
-      "map": "7da795df40f3fc56",
-      "svg": "33562b483d1a4bcc"
+      "map": "42256dfce97b7d65",
+      "svg": "2a14b4dccbd06d3e"
+    },
+    "schematic": {
+      "map": "69ae5db559c1f9af",
+      "svg": "a26adeb5117156cd"
     }
   }
 }

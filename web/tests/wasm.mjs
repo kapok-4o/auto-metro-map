@@ -57,6 +57,17 @@ test('all bundled examples have native and Wasm checksums', () => {
   assert.deepEqual(Object.keys(checksums).sort(), cities)
 })
 
+test('folded London matches the native map and SVG', () => {
+  const network = readFileSync(new URL('london.json', examples), 'utf8')
+  const options = { ...defaults, style: 'classic', fold_aspect_ratio: 4 / 3 }
+  const request = Buffer.from(`{"network":${network},"options":${JSON.stringify(options)}}`)
+  const bytes = requestBytes(instance.exports, 'layout', request)
+  const original = JSON.parse(bytes.toString('utf8'))
+  assert.deepEqual(core.layout(JSON.parse(network), options), original)
+  const svg = checksum(Buffer.from(core.render(original, options)))
+  assert.deepEqual({ map: checksum(bytes), svg }, checksums.london.classic)
+})
+
 function testExample(file, t) {
     const network = load(file)
     const start = performance.now()
@@ -68,7 +79,7 @@ function testExample(file, t) {
     assert.ok(expected, `missing checksum for ${file.slice(0, -5)}`)
     assert.equal(spread, defaults.spread)
     const original = readFileSync(new URL(file, examples), 'utf8')
-    for (const style of ['classic', 'transit']) {
+    for (const style of ['classic', 'transit', 'schematic']) {
       assert.deepEqual(layoutChecksums(instance.exports, original, style), expected[style])
     }
     const options = { ...defaults, spread }
@@ -85,7 +96,7 @@ function testExample(file, t) {
     assert.equal(core.render(morph.frame(1), options), svg)
     assert.doesNotMatch(geoSvg, /NaN|Infinity/)
     const dark = core.render(map, { ...options, dark: true, text_size: 0.5 })
-    assert.match(dark, /fill="#141a24"/)
+    assert.match(dark, /fill="#14181f"/)
     assert.match(dark, /font-size="20"/)
     const stations = new Map(network.stations.map(s => [s.id, s]))
     for (const language of languages) {
@@ -99,8 +110,9 @@ function testExample(file, t) {
     }
     const left = map.stations.reduce((a, b) => a.at[0] <= b.at[0] ? a : b)
     const [x, y] = left.at
+    const outside = [x - 5, y]
     let draft = appendStop(map, newLine(map, 'en'), 'en', left.id, left.at)
-    draft = appendStop(map, draft, 'en', undefined, [x - 3, y])
+    draft = appendStop(map, draft, 'en', undefined, outside)
     const before = performance.now()
     const preview = renderMap(core, network, result, options, draft)
     const added = performance.now() - before
@@ -108,7 +120,7 @@ function testExample(file, t) {
     assert.equal(preview.preview.compromised, preview.preview.level === 5)
     assert.equal(preview.map.lines.length, map.lines.length + 1)
     assert.equal(preview.map.tracks.length, map.tracks.length + 1)
-    assert.deepEqual(preview.map.stations.at(-1).at, [x - 3, y])
+    assert.deepEqual(preview.map.stations.at(-1).at, outside)
     assert.deepEqual(preview.map.stations.slice(0, -1).map(s => s.at), map.stations.map(s => s.at))
     assert.deepEqual(preview.map.tracks.slice(0, map.tracks.length), map.tracks)
     assert.deepEqual(preview.map.labels.slice(0, map.labels.length), map.labels)
@@ -417,4 +429,15 @@ test('split station errors use the selected interface language', () => {
     assert.match(explain(hub, locale), new RegExp(word, 'i'))
     if (locale !== 'en') assert.notEqual(explain(split, locale), explain(split, 'en'), locale)
   }
+})
+
+test('midline numbers can be disabled without changing the map', () => {
+  const input = readFileSync(new URL('london.json', examples), 'utf8')
+  const map = JSON.parse(layoutBytes(instance.exports, input, 'schematic').toString())
+  const enabled = core.render(map, defaults)
+  assert.match(enabled, /<g id="wayfinding">/)
+  assert.equal(enabled, core.render(map, { ...defaults, midline_badges: true }))
+  const original = core.render(map, { ...defaults, midline_badges: false })
+  assert.doesNotMatch(original, /<g id="wayfinding">/)
+  assert.equal(checksum(Buffer.from(original)), '59baaf13e72840de')
 })

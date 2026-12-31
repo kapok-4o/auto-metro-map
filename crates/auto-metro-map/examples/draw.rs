@@ -23,9 +23,12 @@ Usage: draw <network.json> <map.svg> [options]
   --bilingual <code>  Lay out main names followed by translations, e.g. --bilingual en
                       Skip missing, blank or identical translations. Cannot be used with --language.
   --aspect <ratio>    Positive page width/height ratio, e.g. 0.72 for portrait
+  --fold-tails        Fold long outer branches on large maps (default)
+  --no-fold-tails     Keep the natural outer branches
+  --fold-aspect <r>   Try folding outer branches on a sheet with width/height r
   --text-size <size>  Positive text height in grid cells (default 0.3)
   --spread <value>    Unitless fraction from 0 (true distances) to 1 (even spacing), default 0.6
-  --style <style>     classic (default) or transit
+  --style <style>     schematic (default), classic or transit
   --dark              Use dark paper
   --check             Validate input without laying out or writing an SVG
   --json              Print --check diagnostics as stable JSON
@@ -74,6 +77,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                 }
             }
             "--aspect" => options.target_aspect_ratio = Some(positive(&flag, &value()?)?),
+            "--fold-tails" => {
+                options.fold_tails = true;
+                options.fold_aspect_ratio.get_or_insert(4. / 3.);
+            }
+            "--no-fold-tails" => options.fold_tails = false,
+            "--fold-aspect" => options.fold_aspect_ratio = Some(positive(&flag, &value()?)?),
             "--text-size" => options.text_size = positive(&flag, &value()?)?,
             "--spread" => {
                 options.spread = value()?
@@ -84,9 +93,10 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             }
             "--style" => {
                 options.style = match value()?.as_str() {
+                    "schematic" => Style::Schematic,
                     "transit" => Style::Transit,
                     "classic" => Style::Classic,
-                    _ => return Err("--style requires transit or classic".into()),
+                    _ => return Err("--style requires schematic, transit or classic".into()),
                 }
             }
             "--dark" => dark = true,
@@ -135,6 +145,10 @@ fn draw(network: &Network, args: &Args) -> Result<(String, String), Box<dyn Erro
     report["text_size"] = options.text_size.into();
     report["spread"] = options.spread.into();
     report["target_aspect_ratio"] = options.target_aspect_ratio.into();
+    if let Some(ratio) = options.fold_aspect_ratio {
+        report["fold_aspect_ratio"] = ratio.into();
+    }
+    report["fold_tails"] = options.fold_tails.into();
     report["aspect"] = serde_json::to_value(layout.map.aspect)?;
     report["dark"] = args.dark.into();
     report["style"] = serde_json::to_value(options.style)?;
@@ -282,7 +296,7 @@ mod tests {
 
     #[test]
     fn invalid_arguments_fail_before_drawing() {
-        for flag in ["--text-size", "--aspect", "--spread"] {
+        for flag in ["--text-size", "--aspect", "--fold-aspect", "--spread"] {
             for value in ["-1", "NaN", "inf", "1e999", "abc", ""] {
                 assert!(parse_args(&["in", "out", flag, value]).is_err(), "{flag} {value}");
             }
@@ -301,6 +315,17 @@ mod tests {
             assert!(parse_args(&["in", "out", arg]).is_err(), "{arg}");
         }
         assert!(parse_args(&["in", "--dark"]).is_err());
+    }
+
+    #[test]
+    fn fold_aspect_overrides_the_four_by_three_preset() {
+        let ratio = |args: &[&str]| parse_args(args).unwrap().unwrap().options.fold_aspect_ratio;
+        assert_eq!(ratio(&["in", "out"]), None);
+        assert_eq!(ratio(&["in", "out", "--fold-tails"]), Some(4. / 3.));
+        assert_eq!(ratio(&["in", "out", "--fold-aspect", "0.75", "--fold-tails"]), Some(0.75));
+        assert_eq!(ratio(&["in", "out", "--fold-tails", "--fold-aspect", "0.75"]), Some(0.75));
+        assert!(parse_args(&["in", "out"]).unwrap().unwrap().options.fold_tails);
+        assert!(!parse_args(&["in", "out", "--no-fold-tails"]).unwrap().unwrap().options.fold_tails);
     }
 
     #[test]

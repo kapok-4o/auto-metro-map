@@ -3,13 +3,17 @@
   "title": "auto-metro-map network",
   "description": "Extra metadata is allowed. After schema validation, use parseNetwork to check for duplicate IDs within stations and within lines, verify that paths and walking links reference existing stations, and ensure that at least one path connects two distinct stations.",
   "type": "object",
-  "required": ["name", "stations", "lines"],
+  "required": ["stations", "lines"],
   "properties": {
     "name": {
       "description": "Main map title.",
       "$ref": "#/$defs/text"
     },
     "names": { "$ref": "#/$defs/names" },
+    "data_date": {
+      "description": "Date supplied with the input data, printed below the title when present.",
+      "$ref": "#/$defs/text"
+    },
     "attribution": {
       "description": "Data source credit shown next to the map.",
       "$ref": "#/$defs/text"

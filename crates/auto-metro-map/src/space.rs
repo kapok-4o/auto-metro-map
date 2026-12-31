@@ -14,9 +14,11 @@ use crate::{
 use std::{collections::BTreeMap, f64::consts::SQRT_2};
 
 pub(crate) mod compact;
+pub(crate) mod fold;
 mod intervals;
 mod packing;
 pub(crate) mod paper;
+pub(crate) mod rows;
 
 /// Space stops for the requested language and text height.
 pub fn fit(network: &Network, graph: &Graph, routed: &Routed, options: &Options) -> Routed {
@@ -53,7 +55,7 @@ fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-fn bearing(a: Point, b: Point) -> Option<Point> {
+pub(crate) fn bearing(a: Point, b: Point) -> Option<Point> {
     let [x, y] = delta(b, a);
     let length = x.abs().max(y.abs());
     if !length.is_finite() || length < 1e-10 {
@@ -88,8 +90,20 @@ fn distance([a, b]: [usize; 2], [x, y]: Point) -> Row {
     vec![(2 * a, -x), (2 * a + 1, -y), (2 * b, x), (2 * b + 1, y)]
 }
 
-fn value(row: &Row, x: &[f64]) -> f64 {
+fn value(row: &[(usize, f64)], x: &[f64]) -> f64 {
     row.iter().map(|&(i, a)| x[i] * a).sum()
+}
+
+// A reduced coordinate often refers to one free variable. Borrow its
+// terms instead of allocating a copy for every occurrence in a row.
+fn substitute(coords: &[Row], row: &Row) -> Row {
+    let mut sum = BTreeMap::new();
+    for &(i, weight) in row {
+        if weight != 0. {
+            add_to(&mut sum, &coords[i], weight);
+        }
+    }
+    sum.into_iter().filter(|&(_, w)| w.abs() > 1e-12).collect()
 }
 
 struct Basis(Vec<Option<Row>>);
@@ -118,7 +132,7 @@ impl Basis {
         for (i, row) in self.0.into_iter().enumerate() {
             coords.push(match row {
                 None => vec![(i, 1.)],
-                Some(terms) => combine(terms.into_iter().map(|(j, a)| (coords[j].clone(), a))),
+                Some(terms) => substitute(&coords, &terms),
             });
         }
         coords
@@ -141,7 +155,7 @@ struct Problem {
 
 impl Problem {
     fn reduce(&self, row: &Row) -> Row {
-        combine(row.iter().map(|&(i, w)| (self.coords[i].clone(), w)))
+        substitute(&self.coords, row)
     }
 
     fn prefer(&mut self, row: &Row, target: f64, weight: f64) {
@@ -247,9 +261,18 @@ impl Problem {
                 }
             }
         }
-        let factor = Factor::new(matrix, &order)?;
-        let mut z: Vec<_> = self.bounds.iter().map(|(r, m, _)| value(r, initial).max(*m)).collect();
-        let mut dual = vec![0.; z.len()];
+        // Variables absent from every row have only a diagonal anchor.
+        // They never feed a constraint. Solve them once at the end.
+        let mut factor = Factor::new(matrix, &order)?;
+        factor.0.retain(|&(i, _, _)| degree[i] != 0);
+        let mut limits: Vec<_> = self
+            .bounds
+            .iter()
+            .map(|(row, min, target)| {
+                let pull = if *min < 0. { 2. } else { 4. } / PENALTY;
+                (row, *min, 0.9 * target, pull, value(row, initial).max(*min), 0.)
+            })
+            .collect();
         let mut walks: Vec<_> =
             self.walks.iter().map(|walk| (walk.axes.each_ref().map(|row| value(row, initial)), [0.; 2])).collect();
         let mut x = rhs.clone();
@@ -258,8 +281,8 @@ impl Problem {
         let iterations = if self.walks.is_empty() { 140 } else { 100 };
         for _ in 0..iterations {
             x.copy_from_slice(&rhs);
-            for (k, (row, _, _)) in self.bounds.iter().enumerate() {
-                let t = PENALTY * (z[k] - dual[k]);
+            for &(row, _, _, _, z, dual) in &limits {
+                let t = PENALTY * (z - dual);
                 for &(i, a) in row {
                     x[i] += t * a;
                 }
@@ -274,17 +297,16 @@ impl Problem {
             }
             factor.solve(&mut x);
             let mut error = 0_f64;
-            for (k, (row, min, target)) in self.bounds.iter().enumerate() {
+            for (row, min, target, pull, z, dual) in &mut limits {
                 let d = value(row, &x);
-                let trial = 1.6 * d - 0.6 * z[k] + dual[k];
-                error = error.max((d - z[k]).abs());
-                // The linear cost moves the unconstrained minimum toward
-                // the threshold by at most its slope over the penalty.
-                let pull = if *min < 0. { 2. } else { 4. } / PENALTY;
-                let desired = if *target > 0. { trial + (0.9 * *target - trial).clamp(0., pull) } else { trial };
-                z[k] = desired.max(*min);
-                dual[k] = trial - z[k];
-                error = error.max((d - z[k]).abs());
+                let trial = 1.6 * d - 0.6 * *z + *dual;
+                error = error.max((d - *z).abs());
+                // The linear cost pulls toward the threshold by at most
+                // its slope over the penalty.
+                let desired = if *target > 0. { trial + (*target - trial).clamp(0., *pull) } else { trial };
+                *z = desired.max(*min);
+                *dual = trial - *z;
+                error = error.max((d - *z).abs());
             }
             // Project the two components together onto the allowed disk.
             for (walk, (pos, lag)) in self.walks.iter().zip(&mut walks) {
@@ -301,6 +323,11 @@ impl Problem {
             }
             if error < 1e-7 {
                 break;
+            }
+        }
+        for (i, &n) in degree.iter().enumerate() {
+            if n == 0 {
+                x[i] = rhs[i] / 0.0002 - value(&[], &x);
             }
         }
         let mut scale = 1.;
@@ -355,8 +382,9 @@ impl Factor {
 
     fn solve(&self, x: &mut [f64]) {
         for &(i, _, ref col) in &self.0 {
+            let xi = x[i];
             for &(j, a) in col {
-                x[j] -= a * x[i];
+                x[j] -= a * xi;
             }
         }
         for &(i, d, ref col) in self.0.iter().rev() {
@@ -448,17 +476,7 @@ impl Mesh {
     // The corners always share a scale. On a busy, balanced perimeter
     // also preserve the spacing established before fitting names.
     fn rings(&self, mut adj: BTreeMap<usize, Vec<usize>>, basis: &mut Basis, graph: &Graph, slide_crossings: bool) {
-        let mut leaves: Vec<_> = adj.iter().filter_map(|(&v, ns)| (ns.len() < 2).then_some(v)).collect();
-        while let Some(v) = leaves.pop() {
-            for u in adj.remove(&v).unwrap_or_default() {
-                if let Some(ns) = adj.get_mut(&u) {
-                    ns.retain(|&n| n != v);
-                    if ns.len() == 1 {
-                        leaves.push(u);
-                    }
-                }
-            }
-        }
+        crate::skeleton::peel(&mut adj);
         while let Some((&start, _)) = adj.first_key_value() {
             let mut corners = Vec::new();
             let mut outline = Vec::new();
@@ -523,7 +541,7 @@ fn stops(network: &Network, graph: &Graph, options: &Options, crowded: &[usize])
         .nodes
         .iter()
         .map(|node| {
-            let size = options.text_size * options.label_scale(node.lines.len());
+            let size = options.text_size * options.label_scale();
             let width = node
                 .station
                 .and_then(|s| network.stations.get(s))
@@ -635,8 +653,9 @@ fn lengths(mesh: &Mesh, graph: &Graph, stops: &[Stop], size: f64, retry: bool, p
         }
         .max(min);
 
-        problem.bounds.push((problem.reduce(&hop), min, target));
-        problem.prefer(&hop, target, if extra > 0. && !graph.links.is_empty() { 2. } else { 1. });
+        let reduced = problem.reduce(&hop);
+        problem.bounds.push((reduced.clone(), min, target));
+        problem.goals.push((reduced, target, if extra > 0. && !graph.links.is_empty() { 2. } else { 1. }));
         if !retry && ids.len() == 2 && fraction == 1. {
             for i in edge.ends {
                 for (d, other) in &incident[i] {
@@ -760,33 +779,69 @@ fn check_motion(mesh: &Mesh, bodies: &[Body], points: &[Point], problem: &mut Pr
     let mut to = Vec::with_capacity(points.len());
     let mut sweep = Vec::with_capacity(bodies.len());
     let mut bounds = vec![[[0.; 2]; 2]; bodies.len()];
+    let mut relative = Vec::new();
+    let mut shifted = Vec::new();
+    let mut pending = Vec::new();
     for step in 1..=steps {
         let t = step as f64 / steps as f64;
         to.clear();
         to.extend(mesh.points.iter().zip(points).map(|(p, q)| std::array::from_fn(|k| (1. - t) * p[k] + t * q[k])));
-        // Sort only the left edge and body number. Equal edges keep the
-        // input order so constraints still enter the solver in the same order.
-        sweep.clear();
-        for (i, &body) in bodies.iter().enumerate() {
-            bounds[i] = body.bounds(&from, &to);
-            sweep.push((bounds[i][0][0], i));
+        for (slot, body) in bounds.iter_mut().zip(bodies) {
+            *slot = body.bounds(&from, &to);
         }
+        // Large translations can make every swept box overlap. Follow
+        // the first vertex for the broad phase only. Subtracting the same
+        // shift at the end of the step preserves all pairwise gaps.
+        let shift = delta(to[0], from[0]);
+        let moving = shift.iter().any(|x| x.abs() > 2.);
+        let boxes = if moving {
+            shifted.clear();
+            shifted.extend(to.iter().map(|&p| delta(p, shift)));
+            // Round the relative boxes outwards to cover subtraction
+            // and radius rounding even far from the origin.
+            let scale = from.iter().chain(&to).flatten().fold(1_f64, |s, x| s.max(x.abs()));
+            let pad = 32. * f64::EPSILON * scale;
+            relative.clear();
+            relative.extend(bodies.iter().map(|body| Body { radius: body.radius + pad, ..*body }.bounds(&from, &shifted)));
+            &relative
+        } else {
+            &bounds
+        };
+        let order = |u: usize, v: usize| bounds[u][0][0].total_cmp(&bounds[v][0][0]).then(u.cmp(&v));
+        sweep.clear();
+        sweep.extend(boxes.iter().enumerate().map(|(i, b)| (b[0][0], i)));
         sweep.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         for (i, &(_, u)) in sweep.iter().enumerate() {
-            let [lo, hi] = bounds[u];
+            let [lo, hi] = boxes[u];
             for &(left, v) in &sweep[i + 1..] {
                 if left > hi[0] {
                     break;
                 }
-                let [low, high] = bounds[v];
+                let [low, high] = boxes[v];
                 if (low[1] > hi[1]) | (high[1] < lo[1]) {
+                    continue;
+                }
+                // Keep the original sweep's inclusion, orientation and
+                // tie order, including the choice of separating axis.
+                let (u, v) = if moving && order(u, v).is_gt() { (v, u) } else { (u, v) };
+                if moving
+                    && (bounds[v][0][0] > bounds[u][1][0]
+                        || bounds[v][0][1] > bounds[u][1][1]
+                        || bounds[v][1][1] < bounds[u][0][1])
+                {
                     continue;
                 }
                 let (a, b) = (bodies[u], bodies[v]);
                 if let Some(row) = conflict(a, b, &mesh.points, &from, &to, step == steps)? {
-                    problem.require(&row, a.radius + b.radius + 0.005);
+                    pending.push((u, v, row));
                 }
             }
+        }
+        if moving {
+            pending.sort_unstable_by(|a, b| order(a.0, b.0).then_with(|| order(a.1, b.1)));
+        }
+        for (u, v, row) in pending.drain(..) {
+            problem.require(&row, bodies[u].radius + bodies[v].radius + 0.005);
         }
         std::mem::swap(&mut from, &mut to);
     }

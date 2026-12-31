@@ -8,6 +8,18 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt::Write};
 
+mod channel;
+mod ribbon;
+mod system;
+
+/// Cartographic weight for a centre line without a surveyed width.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Width {
+    Narrow,
+    Wide,
+}
+
 /// Coordinates are [longitude, latitude] on input and grid cells on output.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Water {
@@ -26,6 +38,17 @@ pub enum Geometry {
         /// Optional surveyed channel width. Omit for a main stem of unknown width.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width_m: Option<f64>,
+    },
+    /// A graded, unsimplified OSM centre line.
+    Channel {
+        points: Vec<Point>,
+        width: Width,
+        /// Map output only. Names can repeat and an earlier reach can be omitted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_index: Option<usize>,
+        /// Number of downstream segments omitted after an unsuccessful full fit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trim: Option<usize>,
     },
     Area {
         rings: Vec<Vec<Point>>,
@@ -821,11 +844,17 @@ pub fn place(network: &Network, graph: &Graph, map: &Map, options: &Options) -> 
     let mut result = Vec::new();
     let mut budget = LIMIT;
     let mut earlier = Vec::new();
-    for item in network.water.iter().take(32) {
-        if budget == 0 {
-            break;
+    let pen = channel_pen(0.16 * map.pen_scale(), options.style);
+    let mut channels = system::route(&frame, &network.water, pen);
+    for (index, item) in network.water.iter().take(32).enumerate() {
+        if budget == 0 && !matches!(item.geometry, Geometry::Channel { .. }) {
+            continue;
         }
         let geometry = match &item.geometry {
+            Geometry::Channel { .. } => {
+                let Some(channel) = channels.remove(&index) else { continue };
+                channel
+            }
             Geometry::River { points, width_m } => {
                 if width_m.is_some_and(|w| !w.is_finite() || w < 8.) {
                     continue;
@@ -948,17 +977,80 @@ fn draw_path(d: &mut String, line: &[Point], scale: f64, closed: bool) {
     }
 }
 
+fn channel_pen(pitch: f64, style: crate::Style) -> f64 {
+    if style == crate::Style::Schematic {
+        pitch / 1.25
+    } else {
+        pitch
+    }
+}
+
+pub(crate) fn palette(dark: bool) -> (&'static str, &'static str) {
+    if dark {
+        ("#1d3442", "#8fbccd")
+    } else {
+        ("#d9e9ee", "#4f7f92")
+    }
+}
+
+// Test the final, marker-adjusted name against the rounded river, in map cells.
+pub(crate) fn river_bands(map: &Map, unit: f64) -> Vec<(Vec<Point>, f64)> {
+    map.water
+        .iter()
+        .filter_map(|feature| {
+            let (points, band) = match &feature.geometry {
+                Geometry::Channel { points, width, .. } => (points, unit * width.factor()),
+                Geometry::River { points, .. } => (points, unit * Width::Wide.factor()),
+                Geometry::Area { .. } => return None,
+            };
+            let path =
+                if points.len() < 2 { return None } else { ribbon::sample(points, band).unwrap_or_else(|| points.clone()) };
+            Some((path, band * 0.5))
+        })
+        .collect()
+}
+
+// Survey reaches retain their source names and indices for bank checks.
+// Only abbreviate at the end of a shared river name. A common word like
+// "River" or a partial place name does not identify the same waterway.
+fn river_title<'a>(name: &'a str, water: &[Water]) -> &'a str {
+    let name = name.trim();
+    for (i, ch) in name.char_indices().skip(1) {
+        if !matches!(ch, '江' | '河' | '溪' | '川') {
+            continue;
+        }
+        let head = &name[..i + ch.len_utf8()];
+        if water.iter().any(|other| {
+            other.name.trim() != name && other.name.trim().starts_with(head) && !matches!(other.geometry, Geometry::Area { .. })
+        }) {
+            return head;
+        }
+    }
+    if name.contains("分叉") || name.contains("支叉") {
+        ""
+    } else {
+        name
+    }
+}
+
 pub(crate) fn render(
     map: &Map,
     [scale, width, size, left, top, right, bottom]: [f64; 7],
     dark: bool,
     escape: fn(&str) -> String,
     clear: impl Fn(Point, Point) -> bool,
+    used: &mut Vec<(Point, Point)>,
 ) -> String {
     if map.water.is_empty() {
         return String::new();
     }
-    let (color, ink) = if map.style == crate::Style::Transit {
+    let schematic = map.style == crate::Style::Schematic;
+    let u = width / 1.25;
+    let cap = if schematic { "round" } else { "butt" };
+    let band = if schematic { 3.2 * u } else { width * 2.6 };
+    let (color, ink) = if schematic {
+        palette(dark)
+    } else if map.style == crate::Style::Transit {
         if dark {
             ("#213f54", "#a5d4e8")
         } else {
@@ -972,15 +1064,15 @@ pub(crate) fn render(
     // Clip the painted strokes and filled rings together. The full paths
     // remain available for bank and crossing checks in grid coordinates.
     let mut out = format!(
-        r#"<g id="water" clip-path="url(#water-clip)" stroke-linecap="butt" stroke-linejoin="round"><clipPath id="water-clip"><rect x="{left:.3}" y="{top:.3}" width="{:.3}" height="{:.3}"/></clipPath>"#,
+        r#"<g id="water" clip-path="url(#water-clip)" stroke-linecap="{cap}" stroke-linejoin="round"><clipPath id="water-clip"><rect x="{left:.3}" y="{top:.3}" width="{:.3}" height="{:.3}"/></clipPath>"#,
         right - left,
         bottom - top
     );
     let mut labels = String::new();
-    let mut used = Vec::<(Point, Point)>::new();
     let mut named = Vec::new();
-    let size = size * 0.78;
+    let size = if schematic { 1.2 * map.labels.first().map_or(size, |l| l.size(size)) } else { size * 0.78 };
     for feature in &map.water {
+        let title = river_title(&feature.name, &map.water);
         let mut d = String::new();
         match &feature.geometry {
             Geometry::Area { rings } => {
@@ -989,20 +1081,106 @@ pub(crate) fn render(
                 }
                 let _ = write!(out, r#"<path fill="{color}" fill-rule="evenodd" d="{d}"/>"#);
             }
+            Geometry::Channel { points, width: grade, source_index, .. } => {
+                let band = channel_pen(width, map.style) * grade.factor();
+                let mut line = points.clone();
+                if line.len() < 2 {
+                    continue;
+                }
+                for i in [0, line.len() - 1] {
+                    let p = line[i];
+                    let v = ribbon::unit(sub(p, line[if i == 0 { 1 } else { i - 1 }]));
+                    if !(0..2).any(|j| {
+                        v[j].abs() > 1e-8
+                            && map.tracks.iter().flat_map(|t| &t.points).all(|q| (p[j] - q[j]) * v[j].signum() >= 2. - 1e-7)
+                    }) {
+                        continue;
+                    }
+                    let a = mul(p, scale);
+                    let t = (0..2)
+                        .filter(|&j| v[j].abs() > 1e-8)
+                        .map(|j| {
+                            let edge = if v[j] > 0. { [right, bottom] } else { [left, top] };
+                            (edge[j] - a[j]) / v[j]
+                        })
+                        .fold(f64::INFINITY, f64::min);
+                    let b = add(a, mul(v, t));
+                    if t > 0. && clear(a, b) {
+                        line[i] = mul(b, 1. / scale)
+                    }
+                }
+                let Some(mut runs) = ribbon::paint(&mut d, &line, scale, band) else { continue };
+                let (color, ink) = if dark { (color, ink) } else { palette(false) };
+                let index = source_index.unwrap_or_default();
+                let _ = write!(
+                    out,
+                    r#"<path data-source="{index}" fill="none" stroke="{color}" stroke-width="{band:.5}" stroke-linecap="round" d="{d}"/>"#
+                );
+                if matches!(grade, Width::Narrow) || title.trim().is_empty() || named.contains(&title) {
+                    continue;
+                }
+                let size = if schematic { size } else { size.min(band * 0.56) };
+                let spacing = 0.34 * size;
+                let span = text_width(title, size) + spacing * title.chars().count() as f64;
+                runs.sort_by(|[a, b], [c, d]| distance(*c, *d).total_cmp(&distance(*a, *b)));
+                'runs: for [mut a, mut b] in runs {
+                    if a[0] > b[0] + 1e-7 || ((a[0] - b[0]).abs() < 1e-7 && a[1] < b[1]) {
+                        std::mem::swap(&mut a, &mut b)
+                    }
+                    let room = distance(a, b) - span - 2. * size;
+                    if room < 0. {
+                        continue;
+                    }
+                    let u = ribbon::unit(sub(b, a));
+                    let half = [u[0].abs() * span + u[1].abs() * size * 1.5, u[1].abs() * span + u[0].abs() * size * 1.5]
+                        .map(|x| x * 0.5);
+                    for j in 0..=64 {
+                        let center = add(
+                            mul(add(a, b), 0.5),
+                            mul(u, room * f64::from((j + 1) / 2) / 64. * if j % 2 == 0 { 1. } else { -1. }),
+                        );
+                        let (lo, hi) = (sub(center, half), add(center, half));
+                        if lo[0] < left
+                            || lo[1] < top
+                            || hi[0] > right
+                            || hi[1] > bottom
+                            || !clear(lo, hi)
+                            || used.iter().any(|(p, q)| (0..2).all(|k| lo[k] < q[k] && hi[k] > p[k]))
+                        {
+                            continue;
+                        }
+                        let angle = crate::math::atan2(u[1], u[0]).to_degrees();
+                        let [x, y] = center;
+                        let _ = write!(
+                            labels,
+                            r#"<text data-source="{index}" transform="translate({x:.5} {y:.5}) rotate({angle:.3})" text-anchor="middle" dy=".34em" fill="{ink}" font-size="{size:.4}" textLength="{span:.4}" lengthAdjust="spacingAndGlyphs" letter-spacing="{spacing:.4}">{}</text>"#,
+                            escape(title)
+                        );
+                        used.push((lo, hi));
+                        named.push(title);
+                        break 'runs;
+                    }
+                }
+            }
             Geometry::River { points, .. } => {
                 let clip = [[left / scale, top / scale], [right / scale, bottom / scale]];
                 let visible = visible_reaches(points, &map.stations, clip);
                 for reach in &visible {
-                    draw_path(&mut d, reach, scale, false);
+                    if schematic {
+                        crate::svg::river(&mut d, reach, scale, band);
+                    } else {
+                        draw_path(&mut d, reach, scale, false);
+                    }
                 }
                 if d.is_empty() {
                     continue;
                 }
-                let _ = write!(out, r#"<path fill="none" stroke="{color}" stroke-width="{:.3}" d="{d}"/>"#, width * 2.6);
-                if feature.name.trim().is_empty() || named.contains(&feature.name.as_str()) {
+                let _ = write!(out, r#"<path fill="none" stroke="{color}" stroke-width="{:.3}" d="{d}"/>"#, band);
+                if title.trim().is_empty() || named.contains(&title) {
                     continue;
                 }
-                let span = text_width(&feature.name, size) + 0.6 * size;
+                let spacing = if schematic { 0.3 * size } else { 0. };
+                let span = text_width(title, size) + spacing * title.chars().count() as f64 + 0.6 * size;
                 let mut runs: Vec<_> = visible.iter().flat_map(|reach| reach.windows(2)).collect();
                 runs.sort_by(|a, b| distance(b[0], b[1]).total_cmp(&distance(a[0], a[1])));
                 'runs: for run in runs {
@@ -1023,7 +1201,7 @@ pub(crate) fn render(
                     // samples. Fill those gaps only if the preferred sites
                     // were all occupied, without changing classic output.
                     let sites = [0., -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5];
-                    let steps = if map.style == crate::Style::Transit { 32 } else { 0 };
+                    let steps = if map.style != crate::Style::Classic { 32 } else { 0 };
                     let gaps = (1..steps).filter(|i| i % 8 != 0).flat_map(|i| {
                         let offset = f64::from(i) / 64.;
                         [-offset, offset]
@@ -1038,13 +1216,20 @@ pub(crate) fn render(
                             continue;
                         }
                         used.push((lo, hi));
-                        named.push(feature.name.as_str());
+                        named.push(title);
                         let [x, y] = center;
                         let angle = crate::math::atan2(u[1], u[0]).to_degrees();
+                        let mut attrs = String::new();
+                        if schematic {
+                            let _ = write!(attrs, r#" font-weight="400" letter-spacing="{spacing:.3}""#);
+                            if title.chars().any(|c| c.is_ascii_alphabetic()) && !title.chars().any(crate::text::cjk) {
+                                attrs.push_str(r#" font-style="italic""#);
+                            }
+                        }
                         let _ = write!(
                             labels,
-                            r#"<text transform="translate({x:.3} {y:.3}) rotate({angle:.1})" text-anchor="middle" dy=".34em" fill="{ink}" font-size="{size:.3}">{}</text>"#,
-                            escape(&feature.name)
+                            r#"<text transform="translate({x:.3} {y:.3}) rotate({angle:.1})" text-anchor="middle" dy=".34em" fill="{ink}" font-size="{size:.3}"{attrs}>{}</text>"#,
+                            escape(title)
                         );
                         break 'runs;
                     }
