@@ -229,6 +229,8 @@ pub(super) struct Drawing<'a> {
     pub(super) scale: f64,
     pub(super) stage: Stage,
     pub(super) corrected: bool,
+    /// Longest random step while repairing contacts, in cells.
+    reach: i32,
     align_termini: bool,
     at: Vec<Cell>,
     paths: Vec<Path>,
@@ -538,7 +540,7 @@ impl<'a> Drawing<'a> {
         }
         let heat = if mesh.pinned { 1.5 } else { 1. };
         let index = PathIndex::new(&paths);
-        Self { mesh, heat, at, paths, index, scale, dirs, stage: Stage::Repair, corrected: false, align_termini: true }
+        Self { mesh, heat, at, paths, index, scale, dirs, stage: Stage::Repair, corrected: false, reach: 1, align_termini: true }
     }
 
     fn set_path(&mut self, k: usize, path: Path) {
@@ -783,7 +785,7 @@ impl<'a> Drawing<'a> {
         }
     }
 
-    fn conflicts(&self) -> (i64, Vec<usize>) {
+    pub(super) fn conflicts(&self) -> (i64, Vec<usize>) {
         let mut contacts = vec![0; self.at.len()];
         let mut spans: Vec<_> = self
             .paths
@@ -1014,10 +1016,35 @@ impl<'a> Drawing<'a> {
                 self.climb(order[i], if pass == 0 { 2 } else { 1 }, &mut near);
             }
         }
+        self.settle(rng, &mut order, &mut near)
+    }
+
+    /// Carry on from a drawing that has only a few contacts left. A finer
+    /// lattice keeps everything legal in place and makes room around them.
+    /// A station with all eight ports in use can only turn its arms as a
+    /// set, so let every further attempt take longer steps.
+    pub(super) fn resume(&mut self, rng: &mut Random) -> bool {
+        if self.scale < 8. {
+            self.scale *= 2.;
+            let finer = |p: &mut Cell| *p = p.map(|x| 2 * x);
+            self.at.iter_mut().for_each(finer);
+            for path in &mut self.paths {
+                path.ends.iter_mut().for_each(finer);
+                finer(&mut path.bend);
+            }
+            self.index = PathIndex::new(&self.paths);
+        }
+        self.reach = (self.reach + 4).max((2. * self.scale).ceil() as i32);
+        self.stage = Stage::Repair;
+        let mut order = self.mesh.active.clone();
+        self.settle(rng, &mut order, &mut Neighbourhood::default())
+    }
+
+    fn settle(&mut self, rng: &mut Random, order: &mut [usize], near: &mut Neighbourhood) -> bool {
         if !self.repair(rng) {
             return false;
         }
-        self.polish(rng, &mut order);
+        self.polish(rng, order);
         self.stage = Stage::Detail;
         // Resolve a coincident pair of corners or a tight return loop by
         // moving one of its arms before disturbing the rest of the map.
@@ -1028,12 +1055,12 @@ impl<'a> Drawing<'a> {
             }
             self.corrected = true;
             for v in bad {
-                self.climb(v, 3, &mut near);
+                self.climb(v, 3, near);
                 for end in &self.mesh.junctions[v].ends {
                     if self.mesh.junctions[v].placement_cost(self.dirs[v], self.stage, self.align_termini).faults == 0 {
                         break;
                     }
-                    self.climb(end.far, 3, &mut near);
+                    self.climb(end.far, 3, near);
                 }
             }
         }
@@ -1043,8 +1070,8 @@ impl<'a> Drawing<'a> {
         }
         self.stage = Stage::Detail;
         for _ in 0..3 {
-            for &v in &order {
-                self.climb(v, 3, &mut near);
+            for &v in order.iter() {
+                self.climb(v, 3, near);
             }
         }
         self.conflicts().0 == 0
@@ -1057,12 +1084,17 @@ impl<'a> Drawing<'a> {
         let mut best = self.clone();
         let pinned = self.mesh.pins.iter().any(Option::is_some);
         let mut near = Neighbourhood::default();
+        let reach = match self.stage {
+            Stage::RepairDetail => self.reach.min(self.scale.ceil() as i32),
+            _ => self.reach,
+        };
+        let tries = |bad: usize| if reach > 1 { 12 * bad.max(10) } else { 6 * bad };
         for round in 0..if pinned { 45 } else { 90 } {
             if bad.is_empty() {
                 break;
             }
             let temp = 70. * crate::math::square(1. - (round % 15) as f64 / 15.) + 1.;
-            for _ in 0..bad.len() * 6 {
+            for _ in 0..tries(bad.len()) {
                 let mut v = bad[rng.index(bad.len())];
                 for _ in 0..rng.index(3) {
                     let ends = &self.mesh.junctions[v].ends;
@@ -1072,7 +1104,8 @@ impl<'a> Drawing<'a> {
                     continue;
                 }
                 let [x, y] = self.at[v];
-                let at = [x + rng.index(3) as i32 - 1, y + rng.index(3) as i32 - 1];
+                let size = (2 * reach + 1) as usize;
+                let at = [x + rng.index(size) as i32 - reach, y + rng.index(size) as i32 - reach];
                 near.for_move(self, v, at);
                 let old = self.try_at(v, [x, y], &mut near, true);
                 let m = self.try_at(v, at, &mut near, false);
@@ -1099,6 +1132,9 @@ impl<'a> Drawing<'a> {
                 self.clone_from(&best);
                 bad = self.conflicts().1;
             }
+        }
+        if best_count > 0 {
+            self.clone_from(&best);
         }
         best_count == 0
     }

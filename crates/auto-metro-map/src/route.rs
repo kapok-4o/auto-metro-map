@@ -42,21 +42,32 @@ pub struct Routed {
 /// Keep the geographical rotation system, even when targets coincide.
 /// Crossings must already be nodes. A denser lattice can resolve a
 /// positioning conflict, but cannot change a nonplanar rotation system.
+/// Work on the closest drawing when every start leaves a contact, before
+/// accepting the long detours of the topological one.
 pub fn lay_out(graph: &Graph, targets: &[Point], options: &Options) -> Result<Routed, Error> {
-    trial(graph, targets, options, 0)
+    search(graph, targets, options, 0, Effort::Persist, Plan::default()).map(|(route, _)| route)
 }
 
 pub(crate) fn guided(graph: &Graph, targets: &[Point], options: &Options, plan: Plan) -> Result<(Routed, Frame), Error> {
-    search(graph, targets, options, 0, false, plan)
+    search(graph, targets, options, 0, Effort::Start, plan)
 }
 
+/// One of several competing starts. Leave a stubborn network to the others,
+/// which often find a straighter drawing than a repaired one.
 pub(crate) fn trial(graph: &Graph, targets: &[Point], options: &Options, seed: u64) -> Result<Routed, Error> {
-    search(graph, targets, options, seed, false, Plan::default()).map(|(route, _)| route)
+    search(graph, targets, options, seed, Effort::Start, Plan::default()).map(|(route, _)| route)
 }
 
 // Several projected candidates compete, so use a bounded lattice search.
 pub(crate) fn for_paper(graph: &Graph, targets: &[Point], options: &Options) -> Result<Routed, Error> {
-    search(graph, targets, options, 0, true, Plan::default()).map(|(route, _)| route)
+    search(graph, targets, options, 0, Effort::Paper, Plan::default()).map(|(route, _)| route)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Effort {
+    Paper,
+    Start,
+    Persist,
 }
 
 fn search(
@@ -64,9 +75,10 @@ fn search(
     targets: &[Point],
     options: &Options,
     seed: u64,
-    paper: bool,
+    effort: Effort,
     plan: Plan,
 ) -> Result<(Routed, Frame), Error> {
+    let paper = effort == Effort::Paper;
     let rotation = rotation(graph, targets)?;
     let mut rings = Vec::new();
     for mut ring in circuits(graph) {
@@ -209,21 +221,41 @@ fn search(
     }
     let mut mesh = Mesh::new(graph, targets, &rotation, &[], 1.);
     let frame = mesh.frame(graph, plan);
-    for scale in [1., 2., 1.5, 3., 4.].into_iter().take(if paper { 3 } else { 5 }) {
+    let scales = [1., 2., 1.5, 3., 4.];
+    let scales = &scales[..if paper { 3 } else { 5 }];
+    // A network with many interchanges can finish every start with one or
+    // two contacts left. Another start has the same odds, so carry on from
+    // the closest drawing.
+    let retries = if effort == Effort::Persist { 12 } else { 0 };
+    let mut closest: Option<(i64, Drawing)> = None;
+    for round in 0..scales.len() + retries {
+        let scale = scales.get(round).copied();
         // Start the finer lattice independently of the number of
         // failed attempts to fix a perimeter on the coarse lattice.
-        if scale == 2. && !rings.is_empty() && !intersecting {
+        if scale == Some(2.) && !rings.is_empty() && !intersecting {
             rng = Random(start ^ 4);
         }
-        let mut drawing = Drawing::new(&mesh, scale);
-        if drawing.solve(&mut rng) {
+        let (mut drawing, solved) = match (scale, &closest) {
+            (Some(scale), _) => {
+                let mut drawing = Drawing::new(&mesh, scale);
+                let solved = drawing.solve(&mut rng);
+                (drawing, solved)
+            }
+            (None, Some((_, best))) => {
+                let mut drawing = best.clone();
+                let solved = drawing.resume(&mut rng);
+                (drawing, solved)
+            }
+            (None, None) => break,
+        };
+        if solved {
             drawing.refine(graph);
             // A local repair can restore the right ports at the cost
             // of a large rotation elsewhere. On the coarse lattice try
             // a few different orders and spacings. Keep the initial bend
             // budget fixed, so a cheap detour cannot rule out a much
             // better bearing on the next attempt.
-            if drawing.corrected && scale == 1. && rings.is_empty() {
+            if drawing.corrected && scale == Some(1.) && rings.is_empty() {
                 let (budget, mut error) = drawing.measures(graph);
                 for (resolution, order) in [(1.5, 0), (1., 3), (1., 43), (2., 1)] {
                     let mut candidate = Drawing::new(&mesh, resolution);
@@ -279,6 +311,10 @@ fn search(
                 }
             }
             return Ok((routed, frame));
+        }
+        let left = drawing.conflicts().0;
+        if closest.as_ref().is_none_or(|&(fewest, _)| left <= fewest) {
+            closest = Some((left, drawing));
         }
     }
     if paper {

@@ -1387,3 +1387,38 @@ fn large_network_chord_keeps_a_pivot_between_fixed_stops() {
     let mesh = Mesh::new(&g, &targets, &adj, &[ring], 2.5);
     assert!(mesh.active.contains(&100));
 }
+
+#[test]
+fn crowded_interchanges_settle_without_long_detours() {
+    // Four lines leave each hub on the same two sides, so all eight ports
+    // are taken and the arms can only turn together. A single hub with one
+    // contact left used to discard the drawing of all the others.
+    let (mut points, mut lines) = (Vec::new(), Vec::new());
+    for hub in 0..8 {
+        let centre = [(hub % 4) as f64 * 6., (hub / 4) as f64 * 6.];
+        let node = points.len();
+        points.push(centre);
+        for line in 0..4 {
+            let mut ends = [[0; 2]; 2];
+            for (side, end) in ends.iter_mut().enumerate() {
+                let turn = side as f64 * std::f64::consts::PI + line as f64 * 0.12 + ((7 * hub + 5 * line) % 11) as f64 * 0.01;
+                let angle = hub as f64 * 2.4 + turn;
+                let near = 0.7 + ((5 * hub + 3 * line + 2 * side) % 7) as f64 * 0.1;
+                let far = 1.8 + ((3 * hub + 5 * line + side) % 7) as f64 * 0.1;
+                *end = [near, far].map(|r| {
+                    points.push([centre[0] + r * crate::math::cos(angle), centre[1] + r * crate::math::sin(angle)]);
+                    points.len() - 1
+                });
+            }
+            let [[a, b], [c, d]] = ends;
+            lines.push([b, a, node, c, d]);
+        }
+    }
+    let mut g = station_graph(&points, []);
+    for (line, stops) in lines.iter().enumerate() {
+        add_line(&mut g, line, stops);
+    }
+    // A single start still gives up, so that the others can compete first.
+    assert!(trial(&g, &points, &Options::default(), 0).unwrap().paths.iter().any(|p| p.len() > 3));
+    check(&g, &lay_out(&g, &points, &Options::default()).unwrap());
+}

@@ -479,7 +479,16 @@ fn finish(
             best = Some(candidate.clone());
         }
     }
-    let Some(mut best) = best else { return choose_spacing(network, graph, routed, options, requests) };
+    let mut best = match best {
+        Some(best) => best,
+        None => {
+            let targets = shape::plan(graph, options);
+            match route::lay_out(graph, &targets, options) {
+                Ok(closest) if !expanded(&closest) => choose_spacing(network, graph, &closest, options, requests),
+                _ => return choose_spacing(network, graph, routed, options, requests),
+            }
+        }
+    };
     if expanded(routed) && best.report.hard_violations > 0 {
         best.consider(choose_spacing(network, graph, routed, options, requests));
     }
