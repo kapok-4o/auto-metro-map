@@ -116,6 +116,11 @@ fn closest(routes: [&Route; 2], base: [&Coverage; 2]) -> Option<Meeting> {
     best
 }
 
+/// Type size of the numbers between the two ends of a schematic line.
+pub(super) fn type_size(ink: Ink) -> f64 {
+    0.8 * 1.84 * ink.width / 1.25
+}
+
 pub(super) fn place(drawing: &mut Drawing, map: &Map, ink: Ink, frame: Rect, paints: &[LinePaint], report: Option<&mut Report>) {
     let width = route::printed(if drawing.schematic { ink.width / 1.25 } else { ink.width });
     if width <= 0. {
@@ -172,7 +177,7 @@ pub(super) fn place(drawing: &mut Drawing, map: &Map, ink: Ink, frame: Rect, pai
     for i in order {
         let line = &map.lines[i];
         let paint = &paints[i];
-        let size = 0.8 * if schematic { 1.84 * ink.width / 1.25 } else { ink.size };
+        let size = if schematic { type_size(ink) } else { 0.8 * ink.size };
         let dims = if schematic { schematic::badge_size(line, size) } else { badge_size(line, size) };
         let border = if schematic && paint.edge.is_some() { route::printed(0.28 * size / 1.84) / 2. } else { 0. };
         let sheet = placement::Sheet { drawing, frame, width, placed: &placed };

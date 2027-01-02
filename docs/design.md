@@ -67,6 +67,37 @@ and keep names on the same side along straight track. Missing names
 reduce coverage. A wrong name violates the hard rules. Keep lane order
 stable and walking transfers short.
 
+### Graph and false crossings
+
+The graph connects consecutive stops with straight chords. Two chords
+can cross even though the services could leave a shared station in the
+opposite order. From a crossing, follow each arm to the next junction,
+terminal, walking transfer, change of service or crossing. Two arms
+ending at the same point enclose a possible false crossing. An ordinary
+stop can carry several services if all of them continue on both tracks.
+
+Divide the enclosed area by the straight distance between the ends.
+For different lines, keep the crossing when this mean separation is
+100 metres or more. A line crossing itself has no distance limit.
+Even without a common junction, try moving an ordinary endpoint of
+either self-crossing hop past the other hop.
+
+Try the side with fewer intermediate stops first, then the other side.
+Break ties by canonical station order. Project each moving stop onto the
+nearest segment of the other branch. For a single straight segment,
+try half the old gap on the far side, then the full gap, then 15% of it.
+Keep at least 15 metres of separation. On a multi-segment branch try
+15 metres first, then half and all of the gap to avoid overshooting a
+bend. Only the graph coordinates change.
+
+Keep the original tracks and their services. Split them again and compare
+the track IDs at every crossing. Only the crossing under consideration
+and, if present, the crossing at the other end may disappear. Reject a
+move that introduces a different crossing or makes the default grid
+search fail or use the long topological detour. Recheck the branches
+after each success. A real loop through other interchanges can force a
+self-crossing if removing it would require another crossing elsewhere.
+
 ### Parallel track order
 
 Parallel services keep their relative order between stations. Trace both
@@ -181,6 +212,57 @@ straight trunk segments.
    a hard error, or a loss of over 1% of label area fraction or 0.1
    points. Test each new pair together with all accepted pairs.
 
+For nested circuits, take the mean of the inner loop's targets before
+moving any junctions. Fit the inner loop first and use the same centre
+and aspect for the enclosing frame. Grid rounding, transfer clearances
+and name fitting can still move the two centres apart.
+
+For three circuits with two unmarked crossings between the outer pair,
+rank by station count minus intervening crossings. Fit the two independent
+perimeters first. Try placing the crossing nodes on the upper diagonal
+sides of the enclosing octagon, sliding each between its adjacent stops.
+Run the remaining service vertically through both crossings. Split its
+perimeter at those two fixed points and divide each arc by its own number
+of intervals, including intermediate crossings. Extending the top edge
+leaves the two vertical sides straight. Reject duplicate cells or a turn
+at a shared crossing. The normal port, contact and clearance checks still
+apply. Exactly concentric convex octagons cannot have just two transverse
+crossings. The crossing loop therefore has an independent vertical extent.
+
+In spacing, prefer a common centre for the independent perimeters.
+On each loop, prefer the midpoint of the two extreme projections on
+each diagonal to agree with the projection of the bounding-box centre.
+These preferences have the same weight as equal lengths on consecutive
+straight hops.
+
+A spurred service can lack a closed guide during initial smoothing.
+Recover the circuit after peeling terminal branches. If two neighbouring
+junctions have both a direct link and a triangular return via a branch
+stop, try the direct link for the perimeter. Keep the branch stop in the
+routing graph. A fork requiring four right angles can use a rectangular
+corner. For a three-hop return from a station to a crossing, leave the
+first intermediate stop free so the returning track can clear the ring.
+
+### Measuring ring outlines
+
+The report follows the complete service cycles used by `ring_error`.
+Read each track in travel order, including bends between stations and
+excluding any approach to the cycle. Use the centre of the axis-aligned
+bounding box for both reflections. Slice the filled outline at vertex
+heights and integrate the intersection of each interval with the
+reflected intervals, including partial strips where two edges cross.
+Repeat with the axes exchanged. The lower intersection over union is the
+ring's symmetry. This measures the centreline polygon before the renderer
+offsets shared lanes and rounds corners.
+
+`ring_symmetry` takes the minimum across cycles (one with no cycles).
+`ring_centres` takes the maximum Euclidean centre distance divided by
+the narrower width across all pairs (zero without a pair). Small return
+loops can set either extreme. For individual comparisons, `ring_shapes`
+records the line index, stop count, symmetry, centre and width of each
+cycle. Detailed layouts use canonical line order. These observations do
+not affect scoring.
+
 ### Shape, grid and short turns
 
 On an isolated ring, `shape` takes the harmonic mean of the interval count
@@ -245,11 +327,30 @@ free-end bearing checks apply on both sides of the limit.
 ### Folding the suburbs
 
 First register the transfer frame and set the lengths of its intervals.
-On networks of at least 200 stops, peel ordinary single-service stops
-back from the termini to find the movable outer branches. Transfers,
-walking links, crossings and the part of a fork that joins two fixed
-approaches stay in place. If a crossing begins an arm, use the nearest
-physical station on its approach as the reference for its bearing.
+On a natural sheet,
+walk inward from each single-service terminus to the first junction or
+transfer. Crossings and walking transfers pin the approach. Leave
+platform groups, explicit type tiers and continuations alone. A crossing
+can anchor a tail, but its bearing starts at the nearest physical stop.
+
+Try one pitch for the entire movable row. Start at half the median
+straight interval outside the tails, allowing for marker clearance.
+Neighbouring straight parallel rows share the wider minimum. Translate
+the names with their markers, then try both sides and progressively
+wider pitches if necessary. Check the track strokes, label boxes, row
+gaps and ownership. Keep the original drawing if the complete sheet
+loses too much score or does not gain name area relative to the page.
+
+The frame encloses all multi-service stations. Allow one interval
+outside it and half an interval of slack before trying a fold, with
+at most two extra bends per arm. Below 200 stops, keep the total
+bend count and leave explicit paper layouts alone. Through 16 stops
+also preserve the worst spacing ratio. Keep the better of the compressed
+and folded pages, including the legend and walking links. On a natural
+sheet, retry larger uniform type on the selected tracks. To
+compare two drawings, use the painted transfer bounding box divided by SVG
+page area and 1000 times the median station font size divided by the
+square root of that area.
 
 Outer arms compete for room by rotating a suffix or redrawing it with one
 or two octilinear corners. Its terminus must lie within 60 degrees of its
@@ -266,6 +367,15 @@ page must improve the space available to station names. After choosing
 an arm, spend the space on type while holding the track positions. The
 report includes the number of folded termini, worst bearing deviation,
 and pairs of neighbouring names with less than one character of clearance.
+Run `python3 tools/check_markers.py *.svg` on default schematic drawings to
+count outer radii and symbol styles in the station layer. Every represented
+category must have exactly one size and outline. A network with no ordinary
+stops has only large circles. In the quality report `between_station_swaps`
+counts pairs of services that change places between two stops, and
+`station_swaps` counts pairs that change places at a station they both
+continue through. The score charges each pair once through
+`parallel_crossings`.
+
 Compare the reports from these commands to see how folding changes
 the number of folded termini and the area available for labels.
 
@@ -289,6 +399,13 @@ The search compares envelopes at 4:3, or at `--fold-aspect` when supplied.
 An explicit `--aspect` supplies the sheet shape and takes priority.
 
 ### Drawing the sheet
+
+Schematic maps use the painted route width as the unit. A small outlined
+circle marks an ordinary stop. A large circle marks an interchange, a
+terminus, a branch or a walking connection. Where several services stop
+side by side, centre one large circle on the stopping lanes. Its size stays
+fixed even on a wide bundle. A solid path joins walking transfers beneath
+the circles.
 
 In Classic, services use one pen size, including rings. Parallel colour strokes keep
 that pen size and touch along the straight runs. Ordinary stops use a
@@ -448,6 +565,46 @@ regular and compact placement then plan sides along the complete runs.
 Longer runs fix their shared stations first. The replacement must clear
 the other names and keep ordinary sections at least as consistent as before.
 
+After the natural sheet has its final font size, first retry surviving
+slants with the existing row breaks and glyph advances. At interchanges
+anchor the inner end of the text in each quadrant and vary the two gaps
+independently. Along a row, limit the horizontal slide by the adjacent
+markers. A blocked name can displace one neighbour to the opposite side
+if both names fit together. Check ownership and spacing both on the map
+and after the schematic painter adjusts the markers.
+
+If a level name still spans both adjacent markers, borrow space from
+the next intervals on a horizontal run. Slide only straight through stops
+and their labels. Keep the run ends, junctions, walks, bends and service
+cycles fixed. Recheck the whole drawing and retain a spacing change only
+when more names are horizontal, the score holds and the ring error is
+unchanged. All retries share a width limit of 103% of the original
+schematic sheet. Transit follows the same station positions.
+
+Next try a single line close to the marker, starting with the widest
+names. Try two lines at word boundaries, keeping a dash with the first
+line and ranking breaks by the difference in measured row widths. For
+names without spaces, use facility and street terms, numbers and
+punctuation as boundaries. Reuse space saved by joining existing pairs
+of rows. The two rows have separate collision boxes. Both must clear
+nearby strokes before checking the full drawing. If one or two neighbours
+block the only opening, replace their positions together or keep all the
+old ones. Only then consider more distant positions for eligible names.
+
+For a remaining slant, try shifting a through stop along its track,
+borrowing space across several intervals, or translating a straight run
+perpendicular to itself. Each elbow slides along the adjoining arm.
+Incompatible arms, pinned stops, rings and walking links constrain the
+move. Keep a change only if the target name fits horizontally and the
+other names can still be placed. Check the bend count, short arms, ring
+error, protected walks, score, common width limit and Transit layout
+before accepting new geometry.
+
+An added-line preview works on the supplied map. It does not rerun
+these passes. When the first bounded detour search at level one fails
+on a section with intermediate stops, search from the other end as
+well. Reverse any returned paths to preserve the requested stop order.
+
 The pitch pass on a natural drawing uses the placed name boxes to set
 the minimum stop interval. Horizontal names on one side need their half
 widths plus an em. A vertical stretch reserves the two half heights plus
@@ -552,6 +709,58 @@ A portrait candidate is limited to a 20 percent increase in the long-hop
 ratio and a 20 percent decrease in centre area relative to the natural
 layout. `quality::measure_paper` also measures a natural drawing.
 
+At the final type size the natural drawing reuses the straight runs
+from label placement. A bend or interchange (including a walking
+transfer) ends a section. At least four consecutive ordinary stops
+qualify. A bend station belongs to only one placement group. Resolve
+unbalanced two-line names before choosing the group. A new break needs
+a shorter line at least half as wide as the longer one and must leave
+more than a single one-to-three-letter word (excluding CJK text) on the second line.
+
+For a horizontal run, try both phases of alternating, level names.
+Reserve room for the next name on each baseline. When the intervals
+are too tight, project the minimum distances from each end, allowing
+for ink, marker ownership and a letter of clearance. A free terminus
+can use spare paper. Moving an interior marker also moves the two
+adjoining track ends. Recheck the other names against the new markers.
+Vertical and diagonal runs first try level names on a common side.
+
+A candidate covers the complete section. Compare summed placement and
+distance costs before installing either phase. Alternatives include
+uniform two-line settings and parallel rising names on a common side.
+Where those would add too many slants or fail clearance, try a level
+section with balanced breaks at available word boundaries, or retain
+safe level positions and require a level alternative for every remaining
+slant together. Keep the previous drawing if no candidate passes. The
+final checks cover geometry, name spacing, score and schematic width.
+This pass runs outside the incremental line preview.
+
+Separate neighbouring signs after the row choices. If parallel ink rows
+of different stops overlap along the baseline, leave at least half the
+larger type size between them in the perpendicular direction. This also
+covers parallel tilted names. Internal leading is unchanged. Check both
+the map and the positions after platform adjustment. On diagonal tracks,
+try contiguous groups, then share any shortfall between neighbours or
+slide a single sign. Preserve the text, angle and scale. If a two-line
+slant would strand a short word at a walking transfer, the last stop and
+a linked through stop can borrow room along their existing tracks.
+Recheck the map and walking connections before accepting that change.
+Some gaps remain when the candidate placements fail other constraints.
+The schematic audit's `stacked` field lists each affected station pair
+once, separately from the track-width clearance in `tight`.
+
+On both searched and imported routes, make one last choice of side on
+the fixed sheet. Include two-stop runs and terminus stations. Stop at
+a bend, fork, walking link or interchange. Carry a preference through
+a transfer on the same straight service. Compare both sides against
+the nearest rails along the run normal, favouring the outside of paired
+tails. Set the centre of level ink at marker height on vertical and
+diagonal runs, allowing for the near corner on a diagonal. Try both
+phases of a horizontal alternation if a common side fails. Allow slides
+and balanced breaks, then fall back to individual safe positions. Keep
+the type size and recheck marker ownership, track and row clearances,
+protected walks and the final schematic width (at most 3% wider).
+
 Run `cargo run --locked --release --example name_stats -- examples/*.json`
 to print one JSON record per natural sheet. Layout seconds exclude the audit.
 The audit uses the final platform centres and oriented ink rectangles of
@@ -570,7 +779,28 @@ distances to its owner and competitor in service widths. A tie counts as
 unclear. The geometry report separately checks intervening tracks and
 positions on the unpainted map.
 
-On the natural schematic sheet, try a horizontal baseline or a 45 degree rise to
+For each distant name, `reach` gives its station ID, rows, angle,
+distance and vector to the nearest point on the ink. It also records
+the nearest competing marker and, in the reverse direction, the nearest
+other name to this station. Intersect the shortest segment with other
+printed rows and marker outlines. Report line indices and walking ink
+outside the station, including the conservative arc envelopes and the
+station's own lanes. A closer competing marker or intervening word is
+an attribution risk. A nearer word off to one side is a separate warning.
+
+After the last track move, retry distant names in that order of urgency,
+longest gaps first. Reserve a clear segment to the chosen row while
+moving up to two neighbours together. Only commit a joint placement once
+both the editable and printed boxes fit. Where a near setting fails,
+try shortening the gap or moving the obstructing name. On smaller sheets
+also retry single rows after the exchanges. Recheck the geometry, row gaps
+and sheet width before accepting. Keep the original type sizes. Uniform
+signs retain their shared setting. For a blocked sight line through a
+diagonal run, try parallel rising names as a group. Stop at the first
+neighbour that fits horizontally. Restrict longer groups to short CJK
+names on the same diagonal. Abandon the group if any row fails to fit.
+
+On the natural sheet, try a horizontal baseline or a 45 degree rise to
 the right. Use the same type size and full advances for every station.
 Try word breaks of at most two rows, slide the baseline along an edge,
 and allow a neighbour to change sides. For a narrow wedge, sample the
@@ -601,11 +831,8 @@ An extension reserves each existing row separately and keeps a clear
 sight line to the closest row. This leaves the empty corner next to a
 shorter row available for an approach.
 
-A schematic walk connects the closest points of the two marker spines.
-When the final ink still blocks a straight connection, try a short
-detour. If several rows obstruct the same link, find a path around
-visible corners inside a bounded neighbourhood, preserving both ends. Both strokes of a bent walk stay open and
-unfilled. Only the outline of a platform can form a filled polygon.
+A schematic walk connects two circle centres with an open, unfilled
+path. Keep both endpoints fixed if an obstruction calls for a detour.
 
 The first entry in `Options::label_scales` gives the station size
 multiplier for the entire map. Older tier lists still deserialize. All
@@ -613,6 +840,37 @@ entries must be positive, finite, nondecreasing and render between 1 and
 256 pixels at the default grid scale. An empty list enables automatic
 enlargement. `Map::label_coverage` records placed
 and total station name counts when coverage is incomplete.
+
+### Station name attribution
+
+For the natural schematic, `name_stats` reports `ambiguous_count` and an
+`ambiguous` array. Each entry identifies the name, its station, the nearest
+competing station (`other`), and the distances `a` and `b` from those centres
+to the nearest ink row in service widths. A ratio `a/b` above 0.62 is
+ambiguous. For horizontal text, project the middle of the full ink block
+onto the line joining the two dots. If it passes the halfway point for
+any competitor, `along` identifies the closest one to the middle. Count
+each name once. Ignore directly linked walking transfers and markers of
+the same station. The stricter distance tie check remains in `unclear`.
+
+On searched and imported natural sheets the final pass tries level
+positions, outward slides and balanced two-line breaks before a rising
+baseline. Use the existing spelling boundaries for a line break. Only
+allow a midpoint split of an otherwise unbreakable Chinese name when
+the distance ratio exceeds 0.85. Leave a level name alone if final
+platform alignment clears a midpoint warning and the original distance
+ratio passes. A single blocking label may move if both names finish clear.
+Preserve ordinary straight sections unless the ratio exceeds 0.85.
+Termini and transfers have priority. Keep the font scale, recheck spacing
+and geometry, and reject changes that reduce score or cost more than one
+percent of type size at a fixed page width.
+
+An incremental line preview keeps every existing name fixed. When
+searching for a detour with intermediate stops, favour track positions
+that leave room for a new marker without obscuring a fixed name.
+
+Use `name_stats --rows --language zh-Hans --route route.json network.json`
+to inspect the same imported geometry as `draw --route`.
 
 ### Enlarging names on the natural sheet
 
@@ -745,34 +1003,44 @@ its service IDs in `data-line`. The tracks group counts merged courses
 in `data-merged`. An uncovered step is tapered back by three times its
 offset or 2.2u, whichever is larger, capped at 85% of the straight.
 
-Station markers sit on the painted lines. A bend, a taper or a merge
-can move a stroke away from the original grid point. Check each stopping
-service against the final marker, including every service sharing a
-stroke. A bypassing service need not touch the marker.
+Record the serving contacts after tapering and rounding the merged
+lanes. Centre the marker between the extreme stopping contacts so that
+several services sharing an outer lane have no extra weight. On a single
+lane a small platform slide of up to 0.3u is allowed. Measurements and
+rendering use the same circles. The shared layout search retains the
+previous clearance envelopes to preserve Classic and Transit geometry.
 
-The initial platform positions come from the unmerged lanes. During
-both measurement and painting, record the merged lanes' actual endpoints
-after tapering and their offset arc midpoints. Keep a platform slide when
-the serving contacts still reach the outline and a contact lies within
-0.3u of its spine. Otherwise translate the existing outline to the centre
-of the stopping contacts. For a circle use the contact nearest that
-centre. Keep the radius, rim width and capsule length unchanged.
-
-- The 0.66u stop dot uses dark ink above relative luminance 0.5.
-- A transfer has diameter 2.2u and a 0.3u rim. The outer stopping lanes
-  define a capsule. For non-collinear lanes expand the convex hull by
-  1.1u. A cluster shorter than 3.25u and wider than 55% of its length
-  uses an enclosing circle.
-- Walks join the nearest pair of platform points. Draw the 1u outlines
-  before all 0.44u cores and station faces. Walks over 12u use 0.46u
-  dots spaced 1u apart. A single-service terminus has a 2u ring in the
-  line colour with a 0.46u stroke. Transfers take precedence.
+- Ordinary stops use a circle of outer radius 0.6u and stroke width 0.22u.
+  The optional route-coloured tick is 0.6u
+  wide and extends 1u beyond the edge of the painted lane. It points
+  normal to a straight or bisects the outside of a turn. On a shared
+  course only the outside of a stopping lane is available. A stop
+  between passing lanes or without a clear tick and name position
+  keeps the small circle. The key follows the selected symbol.
+- Both modes align names after routing walks. Centre the printed rows
+  vertically on a vertical track and horizontally on a horizontal track.
+  On diagonals place the inner end of a name next to the marker.
+  Check the rotated rows against strands, walks, platforms, other names
+  and any visible ticks. Dot mode allows a closer fit. Try both available
+  sides before accepting an offset or retaining the old position.
+  The saved label coordinates and shared layout trials stay unchanged.
+- Select `--stop-marker dot` (default) or `--stop-marker tick` in draw.
+  The matching Rust fields are `Options.stop_marker` and
+  `Map.stop_marker`, using `StopMarker::Dot` or `StopMarker::Tick`.
+  The JSON field `stop_marker` accepts `"dot"` or `"tick"`. Missing
+  fields select small circles. Classic and Transit ignore the option.
+- Interchanges, branches, termini and walking endpoints use a circle of
+  outer radius 1.2u and stroke width 0.35u. Both sizes use a white face
+  on light paper and the paper colour on dark paper. Outlines and walks
+  use the text ink. The SVG radius excludes half the stroke width.
+- Each walk uses one solid 0.43u stroke, drawn before both circles.
+  Touching circles retain independent outlines.
 - Labels keep their computed sizes, line breaks and rotation, with 1.15
   line spacing and natural glyph widths. Weight is 500 for ordinary
   stops and 600 otherwise. The 0.56u stroke behind the text takes the water colour
   when the final name box intersects a river. Elsewhere it takes the paper colour.
-  Move a horizontal name at most 1.6u on one axis to clear its ring by
-  0.5u. The label follows any change in its serving lanes' mean offset.
+  Measure the nearest row in its rotated axes and leave 0.4u of
+  clearance from the outer edge. Preserve line breaks and baseline angles.
 - Light paper and ink are `#f6f4ee` and `#1b2430`. Dark paper and type
   are `#14181f` and `#eceae4`. Dark mode adds a 0.14u edge beneath lines
   and badges below luminance 0.08. Route colours stay unchanged.
@@ -784,8 +1052,8 @@ service counts in `tools/fixes` (`expected.date` or `expected.as_of`).
 Leave missing dates blank. Script selection uses the station text,
 including kana for Japanese. One **v** is 1% of the foreground width.
 The title is 3.6v, subtitle 0.74v and outer margin 2.2v. The bottom key
-starts with four rows, adding rows until the columns fit. Align badge
-and name starts separately in each column. The four station and transfer
+starts with three rows, adding rows until the columns fit. Align badge
+and name starts separately in each column. The station, interchange and walking
 symbols sit on the right. The source credit uses 0.44v below the last row. On a narrow sheet, fit the title, source and single-column key to the
 foreground width. Only an explicitly requested side key adds width. An explicit paper ratio
 may add whitespace around the whole sheet.
@@ -812,13 +1080,13 @@ explicitly protected pairs and same-station connectors. Keep the full
 set of walking pairs in the SVG description, including omitted sides of
 triangles. Internal connectors do not count as walking transfers.
 
-Join the nearest platform faces directly at any bearing, clipping the
-stroke to the two rims. Only a crossing of an unrelated service or a
+Join the circle centres directly at any bearing, drawing under both
+markers. Only a crossing of an unrelated service or a
 collision with a label row or another marker allows an elbow. Search
 for the shortest clear two-leg route with the same endpoints, an interior
 angle of at least 90 degrees and length at most 1.3 times the direct
 distance. Check both limits again after SVG rounding. If no candidate
-fits, retain the straight stroke. Both passes use open paths with no fill.
+fits, retain the straight stroke. Each path is stroked once.
 The final typesetter tries moving a neighbouring name and checks the
 painted paths before accepting a crowded placement. If a name still
 blocks the walk, retry the sheet with a smaller uniform type size,
@@ -829,8 +1097,8 @@ to rank the twenty longest walks and save one JSON report and SVG per
 city. The report distinguishes painted path length from station gap in
 route widths. Points are in SVG coordinates. Count a line once per walk
 when its centreline crosses the path and it serves neither endpoint.
-Count each touched station name once across all its rows. Signed edge
-errors are in route widths, positive for a detached endpoint. Angles
+Count each touched station name once across all its rows. The field
+`edge_error` measures endpoint distance from the centre in route widths. Angles
 are the smaller angles in degrees to the serving lanes at each marker.
 The median averages the two middle observations for an even count.
 The 90th percentile takes rank `ceil(0.9 × count)` in ascending order.
@@ -1181,6 +1449,192 @@ Networks are plain JSON, see `Network` in `model.rs`. The real networks in
 applies the corrections in `tools/fixes`, each of which names its source, so the
 result can be rebuilt and checked. `tools/check.py` compares the counts with the
 operator's.
+
+### Editable route skeleton
+
+The `route_export` example writes the graph and its routed geometry before
+station spacing and label placement. The `draw --route` option loads the same
+file and continues through the existing spacing, line ordering and label
+stages.
+
+The JSON has four top-level arrays. Node and edge IDs are zero-based and stay
+stable for the same network and cut options. A node's `at` is its schematic
+position in grid cells. `geographic_at` is the projected source position in
+metres. `stations` contains every input station ID represented by that graph
+node, including merged platforms. `crossing` is true for a stationless graph
+crossing.
+
+```json
+{
+  "nodes": [
+    {
+      "id": 0,
+      "stations": ["north-gate"],
+      "crossing": false,
+      "at": [3.0, 0.0],
+      "geographic_at": [0.0, 0.0]
+    }
+  ],
+  "edges": [
+    {
+      "id": 0,
+      "ends": [0, 1],
+      "lines": ["red"],
+      "path": [[3.0, 0.0], [3.0, 3.0]]
+    }
+  ],
+  "links": [[0, 4]],
+  "rotation": [[0], [0, 1, 2]]
+}
+```
+
+`edges` use graph edge IDs for their endpoints and list input line IDs. Their
+`path` runs from the first endpoint to the second and includes every bend.
+`links` are walking transfers between graph nodes. Each row in `rotation`
+lists the incident edge IDs in the order recorded by the original route.
+
+Export uses the initial grid route. A full layout may compare additional
+routes, refine bends or choose a different spacing. Import skips route
+search and retries. It fits the supplied paths, places labels and draws
+the map. Compare the resulting reports using the same network and options.
+
+On a natural sheet with no explicit type tiers, continuations, bilingual
+names or platform groups, a second spacing solve can shorten an unusually
+long walk. When both placements have every name and no hard faults, keep
+the smaller page at the same type size before comparing walk lengths.
+
+After folding and walking adjustments, try redistributing length around
+short turns on the supplied route. The spacing minimum stays at 0.12 cells.
+An arm below half a cell gets a soft target of 0.62 cells in a separate
+displacement solve. Hold cycle vertices and walking vectors fixed. Retain
+the unchanged geometry as a candidate.
+
+For a complete classic or schematic sheet with at least 200 stations,
+start the type search at 0.8 percent of the geometric mean of the page
+dimensions including the legend, capped at 1.75 times the incoming size.
+Try moving a blocked name, changing its line break and moving a neighbour.
+If the name still fails or covers a painted walk, retry that name alone
+down to 75 percent, allowing one exception per 40 stations. Check station
+ownership, spacing, painted walks and hard faults again. Smaller drawings
+with short arms try the existing body size. Rank successful geometries by
+mean name height divided by the square root of page area, discounted by
+the ratio of short turns to stations. The usual typesetter remains the
+fallback when none of the trials passes.
+
+For a rendered comparison, multiply the most frequent station font size
+by 1000 and divide by the square root of the SVG viewBox area. The final
+schematic can have a different heading and legend from the classic
+drawing used during spacing. The route regression fixtures store only
+the edited positions and bends for the public London example. The
+current fixtures use 373 nodes after two false crossings were removed.
+One captures station spacing and the other includes walking adjustments.
+
+    cargo run --release --example route_export -- examples/vienna.json route.json
+    cargo run --release --example draw -- examples/vienna.json map.svg --route route.json
+
+Keep the arrays in ID order, including the original station and line IDs,
+edge endpoints, walking links, geographic coordinates and rotation rows.
+To move a station, edit its `at` and the matching first or last point of
+every incident path. A stationless crossing can move in the same way.
+The same tracks must still cross there, with their half-edges alternating
+around the node. The geographic position stays fixed. Each nonzero segment
+must be horizontal, vertical or diagonal at 45 degrees. Import accepts
+six-decimal coordinates and snaps segments with a perpendicular deviation
+of at most 0.001 grid cells from the nearest direction, solving for all
+bends and shared node positions together before spacing. Consecutive segments
+can meet at a bend and different tracks can meet at a shared node. Neither
+may double back over a common interval. Spacing can change lengths.
+
+For a decodable skeleton, `lay_out_with_route` returns structural and
+geometry errors together in `RouteError::Invalid`, one per line, up to 50.
+Indices are zero-based. Coordinates are grid cells unless marked geographic.
+For example, a misplaced endpoint and a new crossing can produce these lines.
+
+    edge 3 endpoint 1 at [2.0, 5.0] misses node 4 at [2.0, 4.0]
+    edge 0 segment 0 crosses edge 1 segment 0 at [2.0, 2.0]
+
+#### Straightening an exported route
+
+Run this optional offline pass on an export and its matching network before
+spacing and labelling. It straightens the trunk lines, turns most diagonal
+track horizontal or vertical and moves bends away from interchanges.
+Allow four minutes for a large city. Install the pinned dependencies in a
+separate Python environment (tested with Python 3.13).
+
+    python3 -m pip install -r tools/straighten/requirements.txt
+    python3 -m tools.straighten examples/vienna.json route.json straighter.json --seconds 60 --workers 3
+    cargo run --release --example draw -- examples/vienna.json map.svg --route straighter.json
+
+The defaults give the search 60 seconds and three single-threaded workers.
+Small networks can finish early. The tool saves the input first, then
+atomically replaces it at the output path after the initial position fit
+and each accepted change. Interrupting the search leaves a complete route.
+
+Runs of stops with the same services are split until each piece needs at most
+one bend. Temporary vertices inside an edge disappear on export. At each
+junction, choices preserve the cyclic order of the tracks and include the
+original directions. Service paths identify through movements, including
+the closing turn of a ring. Walking links constrain relative station positions.
+
+The search works on windows of nine junctions at first. It varies their
+directions, lets up to 24 additional nearby nodes move and solves a
+mixed-integer problem. When tracks collide, the solver adds separating
+constraints and tries again. It then refits the whole map with directions
+fixed. Only collision-free fits with lower total cost survive.
+
+A window this small can never straighten a line across the whole city. A
+coarse stage, four fifths of the time, therefore also takes one line at a
+time and asks for a single horizontal or vertical axis through up to
+fourteen consecutive legs, while every other station is free to move.
+Between junctions it allows one bend. The fine stage starts from that
+result and cuts the longer runs so that they can bend twice.
+
+The cost charges each cell of diagonal track and each turn. A turn at an
+interchange costs two and a half times as much as one between stations and
+a right angle half as much again as 45 degrees. Lines with many
+interchanges pay up to three times the price, closed rings half as much
+again. Short reversals, displacement, uneven spacing and arms that
+reach far beyond the interchanges add to the total. The constants are in
+[`constants.py`](../tools/straighten/constants.py).
+
+On exports of five networks, 240 seconds and four workers (30 seconds for
+Vienna) gave these counts on the route graph, before and after.
+
+| Network | Bends at interchanges | Diagonal track |
+| --- | ---: | ---: |
+| Vienna | 5 / 0 | 31% / 2% |
+| Chengdu | 29 / 7 | 34% / 16% |
+| London | 69 / 47 | 30% / 23% |
+| Beijing | 41 / 11 | 24% / 10% |
+| Guangzhou | 28 / 7 | 32% / 12% |
+
+The progress count uses the route graph. Use the report from `draw --route`
+to compare interchange bends after spacing, which can change the count.
+
+#### Round-trip comparison
+
+These measurements use the five `world/` networks with default options.
+Each pair shows direct layout first and import of the unedited export
+second. Both runs labelled every station and reported zero hard violations.
+
+| Network | Labels | Interchange bends | Total bends | Score |
+| --- | ---: | ---: | ---: | ---: |
+| Vienna | 99 | 5 / 5 | 8 / 8 | 92.8169 / 92.8169 |
+| Paris | 321 | 50 / 50 | 105 / 105 | 77.3560 / 77.3431 |
+| London | 344 | 72 / 72 | 175 / 175 | 75.2097 / 75.1648 |
+| New York | 424 | 102 / 102 | 192 / 192 | 79.1603 / 79.1678 |
+| Tokyo | 217 | 47 / 50 | 123 / 122 | 77.6879 / 77.4830 |
+
+The unweighted mean score changed from 80.4462 to 80.3951 (-0.0510).
+Tokyo had the largest change. The initial route has three more bends at
+interchanges after spacing, despite one fewer bend overall. The score
+penalizes interchange bends separately. Direct layout can compare guided
+routes and refine hops, while import keeps the supplied route.
+
+In a separate Vienna edit, shifting stations `s50`, `s51` and `s52` by
++0.25, −0.25 and +0.5 cells along the x axis and updating incident endpoints
+kept all 99 labels, zero hard violations, five interchange bends and eight
+total bends.
 
 ## Water
 

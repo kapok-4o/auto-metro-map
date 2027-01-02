@@ -26,7 +26,7 @@
 ## 从命令行画图
 
 安装 Rust 和 Cargo，进入仓库根目录（有 [Cargo.toml](Cargo.toml) 的目录）。
-下面的命令分别演示译名、深色背景和双语站名。去掉最后的语言或深色选项即可重画首页的图。首次运行可能需要联网下载依赖。
+下面的命令分别演示译名、深色背景和双语站名。把最后的语言或深色选项换成 `--route examples/routes/城市名.json`，就能重画首页的图。首次运行可能需要联网下载依赖。
 
 ```sh
 cargo run --release --example draw -- examples/vienna.json vienna.svg --style schematic --language zh-Hans
@@ -34,13 +34,17 @@ cargo run --release --example draw -- examples/london.json london.svg --style sc
 cargo run --release --example draw -- examples/chengdu.json chengdu.svg --style schematic --bilingual en
 ```
 
+线网图默认用小圆标记普通站，换乘站、终点站和多线并排停靠的站用大圆。步行换乘用细实线连接两个大圆的圆心。浅色纸上用白底深边，深色纸上用纸色底、浅色边。
+
+可在网页设置里选择短线，也可在命令行用 `--stop-marker tick` 切换到短线，用 `--stop-marker dot` 选小圆。两种标记都会尽量让竖线上的站名与车站齐平、横线上的站名对准车站中心。Rust 接口用 `Options.stop_marker`，可选 `StopMarker::Tick` 和 `StopMarker::Dot`。换乘站、终点站和另外两种画法不受影响。
+
 `--` 后面依次是输入 JSON、输出 SVG 和绘图选项。用浏览器打开生成的 SVG 看图。
 终端的标准输出是 JSON 质量报告，其中 `stations` 是车站数，`hops` 是相邻车站之间的区间数，
 共用区间只计一次。绘图耗时写到标准错误。
 
 | 选项 | 用途 |
 | --- | --- |
-| `--style schematic` | 网页和命令行默认都用等宽线、圆点和胶囊。`--style classic` 切回经典版，`--style transit` 保留原有的换乘站排字方式 |
+| `--style schematic` | 网页和命令行默认都用等宽线、小圆和大圆。`--style classic` 切回经典版，`--style transit` 保留原有的换乘站排字方式 |
 | `--language zh-Hans` | 选简体中文译名。省略时使用原始站名 |
 | `--bilingual en` | 在原名后加英文译名，不能和 `--language` 同用 |
 | `--dark` | 使用深色背景，保留线路原色 |

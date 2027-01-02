@@ -1,6 +1,6 @@
 //! Draws one network: `cargo run --release --example draw -- examples/tiny.json out.svg`
 
-use auto_metro_map::{lay_out_detailed, svg, Network, Options, Style};
+use auto_metro_map::{lay_out_detailed, lay_out_with_route, svg, Network, Options, RouteSkeleton, StopMarker, Style};
 use std::{
     env,
     error::Error,
@@ -29,6 +29,8 @@ Usage: draw <network.json> <map.svg> [options]
   --text-size <size>  Positive text height in grid cells (default 0.3)
   --spread <value>    Unitless fraction from 0 (true distances) to 1 (even spacing), default 0.6
   --style <style>     schematic (default), classic or transit
+  --stop-marker <m>   dot (default) or tick for schematic stops
+  --route <file>      Load a checked route skeleton instead of searching
   --dark              Use dark paper
   --check             Validate input without laying out or writing an SVG
   --json              Print --check diagnostics as stable JSON
@@ -42,6 +44,7 @@ struct Args {
     dark: bool,
     check: bool,
     machine: bool,
+    route: Option<String>,
 }
 
 fn positive(flag: &str, value: &str) -> Result<f64, String> {
@@ -59,6 +62,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
     let mut dark = false;
     let mut check = false;
     let mut machine = false;
+    let mut route = None;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{flag} requires a value"));
         match flag.as_str() {
@@ -91,12 +95,24 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                     .filter(|n| (0. ..=1.).contains(n))
                     .ok_or("--spread must be between 0 and 1 inclusive")?;
             }
+            "--stop-marker" => {
+                options.stop_marker = match value()?.as_str() {
+                    "tick" => StopMarker::Tick,
+                    "dot" => StopMarker::Dot,
+                    _ => return Err("--stop-marker requires tick or dot".into()),
+                }
+            }
             "--style" => {
                 options.style = match value()?.as_str() {
                     "schematic" => Style::Schematic,
                     "transit" => Style::Transit,
                     "classic" => Style::Classic,
                     _ => return Err("--style requires schematic, transit or classic".into()),
+                }
+            }
+            "--route" => {
+                if route.replace(value()?).is_some() {
+                    return Err("--route can only be specified once".into());
                 }
             }
             "--dark" => dark = true,
@@ -124,15 +140,23 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
         let [input, output] = paths.try_into().map_err(|_| "expected an input JSON path and an output SVG path")?;
         (input, output)
     };
-    Ok(Some(Args { input, output, options, bilingual, dark, check, machine }))
+    if route.is_some() && bilingual.is_some() {
+        return Err("--route cannot be combined with --bilingual".into());
+    }
+    Ok(Some(Args { input, output, options, bilingual, dark, check, machine, route }))
 }
 
 fn draw(network: &Network, args: &Args) -> Result<(String, String), Box<dyn Error>> {
     let options = &args.options;
     let start = Instant::now();
-    let layout = match &args.bilingual {
-        Some(code) => bilingual::layout(network, options, code)?,
-        None => lay_out_detailed(network, options)?,
+    let layout = match (&args.bilingual, &args.route) {
+        (None, Some(path)) => {
+            let route: RouteSkeleton = serde_json::from_slice(&fs::read(path)?)?;
+            lay_out_with_route(network, &route, options).map_err(|error| -> Box<dyn Error> { error.into() })?
+        }
+        (Some(code), None) => bilingual::layout(network, options, code)?,
+        (None, None) => lay_out_detailed(network, options)?,
+        (Some(_), Some(_)) => return Err("--route cannot be combined with --bilingual".into()),
     };
     let took = start.elapsed();
     eprintln!("laid out in {took:.1?}");
@@ -151,6 +175,7 @@ fn draw(network: &Network, args: &Args) -> Result<(String, String), Box<dyn Erro
     report["fold_tails"] = options.fold_tails.into();
     report["aspect"] = serde_json::to_value(layout.map.aspect)?;
     report["dark"] = args.dark.into();
+    report["stop_marker"] = serde_json::to_value(options.stop_marker)?;
     report["style"] = serde_json::to_value(options.style)?;
     report["bilingual"] = args.bilingual.is_some().into();
     if let Some(code) = &args.bilingual {
@@ -205,7 +230,13 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         }
     }
     let network = serde_json::from_str(&fs::read_to_string(args.input.as_str())?)?;
-    let (svg, report) = draw(&network, &args)?;
+    let (svg, report) = match draw(&network, &args) {
+        Ok(drawing) => drawing,
+        Err(error) => {
+            eprintln!("draw: {error}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
     fs::write(args.output, svg)?;
     println!("{report}");
     Ok(ExitCode::SUCCESS)
@@ -242,6 +273,19 @@ mod tests {
         assert_eq!(report["target_aspect_ratio"], serde_json::json!(options.target_aspect_ratio));
         assert_eq!(report["aspect"], serde_json::json!(expected.map.aspect));
         (svg, report)
+    }
+
+    #[test]
+    fn ticks_cli_option() {
+        let args = parse_args(&["in", "out"]).unwrap().unwrap();
+        assert_eq!(args.options.stop_marker, StopMarker::Dot);
+        for mode in ["tick", "dot"] {
+            let args = parse_args(&["in", "out", "--stop-marker", mode]).unwrap().unwrap();
+            let options = serde_json::to_value(args.options).unwrap();
+            assert_eq!(options["stop_marker"].as_str().unwrap_or("dot"), mode);
+        }
+        assert!(parse_args(&["in", "out", "--stop-marker", "ring"]).is_err());
+        assert!(parse_args(&["in", "out", "--stop-marker"]).is_err());
     }
 
     #[test]

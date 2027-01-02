@@ -65,6 +65,8 @@ struct Sheet<'a> {
     paint: svg::StationInk,
     extent: Point,
     safe: SafeName<'a>,
+    // Let a cut through the middle of a Han name replace a slant.
+    rough: std::cell::Cell<bool>,
 }
 
 impl Sheet<'_> {
@@ -130,8 +132,12 @@ impl Sheet<'_> {
         let em = self.size * scale;
         let mut winner = None;
         let mut best = if flat && extra { 50. } else { limit };
+        // Cut through the middle of a Han name only after a whole row, a
+        // slant and every proper break, but before a long row at the edge
+        // that widens the page.
+        let rough = if han::only(word) && pair(word, true).is_none() { transit::hub_rows(word) } else { None };
         let mut layouts: Vec<_> = std::iter::once([word, ""])
-            .chain(pair(word, true).or_else(|| if word.chars().all(cjk) { transit::hub_rows(word) } else { None }))
+            .chain(pair(word, true))
             .chain(extra.then(|| pair(word, false)).flatten().filter(|&p| Some(p) != pair(word, true)))
             .collect();
         if extra && limit > 4000. {
@@ -145,6 +151,7 @@ impl Sheet<'_> {
                 }
             }
         }
+        layouts.extend(rough);
         let reach = text_width(word, em) + em * 2. + self.u * 8.;
         let strokes: Vec<_> = self
             .map
@@ -163,7 +170,14 @@ impl Sheet<'_> {
             .collect();
         for (variant, lines) in layouts.into_iter().enumerate() {
             let two = !lines[1].is_empty();
-            if two && best <= 32. {
+            let extra_cost = if !two || rough != Some(lines) {
+                0.
+            } else if self.rough.get() {
+                10.
+            } else {
+                20.
+            };
+            if two && best <= 32. + extra_cost {
                 continue;
             }
 
@@ -183,7 +197,7 @@ impl Sheet<'_> {
                 l.angle = angle;
                 let (s, c) = math::sin_cos(angle.to_radians());
                 let axis = [c, s];
-                let base = if angle == 0. { 0. } else { 20. } + if two { 32. } else { 0. };
+                let base = if angle == 0. { 0. } else { 20. } + if two { 32. } else { 0. } + extra_cost;
                 if base >= best {
                     continue;
                 }
@@ -293,12 +307,29 @@ impl Sheet<'_> {
         winner
     }
 
+    fn cut_short(&self, i: usize, label: &Label) -> bool {
+        let word = self.words[i];
+        match label.text.as_slice() {
+            [a, b] => han::only(word) && pair(word, true) != Some([a.as_str(), b.as_str()]),
+            _ => false,
+        }
+    }
+
     fn arrange(&self, scale: f64, grow: bool) -> Option<Vec<Label>> {
         self.layout(scale, grow, &[]).ok()
     }
 
     fn layout(&self, scale: f64, grow: bool, priority: &[usize]) -> Result<Vec<Label>, usize> {
+        self.place(scale, grow, priority, &[])
+    }
+
+    fn place(&self, scale: f64, grow: bool, priority: &[usize], smaller_type: &[f64]) -> Result<Vec<Label>, usize> {
+        let local = !smaller_type.is_empty();
+        // A heavier pen may cost an interchange a little of its type, not
+        // as much as an ordinary stop.
+        let keep_hubs = !grow;
         let space = self.u * 0.51;
+        let mut smaller = 0;
         let n = self.map.labels.len();
         let mut sites: Vec<_> = self
             .map
@@ -316,7 +347,11 @@ impl Sheet<'_> {
         if !priority.is_empty() {
             order.sort_by_key(|i| priority.iter().position(|v| v == i).unwrap_or(n));
         }
+        // Names listed first give way to one another on a settled sheet.
         let mut fixed = vec![!grow; n];
+        for &i in priority {
+            fixed[i] = false;
+        }
         for &i in &order {
             let reach = text_width(self.words[i], self.size * scale) + self.size * scale * 3. + 10. * self.u;
             let near: Vec<_> = sites
@@ -331,12 +366,16 @@ impl Sheet<'_> {
             let keep = sites[i].cost < 10000.
                 && free(&sites[i])
                 && self.owns(i, &sites[i])
-                && (!grow || (self.safe)(i, &sites[i].label));
+                && (!(grow || local) || (self.safe)(i, &sites[i].label));
             // Do not split a clear single line just to shorten its reach.
             let limit = if !keep {
                 1e6
             } else if sites[i].label.text.len() == 1 && sites[i].cost < 4000. {
                 sites[i].cost.min(32.)
+            } else if self.cut_short(i, &sites[i].label) {
+                // The trial sheet broke this word anywhere to measure a
+                // compact box. A slant or a proper break replaces it.
+                sites[i].cost + 20.
             } else {
                 sites[i].cost
             };
@@ -395,6 +434,7 @@ impl Sheet<'_> {
                     }
                 }
             }
+            let mut blocked = false;
             if let Some(next) = next.filter(|s| s.cost < 5000. || limit > 9000.) {
                 sites[i] = next;
             } else if limit > 4000. || ((20. ..32.).contains(&limit) && n < 200) {
@@ -438,9 +478,31 @@ impl Sheet<'_> {
                         break;
                     }
                 }
-                if !keep && !moved {
-                    return Err(i);
+                blocked = !keep && !moved;
+            }
+            if blocked && !local {
+                return Err(i);
+            }
+            // A single conflict with a painted walk used to reject the
+            // whole size. Exhaust positions and line breaks for this name
+            // before trying smaller type, with a budget of one in forty.
+            if local && (blocked || sites[i].hits_walk) {
+                let free = |site: &Site| !site.hits_walk && near.iter().all(|&j| !site.conflicts(&sites[j], space));
+                let mut placed = None;
+                for &fraction in smaller_type {
+                    if fraction < 1.
+                        && (smaller >= (n / 40).max(1) || keep_hubs && fraction < 0.81 && self.map.stations[i].lines.len() > 1)
+                    {
+                        break;
+                    }
+                    if let Some(site) = self.choices(i, scale * fraction, 4001., true, free) {
+                        smaller += usize::from(fraction < 1.);
+                        placed = Some(site);
+                        break;
+                    }
                 }
+                let site = placed.ok_or(i)?;
+                sites[i] = site;
             }
             fixed[i] = true;
         }
@@ -487,14 +549,13 @@ impl Sheet<'_> {
         // The spacing probe uses its own priority list and is still
         // allowed to move tracks. Only the final pass needs the painted
         // rims and elbows before retrying at a smaller uniform size.
-        let check_walks = priority.is_empty() && sites.iter().any(|s| s.hits_walk);
+        let check_walks = local || priority.is_empty() && sites.iter().any(|s| s.hits_walk);
         let labels = sites.into_iter().map(|s| s.label).collect();
         if check_walks {
             let mut trial = self.map.clone();
-            trial.style = Style::Schematic;
             trial.labels = labels;
             let theme = svg::Theme { text_size: self.size, ..Default::default() };
-            if let Some(w) = svg::walk_metrics(&trial, &theme).iter().find(|w| w.names != 0) {
+            if let Some(w) = svg::trial_walks(&trial, &theme).iter().find(|w| w.names != 0) {
                 return Err(w.ends[0]);
             }
             return Ok(trial.labels);
@@ -535,6 +596,7 @@ pub(crate) fn open_slots(net: &Network, graph: &Graph, options: &Options, best: 
             11.55
         }
         / (2600. * size);
+    let scale = if wide && !map.folded_arms.is_empty() { scale.min(map.pen_scale() * 1.21) } else { scale };
     if scale < 1. {
         return;
     }
@@ -547,6 +609,7 @@ pub(crate) fn open_slots(net: &Network, graph: &Graph, options: &Options, best: 
         u: 0.128 * map.pen_scale(),
         paint,
         safe: Box::new(quality::name_clearance(map, size)),
+        rough: Default::default(),
     };
     let mut crowded = Vec::new();
     for (i, old) in map.labels.iter().enumerate() {
@@ -589,6 +652,7 @@ pub(crate) fn open_slots(net: &Network, graph: &Graph, options: &Options, best: 
             u: 0.128 * next.pen_scale(),
             paint,
             safe: Box::new(quality::name_clearance(&next, size)),
+            rough: Default::default(),
         };
         let mut trial = sheet.layout(scale, true, &priority);
         for _ in 0..3 {
@@ -652,8 +716,16 @@ pub(crate) fn polish(net: &Network, graph: &Graph, options: &Options, best: &mut
         .collect();
     let (lo, hi) = map.stations.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s.at[0]), hi.max(s.at[0])));
     let extent = if map.stations.len() >= 200 { [lo - 1.5, hi + 1.5] } else { [f64::NEG_INFINITY, f64::INFINITY] };
-    let sheet =
-        Sheet { extent, map, words, size, u: 0.128 * map.pen_scale(), paint, safe: Box::new(quality::name_clearance(map, size)) };
+    let sheet = Sheet {
+        extent,
+        map,
+        words,
+        size,
+        u: 0.128 * map.pen_scale(),
+        paint,
+        safe: Box::new(quality::name_clearance(map, size)),
+        rough: Default::default(),
+    };
     let scale = map.labels[0].font_scale.unwrap_or(1.);
     let goal = if map.stations.len() >= 200 && options.label_scales.is_empty() {
         // Allow for margins and longer names at the ends of dense sheets.
@@ -661,6 +733,11 @@ pub(crate) fn polish(net: &Network, graph: &Graph, options: &Options, best: &mut
         ((hi - lo) * 1.05 + overhang) * 12.65 / (2600. * size)
     } else {
         scale
+    };
+    let goal = if !map.folded_arms.is_empty() && map.stations.len() >= 200 && options.label_scales.is_empty() {
+        goal.max(1.20 * map.pen_scale()).max(if scale > 1.4 { scale * 1.06 } else { scale })
+    } else {
+        goal
     };
     let raised = (goal > scale)
         .then(|| [goal, goal * 0.95, goal * 0.925].into_iter().filter(|&s| s > scale).find_map(|s| sheet.arrange(s, true)))
@@ -676,6 +753,16 @@ pub(crate) fn polish(net: &Network, graph: &Graph, options: &Options, best: &mut
     };
     let tilt = |l: &[Label]| l.iter().filter(|l| l.angle != 0.).count();
     if !increased && tilt(&labels) > labels.len() / 10 && options.label_scales.is_empty() {
+        // Too many slants make the whole sheet smaller below. Breaking a
+        // few names without a word boundary costs the reader less.
+        let current = labels[0].font_scale.unwrap_or(1.);
+        sheet.rough.set(true);
+        if let Some(trial) = sheet.arrange(current, current != scale).filter(|trial| tilt(trial) < tilt(&labels)) {
+            labels = trial;
+        }
+        sheet.rough.set(false);
+    }
+    if !increased && tilt(&labels) > labels.len() / 10 && options.label_scales.is_empty() {
         let w = svg::page_details(map, size, None).size[0];
         let floor = (w * 12. / (2600. * size * svg::DEFAULT_SCALE)).max(scale * 0.65).min(scale * 0.95);
         for s in [floor, floor * 0.86, floor * 0.73] {
@@ -689,7 +776,27 @@ pub(crate) fn polish(net: &Network, graph: &Graph, options: &Options, best: &mut
             }
         }
     }
+    let mut retry = None;
+    if tilt(&labels) != 0 {
+        let mut sites: Vec<_> = labels.iter().enumerate().map(|(i, l)| sheet.site(i, l.clone())).collect();
+        sheet.level(&mut sites, &interchanges(graph, map.stations.len()));
+        if sites.iter().filter(|s| s.label.angle != 0.).count() < tilt(&labels) {
+            retry = Some(sites.into_iter().map(|s| s.label).collect());
+        }
+    }
     drop(sheet);
+    // Check the same original sheet for all three changes. A name at
+    // the edge may also displace a badge or change the legend width.
+    let width_limit = retry.map(|next| {
+        std::mem::swap(&mut map.labels, &mut labels);
+        let limit = 1.03 * level_names::schematic_width(map, size);
+        let before = std::mem::replace(&mut map.labels, next);
+        if level_names::schematic_width(map, size) > limit {
+            map.labels = before;
+        }
+        std::mem::swap(&mut map.labels, &mut labels);
+        limit
+    });
     let old = std::mem::replace(&mut map.labels, labels);
     let mut report = quality::measure_geometry(net, graph, map, size);
     rows::measure(&map.labels, size, &mut report);
@@ -699,4 +806,82 @@ pub(crate) fn polish(net: &Network, graph: &Graph, options: &Options, best: &mut
     }
     report.label_fill = svg::page_details(map, size, None).label_fill(None);
     best.report = report;
+    level_names::finish(net, graph, best, options, width_limit);
 }
+
+// Imported geometry has no alternative routing pass. Reuse the full
+// typesetter on both the settled track and a trial with longer bend arms.
+pub(crate) fn fit_import(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate) -> bool {
+    let map = &best.map;
+    let n = map.stations.len();
+    if n == 0
+        || (n < 200 && best.report.short_bends == 0)
+        || map.labels.len() != n
+        || map.labels.iter().zip(&map.stations).any(|(l, s)| l.station != s.id)
+    {
+        return false;
+    }
+    let size = options.text_size;
+    let old = map.labels[0].font_scale.unwrap_or(1.);
+    let moved = (best.report.short_bends > 0).then(|| crate::space::compact::ease_bends(graph, map)).flatten();
+    let mut winner = None;
+    let mut value = 0.;
+    for mut trial in moved.into_iter().chain(std::iter::once(map.clone())) {
+        let [w, h] = svg::page_details(&trial, size, None).size;
+        let goal = if n >= 200 {
+            // Start at 0.8 percent of the geometric mean of
+            // the page dimensions, including the legend.
+            (0.008 * (w * h).sqrt() / (size * svg::DEFAULT_SCALE)).clamp(old, old * 1.75)
+        } else {
+            old
+        };
+        let sheet = Sheet::for_retry(net, graph, &mut trial, options, n >= 200);
+        let mut previous = f64::INFINITY;
+        for factor in [1., 0.975, 0.95, 0.88, 0.81, 0.74, 0.67, 0.60, 0.55] {
+            let scale = (goal * factor).max(old);
+            if scale >= previous {
+                break;
+            }
+            previous = scale;
+            let Ok(labels) = sheet.place(scale, true, &[], &[1., 0.94, 0.88, 0.82, 0.75]) else { continue };
+            let mut next = sheet.map.clone();
+            next.labels = labels;
+            let mut report = quality::measure_geometry(net, graph, &next, size);
+            rows::measure(&next.labels, size, &mut report);
+            if report.hard_violations != 0
+                || report.labelled != report.stations
+                || report.crowded_name_pairs != 0
+                || report.bends != best.report.bends
+                || report.short_bends > best.report.short_bends
+                || report.score + 1. < best.report.score
+            {
+                continue;
+            }
+            let page = svg::page_details(&next, size, None);
+            if !map.protected_walks.iter().all(|pair| page.walks.contains(pair)) {
+                continue;
+            }
+            report.label_fill = page.label_fill(None);
+            let mean = next.labels.iter().map(|l| l.size(size)).sum::<f64>() / n as f64;
+            let reading = mean / (page.size[0] * page.size[1]).sqrt();
+            // Charge each short corner one station's share of the
+            // reading size. Smaller exceptions contribute their true size.
+            let merit = reading / (1. + report.short_bends as f64 / n as f64);
+            if merit > value {
+                value = merit;
+                winner = Some((next, report));
+            }
+            break;
+        }
+    }
+    let Some((map, report)) = winner else { return false };
+    best.map = map;
+    best.report = report;
+    level_names::finish(net, graph, best, options, None);
+    true
+}
+
+mod level_names;
+mod weight;
+pub(crate) use level_names::clarify;
+pub(crate) use weight::bolden;

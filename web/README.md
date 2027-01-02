@@ -22,8 +22,10 @@ npm run preview
 
 The build includes type checking. Serve the entire `dist/` directory over
 HTTP. Its URLs are relative so it also works under a repository subdirectory.
-Vite bundles Chengdu, London, Tiny and Vienna. Only the selected
-example is fetched. A file opened on the page goes straight to the worker.
+Vite bundles Chengdu, London, Vienna and Tiny, the first three with
+their prepared routes. Only the selected example is fetched. Choosing a paper
+shape runs the route search instead. A file opened on the page goes straight
+to the worker.
 
 ## Using the map
 

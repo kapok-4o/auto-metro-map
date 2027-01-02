@@ -31,6 +31,7 @@ dash. Relative paths start in the current working directory.
 - `--paper` accepts the web presets `city` (natural shape, default), `poster`
   (0.72), `phone` (0.62), `square` (1) and `landscape` (1.78). For a custom
   width divided by height, use `--aspect 0.8` instead.
+- `--stop-marker tick|dot` for ordinary schematic stops (default `dot`). The layout and render options use `stop_marker`.
 - `--style schematic|classic|transit`, `--text-size` (positive) and `--spread` (0 to 1)
   select the drawing and layout settings. `--dark` applies to SVG only.
 
@@ -108,8 +109,8 @@ The result separates the new `map` from diagnostics for this line alone.
 - Each entry in `blockages` gives `from` and `to` as zero-based indices
   into `line.stops`, plus an `obstacle` description. Equal indices refer
   to one stop. A route with blockages can still be drawn.
-- `pending_label_tiers` lists existing station IDs whose text size would
-  change on the next full layout. It is empty when no changes are pending.
+- `pending_label_tiers` is always empty and kept for existing clients. A new
+  transfer no longer changes the text size of a station.
 
 If an interval has no visible track, `previewLine` throws a `MetroMapError`
 with operation `add_line`, code `invisible_hop` and zero-based `from` and

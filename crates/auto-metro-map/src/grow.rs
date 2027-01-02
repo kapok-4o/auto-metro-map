@@ -48,7 +48,7 @@ pub struct Blockage {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Addition {
     pub map: Map,
-    /// At most one original name, moved to the opposite side of its station.
+    /// Retained for saved clients. Previews leave all original names in place.
     pub moved_labels: Vec<String>,
     /// Retained for saved clients. A transfer no longer changes the type size.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -90,12 +90,38 @@ pub enum PreviewError {
 
 /// The last level can relax clearance, but every hop must still be visible.
 pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addition, PreviewError> {
+    // Heavy tracks can close the last gap through a busy centre. Nothing
+    // on the finished map may move, so draw the whole sheet with a lighter
+    // pen before letting the new line run over a name. Ordinary sheets,
+    // where the pen and the type share one scale, keep theirs.
+    let pen = map.pen_scale();
+    let type_scale = map.labels.first().and_then(|l| l.font_scale).unwrap_or(1.);
+    if pen > 1.05 * type_scale {
+        let light = (0.72 * pen).max(0.85 * type_scale);
+        if let Ok((result, true)) = place_line(map, line, options, 0..=3) {
+            return Ok(result);
+        }
+        let lighter = Map { ink_scale: Some(light), ..map.clone() };
+        if let Ok((result, true)) = place_line(&lighter, line, options, 0..=5) {
+            return Ok(result);
+        }
+    }
+    place_line(map, line, options, 0..=5).map(|(result, _)| result)
+}
+
+/// Also report whether the new artwork keeps clear of the old.
+fn place_line(
+    map: &Map,
+    line: &NewLine,
+    options: &Options,
+    levels: std::ops::RangeInclusive<u8>,
+) -> Result<(Addition, bool), PreviewError> {
     if !map.station_groups.is_empty() {
         return Err(PreviewError::Input(Error::SplitStationEdit));
     }
     options.check_label_scales().map_err(PreviewError::Input)?;
     let (mut plan, mut result) = Plan::prepare(map, line, options).map_err(PreviewError::Input)?;
-    for level in 0..=5 {
+    for level in levels {
         if level == 4 && plan.drafts.is_empty() {
             continue;
         }
@@ -107,7 +133,7 @@ pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addi
                 plan.reverse(&mut result, options);
             }
             plan.check_hops(&result)?;
-            let moved_labels = plan.finish_names(&mut result).into_iter().collect();
+            plan.finish_names(&mut result);
             if let Some(fit) = result.aspect {
                 let page = crate::svg::page_details(&result, options.text_size, Some(fit.target));
                 let actual = crate::svg::fitted_aspect(page.size, fit.target);
@@ -119,7 +145,15 @@ pub fn preview_line(map: &Map, line: &NewLine, options: &Options) -> Result<Addi
                 result.label_coverage = (present < result.stations.len())
                     .then_some(crate::model::LabelCoverage { labelled: present, stations: result.stations.len() });
             }
-            return Ok(Addition { map: result, moved_labels, pending_label_tiers: Vec::new(), level, blockages: plan.blockages });
+            let clean = level < 5 || plan.clear_preview(&result);
+            let addition = Addition {
+                map: result,
+                moved_labels: Vec::new(),
+                pending_label_tiers: Vec::new(),
+                level,
+                blockages: plan.blockages,
+            };
+            return Ok((addition, clean));
         }
     }
     Err(PreviewError::Input(Error::NoLayout))
@@ -373,9 +407,15 @@ impl<'a> Plan<'a> {
             self.shift_terminals();
         }
         let (mut ready, can_snap) = self.routes();
-        // One click can repair its two incident hops. If more are
-        // missing, save most of the search for the paired alternatives.
-        let needs_pair = can_snap && self.sections.iter().filter(|s| s.paths.is_empty()).nth(2).is_some();
+        // A single click affects only its incoming and outgoing hops.
+        // When several separated gaps survive, go on to the coordinated
+        // shift instead of probing each end of the line independently.
+        let can_snap = can_snap
+            && self
+                .sections
+                .iter()
+                .position(|s| s.paths.is_empty())
+                .is_none_or(|i| self.sections.iter().skip(i + 2).all(|s| !s.paths.is_empty()));
         let mut original = None;
         if can_snap && (!ready || self.retry || self.sections.windows(2).any(|p| !p[0].joins(&p[1]))) {
             original = Some(self.sections.clone());
@@ -388,7 +428,7 @@ impl<'a> Plan<'a> {
             self.short_exits();
             joined = self.try_connect(result, &positions);
         }
-        let joined = joined || (can_snap && (self.retry_snap(result, needs_pair) || self.retry_pair(result)));
+        let joined = joined || (can_snap && (self.retry_snap(result) || self.retry_pair(result)));
         if !joined && level < 5 {
             if ready {
                 self.retry = true;
@@ -610,8 +650,8 @@ impl<'a> Plan<'a> {
     // A locally cheap snap can leave the next stop without a way out.
     // Reconnect just the incident hops at alternative blank sites. Keep
     // the original level-one length, bend and clearance limits throughout.
-    fn retry_snap(&mut self, result: &mut Map, needs_pair: bool) -> bool {
-        let mut budget = if needs_pair { 3 } else { 24 };
+    fn retry_snap(&mut self, result: &mut Map) -> bool {
+        let mut budget = 24;
         let mut trials = 6;
         for k in 0..self.fixed.len() {
             let j = self.fixed[k].1;
@@ -691,7 +731,9 @@ impl<'a> Plan<'a> {
             let (a, b, c) = (scene.markers[x], scene.markers[y], scene.markers[z]);
             let local = scene.nearby(Area::new(b, b, 1.5));
             let ports = DIR.iter().filter(|&&u| local.clear(Stroke::new(b, add(b, scale(u, 0.27)), local.ink), b, b)).count();
-            if ports > 2 {
+            // Even three free rays can all lie on the same side of a
+            // fixed name. Check the incoming and outgoing pair together.
+            if ports > 2 && sections[offset + k - 1].joins(&sections[offset + k]) {
                 continue;
             }
             let mut back = scene.short_exits(b, a, middle - i);

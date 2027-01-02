@@ -66,7 +66,7 @@ pub enum Mode {
     Monorail,
 }
 
-/// Schematic paints the original layout with uniform lines and round stops.
+/// Schematic paints the original layout with uniform lines and selectable stop markers.
 /// Classic and Transit retain the two earlier drawing modes. Defaulting
 /// untagged saved maps to Classic preserves their appearance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,10 +84,27 @@ impl Style {
     }
 }
 
+/// Ordinary stops on schematic sheets. Other drawing styles ignore this setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopMarker {
+    #[default]
+    Dot,
+    Tick,
+}
+
+impl StopMarker {
+    fn is_dot(&self) -> bool {
+        *self == Self::Dot
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub style: Style,
+    #[serde(default, skip_serializing_if = "StopMarker::is_dot")]
+    pub stop_marker: StopMarker,
     /// Place English below Chinese where a translation is available.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bilingual: bool,
@@ -122,6 +139,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             style: Style::Schematic,
+            stop_marker: StopMarker::Dot,
             bilingual: false,
             text_size: 0.3,
             language: String::new(),
@@ -178,6 +196,8 @@ impl Options {
 pub struct Map {
     #[serde(default, skip_serializing_if = "Style::classic")]
     pub style: Style,
+    #[serde(default, skip_serializing_if = "StopMarker::is_dot")]
+    pub stop_marker: StopMarker,
     pub name: String,
     pub attribution: String,
     #[serde(default, skip_serializing_if = "MapLegend::is_empty")]
@@ -436,6 +456,11 @@ impl Map {
         };
     }
 
+    /// How many station names do not read horizontally.
+    pub(crate) fn slanted(&self) -> usize {
+        self.labels.iter().filter(|l| l.angle != 0.).count()
+    }
+
     pub(crate) fn pen_scale(&self) -> f64 {
         self.ink_scale.filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.)
     }
@@ -468,6 +493,7 @@ impl Map {
         let tracks = routed.paths.iter().zip(order).map(|(p, o)| Track { points: p.clone(), lines: o.clone() });
         Self {
             style: Style::Classic,
+            stop_marker: StopMarker::Dot,
             name: network.name.clone(),
             attribution: network.attribution.clone(),
             legend: MapLegend { routing: true, ..MapLegend::default() },

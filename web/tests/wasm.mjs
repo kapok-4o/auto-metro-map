@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { defaults, draw, paperPresets, renderer, renderMap, wrap } from '../src/engine.ts'
 import { appendStop, newLine } from '../src/editor.ts'
 import { rememberLine, replayLine } from '../src/replay.ts'
@@ -167,6 +167,36 @@ test('spread is applied by the core and rendering leaves the original colours in
   assert.deepEqual(a.map.lines.map(l => l.color), network.lines.map(l => l.color))
 })
 
+test('sample cities can start from a prepared route', () => {
+  // Count the corners that a service takes at the stops it shares.
+  const corners = ({ tracks, stations }) => {
+    const shared = new Set(stations.filter(s => s.lines.length > 1).map(s => s.at.join()))
+    const arms = new Map()
+    for (const { points, lines } of tracks) {
+      for (const [at, next] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) {
+        const heading = Math.round(Math.atan2(next[1] - at[1], next[0] - at[0]) / (Math.PI / 4)) & 7
+        if (shared.has(at.join())) for (const line of lines) {
+          const key = `${at.join()} ${line}`
+          arms.set(key, [...arms.get(key) ?? [], heading])
+        }
+      }
+    }
+    return [...arms.values()].filter(pair => pair.length === 2 && (pair[0] - pair[1] & 7) !== 4).length
+  }
+  for (const file of readdirSync(new URL('routes/', examples))) {
+    const network = load(file)
+    const route = JSON.parse(readFileSync(new URL(`routes/${file}`, examples), 'utf8'))
+    const [own, prepared] = [undefined, route].map(input => core.layout(network, defaults, input))
+    assert.equal(prepared.labels.length, network.stations.length)
+    assert.ok(corners(prepared) < corners(own), `${file}: ${corners(prepared)} of ${corners(own)}`)
+    // A route for another city and a fixed paper shape both fall back.
+    const other = core.layout(load('tiny.json'), defaults, route)
+    assert.deepEqual(other, core.layout(load('tiny.json'), defaults))
+    const paper = { ...defaults, target_aspect_ratio: paperPresets.square }
+    assert.deepEqual(core.layout(network, paper, route), core.layout(network, paper))
+  }
+})
+
 test('paper presets lay out the map again and set the SVG export dimensions', () => {
   const render = renderer(core, load('vienna.json'))
   const original = render(defaults)
@@ -283,6 +313,8 @@ test('water survives import and uses geographical coordinates in the geographic 
 
 test('a blocked last exit still draws a line and warns about the compromise', () => {
   const map = core.layout(load('tiny.json'), defaults)
+  // With the ordinary pen there is no lighter one to fall back on.
+  delete map.ink_scale
   map.stations = [{ id: 'a', at: [0, 0], lines: [0] }, { id: 'b', at: [8, 0], lines: [0] }]
   map.links = []
   map.labels = [{ station: 'a', text: ['Oak'], at: [0.32, 0.09], angle: 0, anchor: 'start' }]
@@ -439,5 +471,26 @@ test('midline numbers can be disabled without changing the map', () => {
   assert.equal(enabled, core.render(map, { ...defaults, midline_badges: true }))
   const original = core.render(map, { ...defaults, midline_badges: false })
   assert.doesNotMatch(original, /<g id="wayfinding">/)
-  assert.equal(checksum(Buffer.from(original)), '59baaf13e72840de')
+  assert.equal(checksum(Buffer.from(original)), '32981ea858a7af95')
+})
+
+test('schematic preview and saved option switch the stop and the key together', () => {
+  const network = {
+    name: 'Line',
+    stations: ['a', 'b', 'c'].map((id, lon) => ({ id, name: id, lon, lat: 0 })),
+    lines: [{ id: '1', name: '1', color: '#004488', paths: [['a', 'b', 'c']] }],
+  }
+  const preview = renderer(core, network)
+  const dots = preview(defaults)
+  assert.match(dots.svg, /data-station="b"><circle/)
+  assert.doesNotMatch(dots.svg, /class="tick"/)
+  assert.equal(dots.map.stop_marker ?? 'dot', 'dot')
+  const ticks = preview({ ...defaults, dark: true, stop_marker: 'tick' })
+  assert.match(ticks.svg, /data-station="b"><path class="tick"/)
+  assert.match(ticks.geoSvg, /data-station="b"><path class="tick"/)
+  assert.equal(ticks.map.stop_marker, 'tick')
+  assert.match(core.render(ticks.map), /class="tick"/)
+  assert.doesNotMatch(core.render(ticks.map, defaults), /class="tick"/)
+  assert.match(core.render(dots.map, { ...defaults, stop_marker: 'tick' }), /class="tick"/)
+  assert.equal(preview({ ...defaults, stop_marker: undefined }).svg, dots.svg)
 })

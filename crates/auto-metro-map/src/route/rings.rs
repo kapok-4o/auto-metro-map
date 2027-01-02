@@ -2,7 +2,7 @@ use super::*;
 
 // A circular service can have a tail. Peel terminal branches before
 // walking each remaining degree-two component in track order.
-pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
+pub(crate) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
     use std::collections::BTreeMap;
     let mut lines = BTreeMap::new();
     for edge in &g.edges {
@@ -17,6 +17,21 @@ pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
     for mut adj in lines.into_values() {
         let forks: std::collections::BTreeSet<_> = adj.iter().filter_map(|(&v, es)| (es.len() > 2).then_some(v)).collect();
         crate::skeleton::peel(&mut adj);
+        // A branch may rejoin the next stop via a triangular bypass.
+        // Keep the direct edge only when it leaves a simple main loop.
+        let bypass = if adj.len() >= 9 && adj.values().filter(|es| es.len() != 2).count() == 2 {
+            adj.iter().find_map(|(&v, es)| {
+                let &[a, b] = es.as_slice() else { return None };
+                (adj[&a].len() == 3 && adj[&b].len() == 3 && adj[&a].contains(&b) && forks.contains(&v)).then_some((v, a))
+            })
+        } else {
+            None
+        };
+        if let Some((v, _)) = bypass {
+            for u in adj.remove(&v).unwrap() {
+                adj.get_mut(&u).unwrap().retain(|&i| i != v);
+            }
+        }
         while let Some((&start, _)) = adj.first_key_value() {
             let mut ring = Vec::new();
             let mut stack = vec![start];
@@ -43,7 +58,7 @@ pub(super) fn circuits(g: &Graph) -> Vec<Vec<usize>> {
             if simple
                 && ring.iter().filter(|&&v| g.nodes[v].station.is_some()).count() >= 4
                 && (branches <= 1
-                    || !(8..16).contains(&ring.len())
+                    || (!(8..16).contains(&ring.len()) || bypass.is_some_and(|(_, a)| ring.contains(&a)))
                         && ring.iter().all(|&v| g.nodes[v].station.is_some())
                         && broad_loop(g, &ring))
             {
@@ -248,7 +263,7 @@ pub(super) fn fit_ring(
     targets: &mut [Point],
     scale: f64,
     pins: &mut [Option<u8>],
-    nested: bool,
+    frame: RingFrame<'_>,
 ) -> bool {
     let n = ring.len();
     let stops = ring.iter().filter(|&&v| g.nodes[v].station.is_some()).count();
@@ -262,14 +277,13 @@ pub(super) fn fit_ring(
     };
     let corner_modes = corner_modes(g, adj, ring);
     let forced = corner_modes.iter().filter(|m| !m[0]).count();
-    // A common frame leaves parallel corridors between concentric
-    // rings. The taller frame gives radial lines room to turn at the
-    // top and bottom without consuming the entire horizontal span.
+    // A common frame leaves parallel corridors between concentric rings.
     let short = stops < 8 || g.local_refinements() && stops < 2 * 8 && circuits(g).len() == 1;
     let ratio = extent(0) / extent(1).max(0.1);
+    let nested = frame.centre.is_some();
     let balanced = !nested && forced < 2 && crate::shape::balance_frame(g, ring, adj, ratio);
-    let aspect = if nested {
-        0.75
+    let aspect = if let Some(aspect) = frame.aspect {
+        aspect
     } else if forced >= 2 || short || balanced {
         // Below two stops per side, trimming a stretched frame can
         // leave less than one interval on both of its short sides.
@@ -281,7 +295,7 @@ pub(super) fn fit_ring(
     };
     // An octagon with equal sides has perimeter about 3.31 times
     // its width. Leave extra space in the centre for through lines.
-    let size = (stops as f64 * 1.24).max(n as f64) * scale / 3.31;
+    let size = (stops as f64 * 1.24).max(n as f64) * scale / 3.31 * frame.factor;
     // Round the diagonal cut first. Rounding the frame independently
     // can leave a straight side much longer than its adjacent diagonal.
     let size = if (short || balanced) && forced < 2 {
@@ -293,6 +307,7 @@ pub(super) fn fit_ring(
     let w = (size * aspect.sqrt()).round().max(4.) as i32;
     let h = (size / aspect.sqrt()).round().max(4.) as i32;
     let trim = (if forced >= 2 { 0.32 } else { 0.29 } * f64::from(w.min(h))).round() as i32;
+    let trim = if frame.rectangle { 0 } else { trim };
     let corners = [[trim, 0], [w - trim, 0], [w, trim], [w, h - trim], [w - trim, h], [trim, h], [0, h - trim], [0, trim]];
     let mut cells = Vec::new();
     let mut offsets = Vec::new();
@@ -351,6 +366,8 @@ pub(super) fn fit_ring(
     }
     // Try each starting phase, walking the ring in one direction.
     // Corner feasibility takes precedence over geographic proximity.
+    let shared: Vec<_> =
+        ring.iter().enumerate().filter_map(|(i, v)| frame.crossing.is_some_and(|r| r.contains(v)).then_some(i)).collect();
     let mut best = f64::INFINITY;
     let mut chosen = Vec::new();
     let mut indices = vec![0; n];
@@ -370,6 +387,9 @@ pub(super) fn fit_ring(
             let incoming = direction(cells[(ix + count - 1) % count], p);
             let outgoing = direction(p, cells[(ix + 1) % count]);
             let turn = usize::from(incoming != outgoing);
+            if frame.rectangle && corner_modes[i] == [false, false] && turn == 0 {
+                score += 1e6;
+            }
             if !corner_modes[i][turn] {
                 score += 1e5;
             }
@@ -408,6 +428,28 @@ pub(super) fn fit_ring(
                 score += 1e5;
             }
         }
+        // Put both shared crossings on straight diagonal runs. Slide
+        // only within the two surrounding stops, never past a neighbour.
+        let inset = (scale.round() as usize).min(trim as usize);
+        for &i in &shared {
+            let right = cells[indices[i]][0] > w / 2;
+            let target = if right { (w - trim) as usize - inset } else { count - trim as usize + inset };
+            let target = target % count;
+            let before = indices[(i + n - 1) % n];
+            let after = indices[(i + 1) % n];
+            if target != before && (target + count - before) % count < (after + count - before) % count {
+                indices[i] = target;
+            }
+            let ix = indices[i];
+            let expected = if right { 1 } else { 7 };
+            if direction(cells[(ix + count - 1) % count], cells[ix]) != expected
+                || direction(cells[ix], cells[(ix + 1) % count]) != expected
+            {
+                score += 1e6;
+            }
+            let d = ix.abs_diff(target);
+            score += 1e4 * d.min(count - d) as f64;
+        }
         if score < best {
             best = score;
             chosen.clone_from(&indices);
@@ -417,7 +459,7 @@ pub(super) fn fit_ring(
         return false;
     }
     let centre = [w, h].map(|x| f64::from(x) / 2.);
-    let origin: Point = std::array::from_fn(|k| (mean[k] * scale - centre[k]).round());
+    let origin: Point = std::array::from_fn(|k| (frame.centre.unwrap_or(mean)[k] * scale - centre[k]).round());
     let mut shifts = vec![[0.; 2]; targets.len()];
     let mut fixed: Vec<_> = adj.iter().map(|es| es.iter().any(|&e| pins[e].is_some())).collect();
     if ring.iter().any(|&v| fixed[v]) {
@@ -501,6 +543,237 @@ pub(super) fn fit_ring(
     for (t, d) in targets.iter_mut().zip(shifts) {
         for k in 0..2 {
             t[k] += d[k];
+        }
+    }
+    true
+}
+
+// Prefer the perimeter with more stations and fewer intervening crossings.
+pub(crate) fn select_perimeters(g: &Graph, rings: &mut Vec<Vec<usize>>) {
+    let stops = |r: &[usize]| r.iter().filter(|&&v| g.nodes[v].station.is_some()).count();
+    rings.sort_by_key(|r| {
+        let stations = stops(r);
+        std::cmp::Reverse(stations.saturating_sub(r.len() - stations))
+    });
+    let mut used = vec![false; g.nodes.len()];
+    rings.retain(|ring| {
+        if ring.iter().any(|&v| used[v]) {
+            return false;
+        }
+        for &v in ring {
+            used[v] = true;
+        }
+        true
+    });
+}
+
+pub(super) fn nested(g: &Graph, rings: &[Vec<usize>]) -> bool {
+    rings.len() > 1
+        && rings[1..].iter().all(|inner| {
+            (0..2).all(|k| {
+                let outer = rings[0].iter().map(|&v| g.nodes[v].at[k]);
+                let lo = outer.clone().fold(f64::INFINITY, f64::min);
+                let hi = outer.fold(f64::NEG_INFINITY, f64::max);
+                inner.iter().all(|&v| (lo..=hi).contains(&g.nodes[v].at[k]))
+            })
+        })
+}
+
+pub(super) fn crosses_twice(g: &Graph, rings: &[Vec<usize>], other: &[usize]) -> bool {
+    let shared: Vec<_> = other.iter().filter(|v| rings[0].contains(v)).collect();
+    shared.len() == 2 && shared.iter().all(|&&v| g.nodes[v].station.is_none()) && !rings[1].iter().any(|v| other.contains(v))
+}
+
+// A three-hop link to a crossing can fold back onto a pinned side
+// when contracted to a single shortest path. Leave the first stop
+// after the interchange free to turn on the other side of the ring.
+fn returning_link(g: &Graph, adj: &[Vec<usize>], ring: &[usize]) -> Option<usize> {
+    for &v in ring.iter().filter(|&&v| g.nodes[v].station.is_some()) {
+        for &e in &adj[v] {
+            let w = other(g, e, v);
+            if ring.contains(&w) || adj[w].len() != 2 {
+                continue;
+            }
+            let u = other(g, *adj[w].iter().find(|&&f| f != e)?, w);
+            if ring.contains(&u) || adj[u].len() != 2 {
+                continue;
+            }
+            if adj[u].iter().any(|&h| {
+                let t = other(g, h, u);
+                ring.contains(&t) && g.nodes[t].station.is_none()
+            }) {
+                return Some(w);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+pub(super) struct RingFit<'a> {
+    pub(super) nested: bool,
+    pub(super) crossing: Option<&'a [usize]>,
+    pub(super) detour: Option<usize>,
+    pub(super) rectangle: bool,
+}
+
+impl<'a> RingFit<'a> {
+    pub(super) fn new(g: &Graph, adj: &[Vec<usize>], rings: &[Vec<usize>], crossing: Option<&'a [usize]>) -> Self {
+        let mut fit = Self { nested: nested(g, rings), crossing, ..Self::default() };
+        if let [ring] = rings {
+            // A four-arm fork may require a right angle on the ring
+            // itself, leaving neither a straight nor a 45-degree turn.
+            if multiple_spurs(g, adj, ring) {
+                fit.rectangle = corner_modes(g, adj, ring).contains(&[false, false]);
+            } else if ring.iter().any(|&v| g.nodes[v].station.is_none()) {
+                fit.detour = returning_link(g, adj, ring);
+            }
+        }
+        fit
+    }
+
+    pub(super) fn frame(&self, centre: Option<Point>, index: usize) -> RingFrame<'a> {
+        let mut frame = RingFrame::single();
+        frame.centre = centre;
+        if self.crossing.is_some() {
+            // Leave a wide north side for the two through crossings.
+            frame.aspect = Some(1.25);
+            if index > 0 {
+                frame.crossing = self.crossing;
+            }
+        } else if self.nested {
+            frame.aspect = Some(0.9);
+            if index == 0 {
+                frame.factor = 0.9;
+            }
+        } else if self.rectangle {
+            frame.aspect = Some(1.);
+            frame.rectangle = true;
+        } else if self.detour.is_some() {
+            frame.aspect = Some(1.5);
+        }
+        frame
+    }
+}
+
+pub(super) struct RingFrame<'a> {
+    centre: Option<Point>,
+    aspect: Option<f64>,
+    factor: f64,
+    crossing: Option<&'a [usize]>,
+    rectangle: bool,
+}
+impl RingFrame<'_> {
+    pub(super) fn single() -> Self {
+        Self { centre: None, aspect: None, factor: 1., crossing: None, rectangle: false }
+    }
+}
+
+// Trace the second octagon through the two already placed crossings.
+// Its vertical sides run straight through the first ring's diagonals.
+// Each arc gets its own pitch so the two shared vertices never move.
+pub(super) fn fit_cross(
+    g: &Graph,
+    adj: &[Vec<usize>],
+    belt: &[usize],
+    outer: &[usize],
+    targets: &mut [Point],
+    scale: f64,
+    pins: &mut [Option<u8>],
+) -> bool {
+    if !belt.iter().all(|&v| adj[v].iter().any(|&e| pins[e].is_some())) {
+        return false;
+    }
+    let cell = |v: usize| targets[v].map(|x| (scale * x).round() as i32);
+    let mut r = outer.to_vec();
+    let Some(first) = r.iter().enumerate().filter(|(_, v)| belt.contains(v)).max_by_key(|(_, v)| cell(**v)[0]).map(|(i, _)| i)
+    else {
+        return false;
+    };
+    r.rotate_left(first);
+    let Some(j) = (1..r.len()).find(|&i| belt.contains(&r[i])) else { return false };
+    let [right, y] = cell(r[0]);
+    let [left, z] = cell(r[j]);
+    // Cut a third of the width off each corner, leaving one third
+    // for the horizontal. Extend the top beyond both crossings.
+    let trim = (f64::from(right - left) / 3.).round() as i32;
+    let bottom = belt.iter().map(|&v| cell(v)[1]).max().unwrap() - (0.75 * scale).round() as i32;
+    let top = z - trim - trim / 2;
+    if trim < 2 || right - left <= 2 * trim || top + trim >= y.min(z) || bottom - trim <= y.max(z) {
+        return false;
+    }
+    let vertices = [
+        [right, y],
+        [right, bottom - trim],
+        [right - trim, bottom],
+        [left + trim, bottom],
+        [left, bottom - trim],
+        [left, z],
+        [left, top + trim],
+        [left + trim, top],
+        [right - trim, top],
+        [right, top + trim],
+        [right, y],
+    ];
+    let mut chosen = Vec::new();
+    for (arc, count) in [(&vertices[..6], j), (&vertices[5..], r.len() - j)] {
+        let mut cells = Vec::new();
+        let mut dist = Vec::new();
+        let mut len = 0.;
+        for &[mut p, q] in arc.array_windows() {
+            let step = delta(p, q).map(i32::signum);
+            let dir = direction(p, q);
+            while p != q {
+                cells.push((p, dir));
+                dist.push(len);
+                len += if dir % 2 == 1 { SQRT_2 } else { 1. };
+                p = [p[0] + step[0], p[1] + step[1]];
+            }
+        }
+        if cells.len() < count {
+            return false;
+        }
+        let mut next = 0;
+        let mut target = 0.;
+        for i in 0..count {
+            let right = dist.partition_point(|&x| x < target);
+            let left = right.saturating_sub(1);
+            let ix = if right == cells.len() || target - dist[left] < dist[right] - target { left } else { right };
+            let ix = ix.clamp(next, cells.len() - count + i);
+            next = ix + 1;
+            chosen.push(cells[ix]);
+            target += len / count as f64;
+        }
+    }
+    // Reject a chord across two corners, or a turn at either crossing.
+    for i in 0..r.len() {
+        let k = (i + 1) % r.len();
+        let path = Path::new(chosen[i].0, chosen[k].0, 0, chosen[i].1 % 2 == 1);
+        if path.dirs[0] != chosen[i].1 || ((k == 0 || k == j) && gap(path.dirs[1], chosen[k].1) != 4) {
+            return false;
+        }
+    }
+    let mut shifts = vec![[0.; 2]; g.nodes.len()];
+    for (i, &v) in r.iter().enumerate() {
+        let k = (i + 1) % r.len();
+        let w = r[k];
+        let e = adj[v].iter().copied().find(|&e| other(g, e, v) == w).unwrap();
+        let path = Path::new(chosen[i].0, chosen[k].0, 0, chosen[i].1 % 2 == 1);
+        pins[e] = Some(path.dirs[usize::from(g.edges[e].ends[0] != v)]);
+        shifts[v] = std::array::from_fn(|k| f64::from(chosen[i].0[k]) / scale - targets[v][k]);
+    }
+    for _ in 0..24 {
+        for (v, es) in adj.iter().enumerate() {
+            if !es.is_empty() && !es.iter().any(|&e| pins[e].is_some()) {
+                shifts[v] = std::array::from_fn(|k| {
+                    es.iter().map(|&e| shifts[other(g, e, v)][k]).sum::<f64>() / (es.len() as f64 + 0.12)
+                });
+            }
+        }
+    }
+    for (p, d) in targets.iter_mut().zip(shifts) {
+        for k in 0..2 {
+            p[k] += d[k];
         }
     }
     true

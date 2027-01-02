@@ -130,6 +130,17 @@ fn pull(mesh: &mut Mesh, graph: &Graph, names: &mut [(usize, label::Rect)], fixe
 // Some service cycles are assembled from open paths. The track graph
 // may already have coalesced an express hop with its stopping service.
 // Retain cycle members from the input stopping patterns as well.
+pub(crate) fn pin_cycles(net: &Network, graph: &Graph, fixed: &mut [bool]) {
+    for (edge, ring) in graph.edges.iter().zip(paper::ring_edges(graph, net.lines.len())) {
+        if ring {
+            for i in edge.ends {
+                fixed[i] = true;
+            }
+        }
+    }
+    pin_service_cycles(net, graph, fixed);
+}
+
 fn pin_service_cycles(net: &Network, graph: &Graph, fixed: &mut [bool]) {
     let ids: BTreeMap<_, _> = net.stations.iter().zip(&graph.node_of).filter_map(|(s, &v)| Some((&s.id, v?))).collect();
     let mut hops = BTreeMap::<_, Vec<usize>>::new();

@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 pub(crate) mod axes;
 pub(crate) mod enlarge;
 mod pitch;
+pub(crate) mod slide;
 pub(crate) mod walking;
 
 pub(crate) use pitch::fit_names;
@@ -576,6 +577,17 @@ fn cut(graph: &Graph, route: &Routed, map: &Map, size: f64, gaps: Option<&[f64]>
 // original coordinates exactly. A nearby station can borrow length from
 // the approaches while every segment keeps its bearing.
 pub(crate) fn room_for_names(graph: &Graph, map: &Map, crowded: &[usize], strength: f64) -> Option<Map> {
+    redistribute(graph, map, Some((crowded, strength)))
+}
+
+// On imported routes turns are given, but their position along a hop is
+// free. Try moving short arms away from their stations without changing
+// the step vectors of walking links or any of the service cycles.
+pub(crate) fn ease_bends(graph: &Graph, map: &Map) -> Option<Map> {
+    redistribute(graph, map, None)
+}
+
+fn redistribute(graph: &Graph, map: &Map, opening: Option<(&[usize], f64)>) -> Option<Map> {
     let route = crate::route::from_map(graph, map)?;
     let mut mesh = Mesh::new(graph, &route)?;
     let mut basis = mesh.basis(graph)?;
@@ -589,9 +601,22 @@ pub(crate) fn room_for_names(graph: &Graph, map: &Map, crowded: &[usize], streng
             }
         }
     }
+    if opening.is_none() {
+        for &ends in &graph.links {
+            for &axis in &AXES[..2] {
+                basis.constrain(distance(ends, axis));
+            }
+        }
+    }
     let mut problem = Problem { coords: basis.expand(), goals: vec![], bounds: vec![], walks: vec![] };
     let at = &mesh.points;
     for (i, &p) in at.iter().enumerate() {
+        let Some((crowded, strength)) = opening else {
+            for k in 0..2 {
+                problem.prefer(&vec![(2 * i + k, 1.)], 0., 1.);
+            }
+            continue;
+        };
         let (d, v) = crowded
             .iter()
             .map(|&j| {
@@ -610,7 +635,14 @@ pub(crate) fn room_for_names(graph: &Graph, map: &Map, crowded: &[usize], streng
             let [a, b] = ends.map(|i| at[i]);
             let dir = bearing(a, b)?;
             let length = dot(delta(b, a), dir);
-            problem.require(&distance(ends, dir), -(0.45 * length).min((length - 0.8).max(0.00001)));
+            let row = distance(ends, dir);
+            if opening.is_none() && path.len() > 2 && length < 0.5 {
+                // This goal can yield to a neighbouring marker or a fixed
+                // cycle. It must never trigger global dilation.
+                problem.prefer(&row, 0.62 - length, 16.);
+            }
+            let reserve = if opening.is_none() && path.len() > 2 { 0.51 } else { 0.8 };
+            problem.require(&row, -(0.45 * length).min((length - reserve).max(0.00001)));
         }
     }
     // Keep previously disjoint strokes and platforms on their own

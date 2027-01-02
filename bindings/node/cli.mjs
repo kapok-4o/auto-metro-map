@@ -17,6 +17,7 @@ Omit a path or use - for standard input or output.
       --fold-tails    Fold long outer branches on large maps (default)
       --no-fold-tails Keep the natural outer branches
       --fold-aspect RATIO  Try folding outer branches toward another width/height ratio
+      --stop-marker M dot (default) or tick for schematic stops
       --style STYLE   schematic (default), classic or transit
       --text-size N   Positive text height in grid cells (default 0.3)
       --spread N      Spacing from 0 to 1 (default 0.6)
@@ -43,7 +44,7 @@ function argumentsForDrawing() {
     tokens: true,
     options: {
       output: { ...string, short: 'o' }, format: string, language: string,
-      paper: string, aspect: string, style: string, 'text-size': string, spread: string,
+      paper: string, aspect: string, style: string, 'stop-marker': string, 'text-size': string, spread: string,
       'fold-tails': boolean, 'no-fold-tails': boolean, 'fold-aspect': string,
       dark: boolean, bilingual: boolean, help: { ...boolean, short: 'h' },
     },
@@ -67,10 +68,14 @@ function argumentsForDrawing() {
   if (style !== undefined && style !== 'schematic' && style !== 'classic' && style !== 'transit') {
     throw new Error('--style requires schematic, classic or transit')
   }
+  const stop_marker = values['stop-marker']
+  if (stop_marker !== undefined && stop_marker !== 'tick' && stop_marker !== 'dot') {
+    throw new Error('--stop-marker requires tick or dot')
+  }
   if (paper !== undefined && !Object.hasOwn(papers, paper)) throw new Error('unknown --paper shape')
   if (paper !== undefined && aspect !== undefined) throw new Error('choose either --paper or --aspect')
   const options = {
-    language, style, bilingual, dark,
+    language, style, stop_marker, bilingual, dark,
     target_aspect_ratio: paper ? papers[paper] : number('--aspect', aspect),
     fold_tails: tokens.findLast(token => token.kind === 'option' && ['fold-tails', 'no-fold-tails'].includes(token.name))?.name !== 'no-fold-tails',
     fold_aspect_ratio: number('--fold-aspect', values['fold-aspect']) ?? (values['fold-tails'] ? 4 / 3 : undefined),

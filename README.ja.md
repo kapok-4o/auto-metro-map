@@ -94,7 +94,8 @@ cargo run --offline --locked -p auto-metro-map --example draw -- network.json ma
 
 上の例では `--language ja` が駅名と地図名に `names.ja` を使い、なければ `name` に戻ります。
 英訳を原名に添えるには `--language ja` を `--bilingual en` に置き換えます。
-ブラウザとコマンドラインの既定値は `schematic` です。均一な線幅と丸い駅記号を使います。
+ブラウザとコマンドラインの既定値は `schematic` です。普通駅を小さな円、乗換駅・終点・複数の路線が並んで停車する駅を大きな円で示します。
+徒歩連絡は大きな円の中心を細い実線で結びます。`--stop-marker tick` で普通駅を短い線に変更できます。
 `--style classic` で従来の表示、`--style transit` で乗換駅名を大きくした表示を選べます。
 `--dark` で背景を暗くできます。大きな線網では外側の枝線を折り返して配置します。
 `--no-fold-tails` で折り返しを無効にでき、`--fold-aspect 1.5` で目標の縦横比（幅÷高さ）を指定できます。

@@ -24,6 +24,7 @@ pub mod model;
 pub mod order;
 pub mod quality;
 pub mod route;
+mod route_skeleton;
 pub mod shape;
 mod skeleton;
 pub mod space;
@@ -32,8 +33,69 @@ mod text;
 mod validate;
 pub mod water;
 
-pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options, Style};
+use serde::{Deserialize, Serialize};
+
+pub use model::{AspectFit, Continuation, Cut, Error, Map, Network, Options, StopMarker, Style};
+pub use route_skeleton::{export_route, lay_out_with_route};
 pub use validate::{validate, ValidationError, MAX_VALIDATION_ERRORS};
+
+/// A route that can be edited outside the layout pipeline and loaded again.
+/// Coordinates use the same grid-cell units as [`route::Routed`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RouteSkeleton {
+    pub nodes: Vec<RouteNode>,
+    pub edges: Vec<RouteEdge>,
+    pub links: Vec<[usize; 2]>,
+    /// Incident edge IDs in clockwise order for every node.
+    pub rotation: Vec<Vec<usize>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RouteNode {
+    pub id: usize,
+    /// All input station IDs represented by this graph node.
+    pub stations: Vec<String>,
+    /// True for a node introduced where tracks cross without a station.
+    pub crossing: bool,
+    /// The routed position, in grid cells.
+    pub at: model::Point,
+    /// The projected geographic position, in metres.
+    pub geographic_at: model::Point,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RouteEdge {
+    pub id: usize,
+    pub ends: [usize; 2],
+    /// Input line IDs using this edge.
+    pub lines: Vec<String>,
+    /// The routed polyline, from `ends[0]` to `ends[1]`.
+    pub path: Vec<model::Point>,
+}
+
+/// An imported route failed a structural or geometric check.
+#[derive(Debug)]
+pub enum RouteError {
+    Layout(LayoutError),
+    Invalid(String),
+}
+
+impl std::fmt::Display for RouteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Layout(error) => error.fmt(f),
+            Self::Invalid(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for RouteError {}
+
+impl From<LayoutError> for RouteError {
+    fn from(error: LayoutError) -> Self {
+        Self::Layout(error)
+    }
+}
 
 /// A stable map and the indices needed to join it to the original input.
 /// Permuting the input only permutes the two lookup tables.
@@ -83,6 +145,51 @@ pub fn lay_out(network: &Network, options: &Options) -> Result<Map, Error> {
 
 /// No candidate with a hard violation can be returned as a finished map.
 pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, LayoutError> {
+    let (sorted, graph, requests) = prepare_layout(network, options)?;
+    // Keep the new painter out of every search, including compact
+    // sheet retries. A date in the heading must not select a new route.
+    let schematic = options.style == Style::Schematic;
+    let layout = |search: &Options| {
+        hubs::layout(&sorted, &graph, |graph| {
+            let mut result = draw(network, &sorted, graph, search, &requests)?;
+            // Resolve channel bends with the painted pen, after choosing the railway geometry.
+            result.map.water = water::place(&sorted, graph, &result.map, options);
+            Ok(result)
+        })
+    };
+    let result = if schematic { layout(&Options { style: Style::Classic, ..options.clone() })? } else { layout(options)? };
+    Ok(finalize_layout(network, &sorted, &graph, options, result))
+}
+
+fn finalize_layout(network: &Network, sorted: &Network, graph: &graph::Graph, options: &Options, mut result: Layout) -> Layout {
+    let schematic = options.style == Style::Schematic;
+    let map = &mut result.map;
+    map.legend.date = network.data_date.trim().to_owned();
+    if schematic {
+        map.style = Style::Schematic;
+        map.stop_marker = options.stop_marker;
+        let language = if options.bilingual || options.language.is_empty() { "local" } else { &options.language };
+        if let Some(title) = network.names.get(language).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            map.name = title.to_owned();
+        }
+    }
+    if schematic || !map.legend.date.is_empty() {
+        let page = svg::page_details(map, options.text_size, options.target_aspect_ratio);
+        result.report.label_fill = page.label_fill(options.target_aspect_ratio);
+        if let Some(target) = options.target_aspect_ratio {
+            map.aspect = Some(AspectFit::new(target, svg::fitted_aspect(page.size, target)));
+            map.paper_omissions = page.omissions(map);
+            result.report.paper =
+                Some(quality::Centre::from_graph(sorted, graph).measure(map, svg::page_size(page.size, Some(target))));
+        }
+    }
+    result
+}
+
+fn prepare_layout(
+    network: &Network,
+    options: &Options,
+) -> Result<(Network, graph::Graph, Vec<continuation::Request>), LayoutError> {
     if [options.target_aspect_ratio, options.fold_aspect_ratio].into_iter().flatten().any(|r| !r.is_finite() || r <= 0.) {
         return Err(Error::InvalidAspectRatio.into());
     }
@@ -97,38 +204,7 @@ pub fn lay_out_detailed(network: &Network, options: &Options) -> Result<Layout, 
     for s in &mut sorted.stations {
         [s.lon, s.lat] = coordinates.station(s);
     }
-    // Keep the new painter out of every search, including compact
-    // sheet retries. A date in the heading must not select a new route.
-    let schematic = options.style == Style::Schematic;
-    let layout = |search: &Options| {
-        hubs::layout(&sorted, &graph, |graph| {
-            let mut result = draw(network, &sorted, graph, search, &requests)?;
-            // Resolve channel bends with the painted pen, after choosing the railway geometry.
-            result.map.water = water::place(&sorted, graph, &result.map, options);
-            Ok(result)
-        })
-    };
-    let mut result = if schematic { layout(&Options { style: Style::Classic, ..options.clone() })? } else { layout(options)? };
-    let map = &mut result.map;
-    map.legend.date = network.data_date.trim().to_owned();
-    if schematic {
-        map.style = Style::Schematic;
-        let language = if options.bilingual || options.language.is_empty() { "local" } else { &options.language };
-        if let Some(title) = network.names.get(language).map(|s| s.trim()).filter(|s| !s.is_empty()) {
-            map.name = title.to_owned();
-        }
-    }
-    if schematic || !map.legend.date.is_empty() {
-        let page = svg::page_details(map, options.text_size, options.target_aspect_ratio);
-        result.report.label_fill = page.label_fill(options.target_aspect_ratio);
-        if let Some(target) = options.target_aspect_ratio {
-            map.aspect = Some(AspectFit::new(target, svg::fitted_aspect(page.size, target)));
-            map.paper_omissions = page.omissions(map);
-            result.report.paper =
-                Some(quality::Centre::from_graph(&sorted, &graph).measure(map, svg::page_size(page.size, Some(target))));
-        }
-    }
-    Ok(result)
+    Ok((sorted, graph, requests))
 }
 
 fn draw(
@@ -152,14 +228,28 @@ fn draw(
         };
         fit_route(sorted, graph, options, natural_options, requests, candidate, restart)
     };
-    let finish = |candidate| fit_paper(sorted, graph, options, requests, candidate);
-    let mut candidate = if options.target_aspect_ratio.is_none() && requests.is_empty() {
+    let finish = |candidate| fit_paper(sorted, graph, options, requests, candidate, true);
+    let candidate = if options.target_aspect_ratio.is_none() && requests.is_empty() {
         let mut best = skeleton::choose(graph, &targets, natural_options, prepare, finish)?;
         space::compact::axes::register(sorted, graph, options, &mut best);
         best
     } else {
-        finish(prepare(&route::trial(graph, &targets, natural_options, 0)?, true)?)
+        // The target positions are natural, but the router needs to know
+        // that a separate paper search will handle the perimeter.
+        finish(prepare(&route::trial(graph, &targets, options, 0)?, true)?)
     };
+    finish_drawing(network, sorted, graph, options, requests, candidate, false)
+}
+
+fn finish_drawing(
+    network: &Network,
+    sorted: &Network,
+    graph: &graph::Graph,
+    options: &Options,
+    requests: &[continuation::Request],
+    mut candidate: Candidate,
+    imported: bool,
+) -> Result<Layout, LayoutError> {
     candidate.map.set_legend_content(sorted, options);
     let mut page = svg::page_details(&candidate.map, options.text_size, options.target_aspect_ratio);
     candidate.report.label_fill = page.label_fill(options.target_aspect_ratio);
@@ -167,20 +257,97 @@ fn draw(
     if options.target_aspect_ratio.is_none() && requests.is_empty() {
         space::compact::enlarge::pack_sheet(sorted, graph, options, &mut candidate, &mut page);
     }
-    if options.fold_tails {
-        space::fold::fit(sorted, graph, &folding, &mut candidate, &page);
+    let crop = |draft: &mut Candidate| options.fold_tails && space::fold::fit(sorted, graph, &folding, draft, &page);
+    let make_room = |options: &Options, draft: &mut Candidate| {
+        label::open_slots(sorted, graph, options, draft);
+        // Keep service cycles fixed after making room for names. Solve
+        // walks before style-specific labels can change the clearances.
+        space::compact::walking::tighten(sorted, graph, &folding, draft);
+    };
+    let typeset = |options: &Options, draft: &mut Candidate, cropped: bool| {
+        label::finalize_wraps(sorted, graph, options, draft);
+        space::rows::finish(sorted, graph, options, draft);
+        if imported && options.style == Style::Classic && label::fit_import(sorted, graph, options, draft) {
+            return;
+        }
+        if cropped && options.target_aspect_ratio.is_none() && options.style == Style::Classic {
+            space::compact::enlarge::after_tails(sorted, graph, options, draft);
+        } else {
+            label::uniform(sorted, graph, options, draft);
+        }
+        label::polish(sorted, graph, options, draft);
+    };
+    // Names kept as offsets from their stops, set out on other intervals.
+    let rename = |draft: &mut Candidate, names: &[model::Label]| {
+        if names.len() == draft.map.stations.len() {
+            draft.map.labels = names.to_vec();
+            for (label, station) in draft.map.labels.iter_mut().zip(&draft.map.stations) {
+                label.at = [station.at[0] + label.at[0], station.at[1] + label.at[1]];
+            }
+        }
+    };
+    let transit = Options { style: Style::Transit, ..folding.clone() };
+    let complete = |draft: &mut Candidate, cropped: bool| {
+        make_room(&folding, draft);
+        typeset(&folding, draft, cropped);
+        // Other styles set their own type beside the ordinary pen. Keep the
+        // names as they stood before the tracks grew, relative to the stops.
+        let mut seeds = draft.map.labels.clone();
+        for (label, station) in seeds.iter_mut().zip(&draft.map.stations) {
+            label.at = [label.at[0] - station.at[0], label.at[1] - station.at[1]];
+        }
+        // Every style has to print on the intervals that this settles.
+        label::bolden(sorted, graph, &folding, draft, &|next| {
+            let mut other = next.clone();
+            rename(&mut other, &seeds);
+            label::restyle(sorted, graph, &transit, &mut other).is_ok()
+        })
+        .then_some(seeds)
+    };
+    let start = candidate;
+    let mut candidate = start.clone();
+    let cropped = crop(&mut candidate);
+    let natural = options.target_aspect_ratio.is_none() && !options.bilingual;
+    let mut classic = candidate.clone();
+    make_room(options, &mut candidate);
+    if natural {
+        // Every style shares the stop intervals chosen for Classic names.
+        let mut seeds = complete(&mut classic, cropped);
+        let names = classic.map.labels.len();
+        // A shortened tail buys larger type by crowding its own stops. If
+        // that tips one name in twenty, set the longer tails too and keep
+        // whichever sheet reads better.
+        if cropped && classic.map.slanted() * 20 > names {
+            let mut level = start.clone();
+            let other = complete(&mut level, false);
+            if level.reading(options) > classic.reading(options) {
+                (classic, seeds) = (level, other);
+            }
+        }
+        if classic.map.slanted() * 40 > names {
+            if let Some(mut longer) = space::fold::lengthen(sorted, graph, &folding, &classic) {
+                let other = complete(&mut longer, false);
+                if longer.reading(options) > classic.reading(options) {
+                    (classic, seeds) = (longer, other);
+                }
+            }
+        }
+        // Another style keeps its own label seed if no stop has moved.
+        let moved = classic.map.stations.iter().zip(&candidate.map.stations).any(|(a, b)| a.at != b.at);
+        if options.style == Style::Classic || moved {
+            candidate = classic;
+        }
+        if let Some(names) = seeds.filter(|_| options.style != Style::Classic && moved) {
+            rename(&mut candidate, &names);
+        }
     }
-    label::open_slots(sorted, graph, options, &mut candidate);
-    // Keep service cycles fixed after making room for names. Solve
-    // walks before style-specific labels can change the clearances.
-    space::compact::walking::tighten(sorted, graph, &folding, &mut candidate);
     if options.style == Style::Transit || options.bilingual {
         label::restyle(sorted, graph, options, &mut candidate)?;
     }
-    label::finalize_wraps(sorted, graph, options, &mut candidate);
-    space::rows::finish(sorted, graph, options, &mut candidate);
-    label::uniform(sorted, graph, options, &mut candidate);
-    label::polish(sorted, graph, options, &mut candidate);
+    if !natural || options.style != Style::Classic {
+        typeset(options, &mut candidate, cropped);
+    }
+    label::clarify(sorted, graph, &mut candidate, options);
     candidate.report.empty = quality::measure_empty(&candidate.map, options.text_size);
     space::fold::measure(sorted, graph, &candidate.map, &mut candidate.report);
     let Candidate { mut map, mut report, .. } = candidate;
@@ -260,13 +427,14 @@ fn fit_paper(
     options: &Options,
     requests: &[continuation::Request],
     (mut candidate, natural): (Candidate, svg::PageDetails),
+    allow_routing: bool,
 ) -> Candidate {
     let bend_limit = if options.target_aspect_ratio.is_some() {
         candidate.report.bends.saturating_mul(11) / 10
     } else {
         candidate.report.bends.saturating_add(1)
     };
-    let (mut candidate, page) = if let Some(target) = options.target_aspect_ratio {
+    let (mut candidate, page) = if let Some(target) = options.target_aspect_ratio.filter(|_| allow_routing) {
         candidate.map.set_legend_content(sorted, options);
         space::paper::fit(sorted, graph, options, requests, candidate, target)
     } else {
@@ -305,6 +473,18 @@ struct Candidate {
 }
 
 impl Candidate {
+    /// Name height relative to the page, less three times the share of
+    /// names that slant. A reader has to tilt their head for each of those.
+    fn reading(&self, options: &Options) -> f64 {
+        let n = self.map.labels.len().max(1) as f64;
+        if self.report.hard_violations != 0 || self.report.labelled != self.report.stations {
+            return f64::NEG_INFINITY;
+        }
+        let [w, h] = svg::page_details(&self.map, options.text_size, None).size;
+        let mean = self.map.labels.iter().map(|l| l.size(options.text_size)).sum::<f64>() / n;
+        mean / (w * h).sqrt() * (1. - 3. * self.map.slanted() as f64 / n)
+    }
+
     fn measure(
         network: &Network,
         graph: &graph::Graph,
@@ -372,6 +552,17 @@ fn choose_spacing(
     options: &Options,
     requests: &[continuation::Request],
 ) -> Candidate {
+    space_route(network, graph, routed, options, requests, false)
+}
+
+fn space_route(
+    network: &Network,
+    graph: &graph::Graph,
+    routed: &route::Routed,
+    options: &Options,
+    requests: &[continuation::Request],
+    imported: bool,
+) -> Candidate {
     let measure = |geometry: &route::Routed| Candidate::measure(network, graph, geometry, options, requests);
     // Spacing is a geometric optimization. A well spaced drawing can
     // hide names that already fit beside the original track.
@@ -402,7 +593,18 @@ fn choose_spacing(
         let candidate = measure(&next);
         if !candidate.needs_room() && candidate.longest_walk() > 2.5 {
             if let Some(compact) = space::adjust(network, graph, &next, &requests, options, &next, &[]) {
-                best.consider(measure(&compact));
+                let shorter_walk = measure(&compact);
+                // The second solve trades a shorter walk for longer intervals.
+                // With the same type and all names present compare the actual
+                // paper cost before using walk length as a tie breaker.
+                let complete = |c: &Candidate| c.report.hard_violations == 0 && c.report.labelled == c.report.stations;
+                let area = |c: &Candidate| {
+                    let [w, h] = svg::page_details(&c.map, options.text_size, None).size;
+                    w * h
+                };
+                if !imported || !complete(&candidate) || !complete(&shorter_walk) || area(&shorter_walk) <= area(&candidate) {
+                    best.consider(shorter_walk);
+                }
             }
         }
         let outstanding = candidate.crowded.clone();

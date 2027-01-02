@@ -2,77 +2,67 @@ use super::*;
 use crate::svg::tracks::strands::groups;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     Stop,
     Hub,
-    End,
+}
+
+impl Kind {
+    // Outer radius, including half the stroke, in painted line widths.
+    pub(super) fn radius(self, u: f64) -> f64 {
+        u * match self {
+            Self::Stop => 0.6,
+            Self::Hub => 1.2,
+        }
+    }
+
+    fn border(self, u: f64) -> f64 {
+        u * match self {
+            Self::Stop => 0.22,
+            Self::Hub => 0.35,
+        }
+    }
+
+    pub(super) fn paint(self, out: &mut Markup, at: Point, u: f64, p: Palette) {
+        let [x, y] = at.map(Num);
+        let stroke = self.border(u);
+        let _ = write!(
+            out,
+            r#"<circle cx="{x}" cy="{y}" r="{}" fill="{}" stroke="{}" stroke-width="{}"/>"#,
+            Num(self.radius(u) - stroke / 2.),
+            p.face,
+            p.ink,
+            Num(stroke)
+        );
+    }
 }
 
 pub(in crate::svg) struct Marker {
     kind: Kind,
-    pub(super) spine: Vec<Point>,
-    extra: f64,
-    drift: Point,
+    pub(super) trial: Option<Box<trial::Envelope>>,
+    center: Point,
+    pub(super) drift: Point,
+    pub(super) tick: Option<Point>,
+    pub(super) name_anchor: Option<Anchor>,
 }
 
-fn mean(points: &[Point]) -> Point {
-    points.iter().fold([0.; 2], |a, &b| along(a, b, 1.)).map(|v| v / points.len() as f64)
-}
-
-// Monotone chain. Collinear interior points must not turn a capsule into
-// a polygon, even on a diagonal with rounded coordinates.
-fn hull(mut points: Vec<Point>, u: f64) -> (Vec<Point>, f64) {
-    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    points.dedup_by(|a, b| distance(*a, *b) < u * 0.001);
-    if points.len() <= 2 {
-        return (points, 0.);
-    }
-    let mut outline = Vec::new();
-    for _ in 0..2 {
-        let start = outline.len();
-        for &p in &points {
-            while outline.len() >= start + 2 {
-                let a = outline[outline.len() - 2];
-                let b = outline[outline.len() - 1];
-                if dot(right(delta(b, a)), delta(p, a)) > 1e-7 * u * u {
-                    break;
-                }
-                outline.pop();
-            }
-            outline.push(p);
-        }
-        outline.pop();
-        points.reverse();
-    }
-    let mut length = 0.;
-    let mut axis = [1., 0.];
-    for &a in &outline {
-        for &b in &outline {
-            if distance(a, b) > length {
-                length = distance(a, b);
-                axis = direction(a, b);
-            }
-        }
-    }
-    let (lo, hi) = outline
-        .iter()
-        .map(|&p| dot(p, right(axis)))
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
-    if hi - lo > 0.55 * length && length < 3.25 * u {
-        let center = mean(&outline);
-        let extra = outline.iter().map(|&p| distance(center, p)).fold(0., f64::max);
-        (vec![center], extra)
-    } else {
-        (outline, 0.)
-    }
+// Use the two extremes, even when several services share one outer lane.
+fn midpoint(points: impl Iterator<Item = Point>) -> Option<Point> {
+    points.map(|p| Rect::between(p, p)).reduce(Rect::union).map(|r| r.center())
 }
 
 impl Marker {
-    pub(super) fn new(station: &MapStation, anchor: Point, arms: &[Arm], linked: bool, colors: &[LinePaint], u: f64) -> Self {
+    pub(super) fn new(
+        station: &MapStation,
+        anchor: Point,
+        arms: &[Arm],
+        linked: bool,
+        colors: &[LinePaint],
+        trial_unit: Option<f64>,
+    ) -> Self {
         let kind = match *station.lines.as_slice() {
             _ if linked || station.lines.len() > 1 => Kind::Hub,
-            [line] if terminal(arms, line) => Kind::End,
-            [line] if arms.iter().filter(|arm| arm.lines.contains(&line)).count() > 2 => Kind::Hub,
+            [line] if terminal(arms, line) || arms.iter().filter(|a| a.lines.contains(&line)).count() > 2 => Kind::Hub,
             _ => Kind::Stop,
         };
         let mut points = Vec::new();
@@ -92,206 +82,139 @@ impl Marker {
                 }
             }
         }
-        if points.is_empty() {
-            return Self { kind, spine: vec![anchor], extra: 0., drift: [0.; 2] };
+
+        if let Some(u) = trial_unit {
+            let shape = match (kind, station.lines.as_slice()) {
+                (Kind::Stop, _) => trial::Kind::Stop,
+                (_, [line]) if !linked && terminal(arms, *line) => trial::Kind::End,
+                _ => trial::Kind::Hub,
+            };
+            let envelope = trial::Envelope::new(shape, anchor, points, original, u);
+            return Self {
+                kind,
+                center: envelope.center(),
+                drift: envelope.drift,
+                trial: Some(Box::new(envelope)),
+                tick: None,
+                name_anchor: None,
+            };
         }
-        if kind != Kind::Hub {
-            let drift = delta(mean(&points), mean(&original));
-            return Self { kind, spine: vec![along(anchor, drift, 1.)], extra: 0., drift };
-        }
-        // An outer lane can carry more services than its opposite.
-        // Use the two outlines, so service multiplicity cannot bias the centre.
-        let before = mean(&hull(original, u).0);
-        let (mut spine, extra) = hull(points, u);
-        let drift = delta(mean(&spine), before);
-        // The placement pass may have slid the platform along the track
-        // to clear a non-stopping service. Keep that placement, even for a
-        // hub consisting of several former islands. Only merging moves it.
-        let shift = delta(anchor, before);
-        for point in &mut spine {
-            *point = along(*point, shift, 1.);
-        }
-        Self { kind, spine, extra, drift }
+        let before = midpoint(original.into_iter()).unwrap_or(anchor);
+        let after = midpoint(points.into_iter()).unwrap_or(anchor);
+        let drift = delta(after, before);
+        Self { kind, trial: None, center: along(anchor, drift, 1.), tick: None, name_anchor: None, drift }
     }
 
-    // Keep the platform slide only if the final serving lanes still reach
-    // the marker. Translate the existing outline without changing its size.
+    // Follow the actual contacts after merging strands and rounding bends.
+    // A single platform can retain a small slide along its serving track.
     pub(in crate::svg) fn align(&mut self, station: &MapStation, contacts: &[(usize, Point)], u: f64) {
-        let gap = |point| self.edges().map(|(a, b)| point_distance(point, a, b)).fold(f64::INFINITY, f64::min);
-        let mut nearest = f64::INFINITY;
-        let mut farthest: f64 = 0.;
-        for &line in &station.lines {
-            let d = contacts.iter().filter(|c| c.0 == line).map(|c| gap(c.1)).fold(f64::INFINITY, f64::min);
-            nearest = nearest.min(d);
-            farthest = farthest.max(d);
-        }
-        if nearest <= 0.3 * u && farthest <= self.radius(u) {
+        if let Some(e) = &mut self.trial {
+            e.align(station, contacts, u);
+            self.center = e.center();
             return;
         }
-        let points: Vec<_> = contacts.iter().filter(|c| station.lines.contains(&c.0)).map(|c| c.1).collect();
-        if points.is_empty() {
-            return;
-        }
-        let center = mean(&hull(points.clone(), u).0);
-        let target = if self.spine.len() == 1 {
-            // A round hub between two offset pairs can be centred in the
-            // gap. Prefer the actual contact closest to the bundle centre.
-            *points.iter().min_by(|&&a, &&b| distance(a, center).total_cmp(&distance(b, center))).unwrap()
-        } else {
-            center
-        };
-        let shift = delta(target, mean(&self.spine));
-        for point in &mut self.spine {
-            *point = along(*point, shift, 1.);
+        let serving = contacts.iter().filter(|c| station.lines.contains(&c.0)).map(|c| c.1);
+        if let Some(center) = midpoint(serving) {
+            if station.lines.len() > 1 || distance(self.center, center) > 0.3 * u {
+                self.center = center;
+            }
         }
     }
 
-    pub(super) fn gap(&self, p: Point, u: f64) -> f64 {
-        let d = self.edges().map(|(a, b)| point_distance(p, a, b)).fold(f64::INFINITY, f64::min);
-        if self.spine.len() > 2 && self.edges().all(|(a, b)| dot(delta(p, a), right(delta(b, a))) >= 0.) {
-            -d - self.radius(u)
-        } else {
-            d - self.radius(u)
-        }
+    pub(super) fn center(&self) -> Point {
+        self.center
     }
 
     pub(super) fn strong(&self) -> bool {
-        self.kind != Kind::Stop
+        self.kind == Kind::Hub
     }
 
     pub(super) fn radius(&self, u: f64) -> f64 {
-        self.extra
-            + u * match self.kind {
-                Kind::Stop => 0.33,
-                Kind::Hub => 1.1,
-                Kind::End => 1.,
-            }
-    }
-
-    pub(super) fn edges(&self) -> impl Iterator<Item = (Point, Point)> + '_ {
-        self.spine.iter().copied().zip(self.spine.iter().copied().cycle().skip(1))
+        if let Some(e) = &self.trial {
+            return e.radius(u);
+        }
+        self.kind.radius(u)
     }
 
     pub(in crate::svg) fn covers(&self, p: Point, u: f64) -> bool {
-        self.strong()
-            && (self.edges().any(|(a, b)| point_distance(p, a, b) <= self.extra + 0.875 * u)
-                || (self.spine.len() > 2 && self.edges().all(|(a, b)| dot(delta(p, a), right(delta(b, a))) >= 0.)))
+        if let Some(e) = &self.trial {
+            return e.covers(p, u);
+        }
+        self.strong() && distance(p, self.center) <= self.radius(u) - self.kind.border(u)
     }
 
     pub(super) fn bounds(&self, u: f64) -> Rect {
-        self.spine.iter().map(|&p| Rect::between(p, p)).reduce(Rect::union).unwrap().grow(self.radius(u))
+        if let Some(e) = &self.trial {
+            return e.bounds(u);
+        }
+        let face = Rect::between(self.center, self.center).grow(self.radius(u));
+        self.tick.map_or(face, |tip| face.union(Rect::between(tip, tip).grow(ticks::HALF * u)))
     }
 
     pub(super) fn move_name(&self, name: &mut Label, ink: Ink) {
+        if let Some(e) = &self.trial {
+            return e.move_name(name, ink);
+        }
         let Ink { scale, width, size, .. } = ink;
         let u = width / 1.25;
         name.at = along(name.at, self.drift, 1. / scale);
-        if !self.strong() || name.angle != 0. {
-            return;
-        }
-        let at = pixels(name.at, scale);
-        let size = name.size(size);
-        let factor = match name.anchor {
-            Anchor::Start => 0.,
-            Anchor::Middle => 0.5,
-            Anchor::End => 1.,
-        };
-        let Some(bounds) = name
-            .text
-            .iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let fs = name.row_size(i, size);
-                let w = crate::text::text_width(row, fs);
-                let x = at[0] - factor * w;
-                let y = at[1] + i as f64 * LEADING * size;
-                Rect::between([x, y - 0.86 * fs], [x + w, y + 0.14 * fs])
-            })
-            .reduce(Rect::union)
-        else {
-            return;
-        };
-        let clear = |shift| {
-            let rect = Rect::between(along(bounds.min, shift, 1.), along(bounds.max, shift, 1.));
-            let [[l, t], [r, b]] = [rect.min, rect.max];
-            let needed = self.radius(u) + 0.5 * u;
-            self.edges().all(|(a, z)| {
-                distance(a, rect.nearest(a)) >= needed
-                    && [[l, t], [r, t], [r, b], [l, b], [l, t]]
-                        .array_windows()
-                        .all(|&[p, q]| segment_distance(a, z, p, q) >= needed)
-            })
-        };
-        if clear([0.; 2]) {
-            return;
-        }
-        let [sx, sy] = delta(bounds.center(), mean(&self.spine)).map(f64::signum);
-        for step in 1..=32 {
-            for axis in [[1. - 2. * factor, 0.], [0., sy], [sx, 0.]] {
-                let shift = axis.map(|v| v * step as f64 * 0.05 * u);
-                if axis != [0.; 2] && clear(shift) {
-                    name.at = along(name.at, shift, 1. / scale);
-                    return;
+        if !self.strong() && name.angle == 0. {
+            // Keep the aligned edge fixed even if the browser substitutes
+            // a font with different advances. Multi-row names retain the
+            // common anchor used to check their individual rectangles.
+            if let (Some(anchor), [text]) = (self.name_anchor, name.text.as_slice()) {
+                if name.anchor != anchor {
+                    let factor = |a| match a {
+                        Anchor::Start => 0.,
+                        Anchor::Middle => 0.5,
+                        Anchor::End => 1.,
+                    };
+                    name.at[0] += (factor(anchor) - factor(name.anchor)) * crate::text::text_width(text, name.size(size)) / scale;
+                    name.anchor = anchor;
                 }
             }
         }
+        // Measure each row in its own axes. A translation away from the
+        // closest point preserves the baseline and works for slanted type.
+        let center = self.center.map(|x| x / scale);
+        let clear = (self.radius(u) + 0.4 * u) / scale;
+        let rows = crate::label::row_ink(name, size / scale);
+        let Some(row) = rows.iter().min_by(|a, b| a.distance2(center).total_cmp(&b.distance2(center))) else { return };
+        let nearest = row.closest(center);
+        let gap = distance(center, nearest);
+        if gap >= clear {
+            return;
+        }
+        let shift = if gap > 1e-8 {
+            direction(center, nearest).map(|v| v * (clear - gap))
+        } else {
+            // Inside a row, leave by the nearest side of the whole block.
+            [row.axis, right(row.axis)]
+                .into_iter()
+                .flat_map(|axis| [axis, axis.map(|v| -v)])
+                .map(|n| {
+                    let reach = rows.iter().map(|r| r.extent(n) - dot(delta(r.center, center), n)).fold(0., f64::max);
+                    (reach, n)
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(reach, n)| n.map(|v| v * (clear + reach)))
+                .unwrap()
+        };
+        name.at = along(name.at, shift, 1.);
     }
 }
 
-pub(super) fn circle(out: &mut Markup, at: Point, r: f64, color: Color) {
-    let [x, y] = at.map(Num);
-    let _ = write!(out, r#"<circle cx="{x}" cy="{y}" r="{}" fill="{color}"/>"#, Num(r));
-}
-
-pub(super) fn end(out: &mut Markup, at: Point, u: f64, face: Color, color: &str) {
-    let [x, y] = at.map(Num);
-    let _ = write!(
-        out,
-        r#"<circle cx="{x}" cy="{y}" r="{}" fill="{face}" stroke="{color}" stroke-width="{}"/>"#,
-        Num(0.77 * u),
-        Num(0.46 * u)
-    );
-}
-
-pub(super) fn stroke(out: &mut Markup, points: &[Point], width: f64, color: Color, dots: Option<f64>) {
-    draw_path(out, points, width, color, dots, true);
-}
-
-fn draw_path(out: &mut Markup, points: &[Point], width: f64, color: Color, dots: Option<f64>, marker: bool) {
-    if let &[p] = points {
-        circle(out, p, width / 2., color);
-        return;
-    }
+pub(super) fn stroke(out: &mut Markup, points: &[Point], width: f64, color: Color) {
     out.push_str(r#"<path d=""#);
     for (i, p) in points.iter().enumerate() {
         let [x, y] = p.map(Num);
         let _ = write!(out, "{}{x} {y}", if i == 0 { 'M' } else { 'L' });
     }
-    if marker && points.len() > 2 {
-        let _ = write!(out, r#"Z" fill="{color}""#);
-    } else {
-        out.push_str(r#"" fill="none""#);
-    }
-    if let Some(step) = dots {
-        let _ = write!(out, r#" stroke-dasharray="0 {}""#, Num(step));
-        if !marker {
-            let length = points.array_windows().map(|&[a, b]| distance(a, b)).sum::<f64>();
-            let _ = write!(out, r#" pathLength="{}""#, Num((length / step).round().max(1.) * step));
-        }
-    }
-    let cap = if marker || dots.is_some() { "round" } else { "butt" };
-    let _ = write!(out, r#" stroke="{color}" stroke-width="{}" stroke-linecap="{cap}" stroke-linejoin="round"/>"#, Num(width));
-}
-
-pub(super) fn endpoints(markers: &[Marker], [a, b]: [usize; 2]) -> [Point; 2] {
-    let pairs = markers[a].spine.iter().flat_map(|&x| markers[b].spine.iter().map(move |&y| [x, y]));
-    pairs.min_by(|[x, y], [v, w]| distance(*x, *y).total_cmp(&distance(*v, *w))).unwrap()
-}
-
-impl Marker {
-    pub(super) fn center(&self) -> Point {
-        mean(&self.spine)
-    }
+    let _ = write!(
+        out,
+        r#"" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        Num(width)
+    );
 }
 
 pub(super) fn paint(
@@ -303,52 +226,36 @@ pub(super) fn paint(
     p: Palette,
     u: f64,
 ) {
-    let short: Vec<_> = walks.iter().filter(|w| !w.dotted).collect();
-    let long: Vec<_> = walks.iter().filter(|w| w.dotted).map(|w| &w.points).collect();
-    out.push_str(r#"<g id="stations">"#);
-    for (kind, class) in [(Kind::Stop, "stops"), (Kind::Hub, "hubs"), (Kind::End, "ends")] {
-        if kind == Kind::Hub {
-            out.push_str(r#"<g class="walks">"#);
-            for pair in &long {
-                out.push_str(r#"<g class="walk">"#);
-                draw_path(out, pair, 0.46 * u, p.ink, Some(u), false);
-                out.push_str("</g>");
+    out.push_str(r#"<g id="stations"><g class="walks">"#);
+    for internal in [false, true] {
+        if internal {
+            if map.station_groups.is_empty() {
+                break;
             }
+            out.push_str(r#"<g id="station-connectors">"#);
+        }
+        for walk in walks.iter().filter(|w| map.internal_link(w.ends) == internal) {
+            out.push_str(r#"<g class="walk">"#);
+            stroke(out, &walk.points, walking::WIDTH * u, p.ink);
             out.push_str("</g>");
         }
+        if internal {
+            out.push_str("</g>");
+        }
+    }
+    out.push_str("</g>");
+    for (kind, class) in [(Kind::Stop, "stops"), (Kind::Hub, "hubs")] {
         let _ = write!(out, r#"<g class="{class}">"#);
         for (station, m) in map.stations.iter().zip(markers).filter(|(_, m)| m.kind == kind) {
-            let color = station.lines.first().and_then(|&i| colors.get(i)).map_or("#1b2430", |c| &c.color);
+            let paint = station.lines.first().and_then(|&i| colors.get(i));
+            if let (Some(tip), Some(edge)) = (m.tick, paint.and_then(|c| c.edge)) {
+                stroke(out, &[m.center, along(tip, direction(tip, m.center), ticks::HALF * u)], 0.88 * u, edge);
+            }
             let _ = write!(out, r#"<g data-station="{}">"#, escape(&station.id));
-            match kind {
-                Kind::Stop => {
-                    let fill = if Color::parse(color).is_some_and(|c| c.light() > 0.5) { DARK_INK } else { p.face };
-                    circle(out, m.spine[0], 0.33 * u, fill);
-                }
-                Kind::End => end(out, m.spine[0], u, p.face, color),
-                Kind::Hub => stroke(out, &m.spine, 2.2 * u + 2. * m.extra, p.ring(), None),
-            }
-            out.push_str("</g>");
-        }
-        if kind == Kind::Hub {
-            if !map.station_groups.is_empty() {
-                out.push_str(r#"<g id="station-connectors">"#);
-            }
-            for pair in &short {
-                out.push_str(r#"<g class="walk">"#);
-                draw_path(out, &pair.points, u, p.ring(), None, map.internal_link(pair.ends));
-                out.push_str("</g>");
-            }
-            if !map.station_groups.is_empty() {
-                out.push_str("</g>");
-            }
-            // The common face pass erases seams between touching hubs.
-            out.push_str(r#"<g pointer-events="none">"#);
-            for m in markers.iter().filter(|m| m.kind == kind) {
-                stroke(out, &m.spine, 1.6 * u + 2. * m.extra, p.face, None);
-            }
-            for pair in &short {
-                draw_path(out, &pair.points, 0.44 * u, p.face, None, map.internal_link(pair.ends));
+            if let (Some(tip), Some(line)) = (m.tick, paint) {
+                ticks::paint(out, m.center, tip, &line.color, u);
+            } else {
+                kind.paint(out, m.center, u, p);
             }
             out.push_str("</g>");
         }

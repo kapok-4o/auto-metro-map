@@ -10,12 +10,21 @@ pub struct WalkMetrics {
     pub crossings: usize,
     pub names: usize,
     pub attached: [bool; 2],
+    /// Endpoint distance from each marker centre, in line widths.
     pub edge_error: [f64; 2],
     pub angles: [Option<f64>; 2],
 }
 
 /// Measure the default schematic painter, using its actual track width as unit.
 pub fn walk_metrics(map: &Map, theme: &Theme) -> Vec<WalkMetrics> {
+    measure_walks(map, theme, Pass::Measure)
+}
+
+pub(crate) fn trial_walks(map: &Map, theme: &Theme) -> Vec<WalkMetrics> {
+    measure_walks(map, theme, Pass::Trial)
+}
+
+fn measure_walks(map: &Map, theme: &Theme, pass: Pass) -> Vec<WalkMetrics> {
     let mut result = Vec::new();
     if map.links.is_empty() {
         return result;
@@ -23,8 +32,6 @@ pub fn walk_metrics(map: &Map, theme: &Theme) -> Vec<WalkMetrics> {
     let defaults = Theme::default();
     let scale = positive(theme.scale, defaults.scale);
     let (mut map, _) = local_map(map, scale);
-    // A layout candidate still carries the classic style when the final
-    // typesetter checks the schematic marker contacts.
     if map.style != crate::Style::Schematic {
         map.to_mut().style = crate::Style::Schematic;
     }
@@ -38,25 +45,30 @@ pub fn walk_metrics(map: &Map, theme: &Theme) -> Vec<WalkMetrics> {
     };
     let colors: Vec<_> = map.lines.iter().map(|l| palette.line(l, None)).collect();
     let mut drawing = Drawing { body: Markup(None), ..Default::default() };
-    let (_, markers, names) = prepare(&map, &colors, ink, &mut drawing, false, true);
-    let (paths, rows) = painted_walks(&map, &markers, &names, &drawing, ink);
+    let Prepared { markers, names, links: paths, .. } = prepare(&map, &colors, ink, &mut drawing, pass);
+    let rows = name_rows(&map, &markers, &names, ink);
     result.extend(
         paths.iter().filter(|p| !map.internal_link(p.ends)).map(|p| p.metrics(&map, &markers, &drawing.walk_rails, &rows, ink)),
     );
     result
 }
 
+pub(super) const WIDTH: f64 = 0.43;
+
 #[derive(Clone)]
 pub(super) struct Link {
     pub ends: [usize; 2],
     pub points: Vec<Point>,
-    pub dotted: bool,
+    pub(super) trial_radius: Option<f64>,
 }
 
 impl Link {
     pub fn new(ends: [usize; 2], markers: &[Marker], u: f64) -> Self {
-        let pair = markers::endpoints(markers, ends);
-        Self { ends, points: pair.to_vec(), dotted: distance(pair[0], pair[1]) > 12. * u }
+        if let [Some(a), Some(b)] = ends.map(|i| markers[i].trial.as_deref()) {
+            let pair = trial::endpoints(a, b);
+            return Self { ends, points: pair.to_vec(), trial_radius: Some(trial::walk_radius(pair, u)) };
+        }
+        Self { ends, points: ends.map(|i| markers[i].center()).to_vec(), trial_radius: None }
     }
 
     pub fn metrics(&self, map: &Map, markers: &[Marker], rails: &[Rail], names: &[NameBox], ink: Ink) -> WalkMetrics {
@@ -65,7 +77,7 @@ impl Link {
         let station = self.ends.map(|i| &map.stations[i]);
         let edge_error = [0, 1].map(|i| {
             let p = points[i * (points.len() - 1)];
-            markers[self.ends[i]].gap(p, u) / u
+            distance(markers[self.ends[i]].center(), p) / u
         });
         let angles = [0, 1].map(|i| {
             let end = i * (points.len() - 1);
@@ -74,9 +86,7 @@ impl Link {
                 .iter()
                 .filter(|r| {
                     station[i].lines.contains(&r.line)
-                        && markers[self.ends[i]]
-                            .edges()
-                            .any(|(a, b)| segment_distance(a, b, r.a, r.b) <= markers[self.ends[i]].radius(u))
+                        && point_distance(markers[self.ends[i]].center(), r.a, r.b) <= markers[self.ends[i]].radius(u)
                 })
                 .map(|r| dot(v, direction(r.a, r.b)).abs().min(1.))
                 .reduce(f64::max)
@@ -93,7 +103,7 @@ impl Link {
             .len();
         let names = names
             .iter()
-            .filter(|n| points.array_windows().any(|&[a, b]| hits_name(a, b, n, u * if self.dotted { 0.23 } else { 0.5 })))
+            .filter(|n| points.array_windows().any(|&[a, b]| hits_name(a, b, n, self.radius(u))))
             .map(|n| &n.station)
             .collect::<BTreeSet<_>>()
             .len();
@@ -122,49 +132,26 @@ pub(super) fn hits_name(a: Point, b: Point, n: &NameBox, r: f64) -> bool {
     })
 }
 
-// A line starting inside a convex offset hull has a single exit. Use
-// the signed distance so circles, capsules and multi-lane hulls agree.
-fn exit(m: &Marker, inside: Point, outside: Point, u: f64) -> Option<Point> {
-    if m.gap(outside, u) <= 0. {
-        return None;
-    }
-    let d = delta(outside, inside);
-    if let &[center] = m.spine.as_slice() {
-        let dir = direction(inside, outside);
-        let side = dot(delta(center, inside), right(dir));
-        let r = m.radius(u);
-        let reach = (r * r - side * side).max(0.).sqrt();
-        return Some(along(inside, dir, dot(delta(center, inside), dir) + reach));
-    }
-    let (mut lo, mut hi) = (0., 1.);
-    for _ in 0..34 {
-        let t = (lo + hi) * 0.5;
-        if m.gap(along(inside, d, t), u) < 0. {
-            lo = t;
-        } else {
-            hi = t;
-        }
-    }
-    Some(along(inside, d, hi))
-}
-
 impl Link {
     pub fn radius(&self, u: f64) -> f64 {
-        u * if self.dotted { 0.23 } else { 0.5 }
+        self.trial_radius.unwrap_or(WIDTH * u / 2.)
     }
 
     pub fn route(&mut self, map: &Map, markers: &[Marker], rails: &[Rail], names: &[NameBox], u: f64) {
         if map.internal_link(self.ends) {
             return;
         }
-        let [a, b] = self.ends.map(|i| &markers[i]);
-        let (p, q) = (self.points[0], self.points[1]);
-        let Some(first) = exit(a, p, q, u) else { return };
-        let Some(last) = exit(b, q, p, u) else { return };
-        if dot(delta(last, first), delta(q, p)) <= 0. {
+        let (mut first, mut last) = (self.points[0], self.points[1]);
+        if let [Some(a), Some(b)] = self.ends.map(|i| markers[i].trial.as_deref()) {
+            let (Some(p), Some(q)) = (trial::exit(a, first, last, u), trial::exit(b, last, first, u)) else { return };
+            if dot(delta(q, p), delta(last, first)) <= 0. {
+                return;
+            }
+            (first, last) = (p, q);
+            self.points = vec![first, last];
+        } else if distance(first, last) <= markers[self.ends[0]].radius(u) + markers[self.ends[1]].radius(u) {
             return;
         }
-        self.points = vec![first, last];
         let span = distance(first, last);
         let radius = self.radius(u);
         let area = Rect::between(first, last).grow(0.6 * span + radius);
@@ -181,13 +168,18 @@ impl Link {
             .collect();
         let blocked = |v, w| {
             rows.iter().any(|n| hits_name(v, w, n, radius))
-                || other.iter().any(|m| m.edges().any(|(x, y)| segment_distance(v, w, x, y) < m.radius(u) + radius))
+                || other.iter().any(|m| {
+                    m.trial.as_ref().map_or_else(
+                        || point_distance(m.center(), v, w) < m.radius(u) + radius,
+                        |e| e.edges().any(|(x, y)| segment_distance(v, w, x, y) < e.radius(u) + radius),
+                    )
+                })
                 || lines.iter().any(|r| segment_distance(v, w, r.a, r.b) < 1e-7 * u)
         };
         if !blocked(first, last) {
             return;
         }
-        // Keep the same two rim points. A corner inside their diameter
+        // Keep the two centres. A corner inside their diameter
         // circle has an obtuse or right interior angle.
         let normal = right(direction(first, last));
         let mut best = 1.3 * span;

@@ -68,6 +68,38 @@ pub(crate) fn bearing(a: Point, b: Point) -> Option<Point> {
     Some(step.map(|v| v / math::hypot(step[0], step[1])))
 }
 
+/// Nearest signed grid step and perpendicular distance to its line, in cells.
+pub(crate) fn nearest_step(a: Point, b: Point) -> (Point, f64) {
+    let [x, y] = delta(b, a);
+    let diagonal = (x.abs() - y.abs()).abs() / SQRT_2;
+    if diagonal < x.abs().min(y.abs()) {
+        ([x.signum(), y.signum()], diagonal)
+    } else if x.abs() > y.abs() {
+        ([x.signum(), 0.], y.abs())
+    } else {
+        ([0., y.signum()], x.abs())
+    }
+}
+
+/// Fit just the segment bearings, before applying any spacing or ring preferences.
+/// A node has one pair of unknowns no matter how many paths meet there.
+pub(crate) fn snap_bearings(graph: &Graph, routed: &Routed) -> Option<Routed> {
+    let mesh = Mesh::new(graph, routed)?;
+    let mut basis = Basis(vec![None; 2 * mesh.points.len()]);
+    for path in &mesh.paths {
+        for &[a, b] in path.array_windows() {
+            let ([x, y], _) = nearest_step(mesh.points[a], mesh.points[b]);
+            basis.constrain(distance([a, b], [-y, x]));
+        }
+    }
+    let initial: Vec<_> = mesh.points.iter().flatten().copied().collect();
+    let coords = basis.expand();
+    let goals = coords.iter().cloned().zip(&initial).map(|(row, &target)| (row, target, 1.)).collect();
+    let problem = Problem { coords, goals, bounds: vec![], walks: vec![] };
+    let points = problem.solve(&initial)?;
+    Some(mesh.routed(graph.nodes.len(), &points))
+}
+
 // All linear forms are homogeneous. Scaling the solution can therefore
 // absorb the last few ulps of a binding inequality without rotating a line.
 type Row = Vec<(usize, f64)>;
@@ -222,6 +254,10 @@ impl Problem {
     }
 
     fn solve_with_limit(&self, initial: &[f64], limit: f64) -> Option<Vec<Point>> {
+        self.solve_with_effort(initial, limit, 1)
+    }
+
+    fn solve_with_effort(&self, initial: &[f64], limit: f64, effort: usize) -> Option<Vec<Point>> {
         const PENALTY: f64 = 8.;
         let n = initial.len();
         let mut matrix = vec![BTreeMap::<usize, f64>::new(); n];
@@ -278,7 +314,7 @@ impl Problem {
         let mut x = rhs.clone();
         // Walk limits can conflict with the requested openings. Bound
         // the work on each pass and recheck the geometry after solving.
-        let iterations = if self.walks.is_empty() { 140 } else { 100 };
+        let iterations = effort * if self.walks.is_empty() { 140 } else { 100 };
         for _ in 0..iterations {
             x.copy_from_slice(&rhs);
             for &(row, _, _, _, z, dual) in &limits {
@@ -909,6 +945,7 @@ pub(crate) fn adjust(
     let mut problem = Problem { coords: mesh.basis(graph)?.expand(), goals: Vec::new(), bounds: Vec::new(), walks: Vec::new() };
     problem.walks(graph, original, &stops, relax)?;
     lengths(&mesh, graph, &stops, size, retry, &mut problem)?;
+    register_rings(graph, &mesh, &mut problem);
     // Keep uncongested branches near their previous positions.
     if retry {
         for (i, point) in mesh.points.iter().enumerate() {
@@ -926,12 +963,85 @@ pub(crate) fn adjust(
 
 // Most pairs never approach one another. Add separation constraints
 // only for pairs that would collide on the way to the proposed solution.
+// A short solve around a tight walk can stop a little short of its limits,
+// and then the same pairs collide on every round. Only in that case start
+// again with more iterations. Scaling up the whole sheet is far worse.
 fn solve_clear(mesh: &Mesh, graph: &Graph, bodies: &[Body], initial: &[f64], mut problem: Problem) -> Option<Routed> {
-    for _ in 0..8 {
-        let points = problem.solve(initial)?;
-        if check_motion(mesh, bodies, &points, &mut problem)? {
+    let bounds = problem.bounds.len();
+    for (rounds, effort) in [(8, 1), (16, 4)] {
+        problem.bounds.truncate(bounds);
+        if let Some(points) = separate(mesh, bodies, initial, &mut problem, rounds, effort) {
             return Some(mesh.routed(graph.nodes.len(), &points));
         }
     }
     None
+}
+
+fn separate(
+    mesh: &Mesh,
+    bodies: &[Body],
+    initial: &[f64],
+    problem: &mut Problem,
+    rounds: usize,
+    effort: usize,
+) -> Option<Vec<Point>> {
+    for _ in 0..rounds {
+        let points = problem.solve_with_effort(initial, f64::INFINITY, effort)?;
+        if check_motion(mesh, bodies, &points, problem)? {
+            return Some(points);
+        }
+    }
+    None
+}
+
+// Two crossing rings cannot both pin the same ports. When they enclose
+// another circuit, use the free lengths left after routing to bring the
+// independent perimeters together. Compare the centres of all four axial
+// and diagonal projections to discourage a single clipped corner.
+fn register_rings(graph: &Graph, mesh: &Mesh, problem: &mut Problem) {
+    let mut rings = crate::route::circuits(graph);
+    if rings.len() < 3 {
+        return;
+    }
+    rings.sort_by_key(Vec::len);
+    let mut independent = rings.clone();
+    crate::route::select_perimeters(graph, &mut independent);
+    if independent.len() < 2 || independent.len() == rings.len() {
+        return;
+    }
+    let inner = &rings[0];
+    if !independent.contains(inner)
+        || !rings[1..].iter().all(|outer| {
+            (0..2).all(|k| {
+                let axis = outer.iter().map(|&v| graph.nodes[v].at[k]);
+                let lo = axis.clone().fold(f64::INFINITY, f64::min);
+                let hi = axis.fold(f64::NEG_INFINITY, f64::max);
+                inner.iter().all(|&v| (lo..=hi).contains(&graph.nodes[v].at[k]))
+            })
+        })
+    {
+        return;
+    }
+    let mut centres = Vec::new();
+    for ring in &rings {
+        let bounds = AXES.map(|axis| {
+            let projection = |v: &&usize| dot(mesh.points[**v], axis);
+            let compare = |a: &&usize, b: &&usize| projection(a).total_cmp(&projection(b));
+            [*ring.iter().min_by(compare).unwrap(), *ring.iter().max_by(compare).unwrap()]
+        });
+        let centre = [0, 1].map(|k| bounds[k].map(|v| (2 * v + k, 0.5)).to_vec());
+        for (k, axis) in AXES.into_iter().enumerate().skip(2) {
+            let diagonal = combine(centre.clone().into_iter().zip(axis));
+            let corners = combine(bounds[k].map(|v| (vec![(2 * v, axis[0]), (2 * v + 1, axis[1])], 0.5)));
+            problem.prefer(&combine([(diagonal, 1.), (corners, -1.)]), 0., 2.);
+        }
+        if independent.contains(ring) {
+            centres.push(centre);
+        }
+    }
+    for outer in &centres[1..] {
+        for (a, b) in centres[0].iter().zip(outer) {
+            problem.prefer(&combine([(a.clone(), 1.), (b.clone(), -1.)]), 0., 2.);
+        }
+    }
 }

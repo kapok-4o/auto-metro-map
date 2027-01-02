@@ -54,7 +54,7 @@ Path("tiny.svg").write_bytes(svg.encode("utf-8"))
 ```
 
 `layout(network, options=None)` takes JSON-compatible dictionaries and returns
-a map dictionary. The default style is `schematic`. Use
+a map dictionary. The default style is `schematic`. Ordinary stops use dots by default. Choose ticks with `{"stop_marker": "tick"}` at layout time or `render(drawing, stop_marker="tick")`. Use
 `{"style": "classic"}` for the original drawing or `{"style": "transit"}` for
 the earlier typesetting. Call `render(drawing, style="schematic", dark=True)`
 to change only the drawing of a saved map. Untagged saved maps use Classic. Use

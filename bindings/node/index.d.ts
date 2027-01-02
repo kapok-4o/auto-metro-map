@@ -39,6 +39,7 @@ export interface Network extends Omit<Named, 'name'> {
 
 export interface LayoutOptions {
   style?: Style
+  stop_marker?: 'tick' | 'dot'
   language?: string
   bilingual?: boolean
   text_size?: number
@@ -53,6 +54,7 @@ export interface LayoutOptions {
 
 export interface RenderOptions {
   style?: Style
+  stop_marker?: 'tick' | 'dot'
   dark?: boolean
   text_size?: number
 }
@@ -69,6 +71,7 @@ export interface Label {
 
 export interface Map {
   style?: Style
+  stop_marker?: 'tick' | 'dot'
   name: string
   attribution: string
   legend?: {

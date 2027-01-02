@@ -15,7 +15,9 @@ is uploaded, the map is computed on your own device.
 ![Vienna](docs/vienna.svg)
 
 The three maps use the default schematic style and original station names.
-The program placed every line and label.
+They start from the prepared routes in [examples/routes](examples/routes/),
+which run mostly along two axes like a printed diagram. The program placed
+every line and label.
 
 ![London](docs/london.svg)
 
@@ -27,11 +29,12 @@ In the browser you can switch cities, open your own network, blend between the
 true positions and the map, add a line of your own, change language and text size,
 and save the result as SVG or PNG. The default schematic style keeps the route layout, leaves
 gaps between parallel lines and merges adjacent services of the same colour.
-Dots mark ordinary stops. White circles and capsules mark interchanges.
-A ring in the line colour marks a terminus. Walking links have a white core
-or a dotted line for longer transfers. Both themes keep the route colours.
-Long routes carry extra numbers along the line. Adding a line keeps
-the existing station names in place. Select Classic to use the original drawing. For Chinese networks with
+Small circles mark ordinary stops. Large circles mark interchanges, termini
+and shared stops. A solid line joins walking transfers beneath the circles.
+Both sizes have white centres on light paper and dark centres with light
+outlines on dark paper. Long routes carry extra numbers along the line.
+Adding a line keeps the existing station names in place.
+Select Classic to use the original drawing. For Chinese networks with
 translations, the names menu also offers Chinese above English.
 
 Draw Vienna from the repository root.
@@ -46,7 +49,18 @@ options at a time. The browser and CLI default to `--style schematic`.
 Use `--style classic` for the original drawing or `--style transit` for
 larger interchange names. Rust accepts `Options::classic()` and
 `Options::transit()`. Python and Node accept the same style strings.
+
+Choose `--stop-marker tick` to mark ordinary stops with short strokes that
+point toward their names, or `--stop-marker dot` for the default circles.
+Both keep names centred along straight tracks where space permits. In Rust
+set `Options.stop_marker` or `Map.stop_marker` to `StopMarker::Tick` or
+`StopMarker::Dot`. Classic and Transit are unchanged.
+
 A saved map without a style still renders as Classic.
+
+Add `--route examples/routes/vienna.json` to draw from a prepared route. To
+prepare one for another network, see
+[Straightening an exported route](docs/design.md#straightening-an-exported-route).
 
 Add `--aspect 0.72` for a portrait sheet. The JSON quality report includes
 `label_fill`, the fraction of the page covered by station name boxes.
@@ -134,7 +148,7 @@ City of Vienna, data.wien.gv.at, CC BY 4.0.
 [在浏览器里打开就能用](https://kapok-4o.github.io/auto-metro-map/)，图在你自己的设备上算，
 不上传任何东西。可以换城市、换语言、打开自己的线网、加一条线看看怎么走，画好的图能存成
 SVG 或 PNG。默认画法保留原来的走线和站位，相邻同色线合股，并行线留缝。
-普通站画点，换乘站画圆或胶囊，终点用本线颜色描环。图头用 `names.local`，没有就用 `name`。
+普通站画小圆，换乘站和终点站画大圆，步行换乘用实线连接两个大圆。图头用 `names.local`，没有就用 `name`。
 有数据日期时填 `data_date`。命令行用 `--dark` 切到深色，`--style classic` 切回经典版。
 网页也能切换画法，中文城市有英文站名时可以选中英双语。
 

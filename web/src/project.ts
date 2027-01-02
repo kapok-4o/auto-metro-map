@@ -68,6 +68,10 @@ function readOptions(value: unknown): Options {
     if (style !== 'schematic' && style !== 'classic' && style !== 'transit') fail('option', 'options.style')
     options.style = style
   }
+  if (data.stop_marker !== undefined) {
+    if (data.stop_marker !== 'tick' && data.stop_marker !== 'dot') fail('option', 'options.stop_marker')
+    options.stop_marker = data.stop_marker
+  }
   if (bilingual !== undefined) {
     if (typeof bilingual !== 'boolean') fail('option', 'options.bilingual')
     options.bilingual = bilingual

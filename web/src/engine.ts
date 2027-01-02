@@ -5,8 +5,8 @@ import { firstUnservedStation, type Network, type Problem } from './network.ts'
 import { replayLine } from './replay.ts'
 import type { Anchor, Placement } from './replay.ts'
 
-export type Options = { language: string; text_size: number; spread: number; dark: boolean; midline_badges?: boolean; style?: 'schematic' | 'classic' | 'transit'; bilingual?: boolean; target_aspect_ratio?: number; fold_aspect_ratio?: number; fold_tails?: boolean }
-export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false, style: 'schematic' }
+export type Options = { language: string; text_size: number; spread: number; dark: boolean; midline_badges?: boolean; stop_marker?: 'tick' | 'dot'; style?: 'schematic' | 'classic' | 'transit'; bilingual?: boolean; target_aspect_ratio?: number; fold_aspect_ratio?: number; fold_tails?: boolean }
+export const defaults: Options = { language: '', text_size: 0.3, spread: 0.6, dark: false, style: 'schematic', stop_marker: 'dot' }
 export const paperPresets = { city: undefined, poster: 0.72, phone: 0.62, square: 1, landscape: 1.78 } as const
 
 type Exports = {
@@ -80,8 +80,8 @@ export function wrap(instance: WebAssembly.Instance) {
   }
 
   return {
-    layout(network: Network, { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, bilingual }: Options): Drawing {
-      const map = JSON.parse(call('layout', { network, options: { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, bilingual } }))
+    layout(network: Network, { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, stop_marker, bilingual }: Options, route?: unknown): Drawing {
+      const map = JSON.parse(call('layout', { network, route, options: { language, text_size, spread, target_aspect_ratio, fold_aspect_ratio, fold_tails, style, stop_marker, bilingual } }))
       if (map?.error !== undefined || !map?.stations?.length) throw layoutProblem(network, map ?? {})
       return map
     },
@@ -94,8 +94,10 @@ export function wrap(instance: WebAssembly.Instance) {
       }
       return result
     },
-    render(map: Drawing, { dark, text_size, midline_badges } = defaults) {
-      const svg = call('render', { ...map, dark, text_size, midline_badges })
+    render(map: Drawing, options?: Options) {
+      const { dark, text_size, midline_badges } = options ?? defaults
+      const stop_marker = options?.stop_marker ?? map.stop_marker
+      const svg = call('render', { ...map, dark, text_size, midline_badges, stop_marker })
       if (!svg.startsWith('<svg')) throw { code: 'layout', field: '' }
       return svg
     },
@@ -104,12 +106,12 @@ export function wrap(instance: WebAssembly.Instance) {
 
 export type Engine = ReturnType<typeof wrap>
 
-export function prepare(engine: Engine, network: Network, options: Options) {
+export function prepare(engine: Engine, network: Network, options: Options, route?: unknown) {
   const languages = stationLanguages(network.stations)
   const language = languages.includes(options.language) ? options.language : ''
   let spread = options.spread
   function layout() {
-    return engine.layout(network, { ...options, language, spread })
+    return engine.layout(network, { ...options, language, spread }, route)
   }
 
   let map: Drawing
@@ -139,8 +141,9 @@ export function renderMap(engine: Engine, network: Network, base: Base, options:
 }
 
 // Only geometric and language changes need a new layout.
-export function renderer(engine: Engine, network: Network) {
+export function renderer(engine: Engine, network: Network, route?: unknown) {
   let base: Base | undefined
+  let previousMarker: Options['stop_marker']
   let previousStyle: Options['style']
   let previousBilingual: boolean | undefined
   let previousSize = 0
@@ -149,10 +152,11 @@ export function renderer(engine: Engine, network: Network) {
   let previousFoldTails: boolean | undefined
   return (options: Options, lines: NewLine[] = []) => {
     if (!base || base.language !== options.language || base.spread !== options.spread ||
-        previousStyle !== options.style || previousBilingual !== options.bilingual ||
+        previousMarker !== options.stop_marker || previousStyle !== options.style || previousBilingual !== options.bilingual ||
         previousSize !== options.text_size || previousPaper !== options.target_aspect_ratio ||
         previousFold !== options.fold_aspect_ratio || previousFoldTails !== options.fold_tails) {
-      base = prepare(engine, network, options)
+      base = prepare(engine, network, options, route)
+      previousMarker = options.stop_marker
       previousStyle = options.style
       previousBilingual = options.bilingual
       previousSize = options.text_size

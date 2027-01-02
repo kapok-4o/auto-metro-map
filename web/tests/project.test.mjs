@@ -149,3 +149,12 @@ test('checks options, point dimensions, levels and one distance per hop on impor
     assert.throws(() => exportProject(input), { field })
   }
 })
+
+test('project keeps the schematic stop marker choice', () => {
+  const project = example()
+  assert.equal(defaults.stop_marker, 'dot')
+  project.options.stop_marker = 'tick'
+  assert.equal(parseProject(exportProject(project)).options.stop_marker, 'tick')
+  project.options.stop_marker = 'ring'
+  assert.throws(() => parseProject(JSON.stringify({ version: 1, ...project })))
+})

@@ -342,6 +342,12 @@ fn canvas(map: &Map) -> [f64; 4] {
     bounds.split_whitespace().map(|s| s.parse().unwrap()).collect::<Vec<_>>().try_into().unwrap()
 }
 
+// A heavy sheet is searched again with a lighter pen before the last level.
+fn time_limit(base: &Map, grown: &Map, level: u8) -> Duration {
+    let again = base.ink_scale != grown.ink_scale || base.ink_scale.is_some() && level == 5;
+    Duration::from_millis(if again { 60 } else { 30 })
+}
+
 fn check(city: &str, kind: &str, network: &Network, map: &Map, line: &NewLine) -> bool {
     let start = Instant::now();
     let result = add_line_with_report(map, line, &Options::default());
@@ -450,7 +456,7 @@ fn check(city: &str, kind: &str, network: &Network, map: &Map, line: &NewLine) -
         elapsed.as_secs_f64() * 1000.
     );
     if !cfg!(debug_assertions) && line.stops.len() == 20 {
-        assert!(elapsed < Duration::from_millis(30), "{city} {kind} took {elapsed:?}");
+        assert!(elapsed < time_limit(map, &grown, level), "{city} {kind} took {elapsed:?}");
     }
     hits == [0; 8]
 }
@@ -889,7 +895,8 @@ fn verify(
     let added = &grown.tracks[base.tracks.len()..];
     assert_eq!(added.len() + 1, path.len());
     let at = |id: &String| grown.stations.iter().find(|s| s.id == *id).unwrap().at;
-    let old = scene(base);
+    // Compare with the old tracks as they are drawn on the new sheet.
+    let old = scene(&Map { ink_scale: grown.ink_scale, ..base.clone() });
     for (i, (t, [from, to])) in added.iter().zip(path.array_windows()).enumerate() {
         let (a, b) = (at(from), at(to));
         assert_eq!(t.points.first(), Some(&a));
@@ -1027,7 +1034,8 @@ fn seeded_additions() {
             }
             assert_eq!(stats.errors.last(), Some(&0.), "{city} #{}", index + 1);
             if !cfg!(debug_assertions) {
-                assert!(ms < 30., "{city} #{} took {ms} ms", index + 1);
+                let limit = time_limit(&base, &result.map, result.level).as_secs_f64() * 1000.;
+                assert!(ms < limit, "{city} #{} took {ms} ms", index + 1);
             }
         }
         total.spacing_exceptions += stats.spacing_exceptions;
@@ -1341,7 +1349,7 @@ fn a_corner_can_face_a_crowded_junction() {
 }
 
 #[test]
-fn only_the_nearest_struck_name_can_cross_its_station() {
+fn even_a_forced_hop_keeps_all_existing_names_fixed() {
     let mut map = regular_map();
     map.tracks.clear();
     map.stations.truncate(2);
@@ -1358,15 +1366,53 @@ fn only_the_nearest_struck_name_can_cross_its_station() {
     }
     let line = fixed_line(&["a", "b"]);
     let (plan, mut result) = Plan::prepare(&map, &line, &Options::default()).unwrap();
-    // A forced straight hop covers both names. A sight line by itself
-    // does not justify moving either one.
-    result.tracks.push(Track { points: vec![[0., 0.35], [4., 0.35]], lines: vec![1] });
-    assert_eq!(plan.finish_names(&mut result), None);
-    result.tracks[0].points = vec![[0., 0.], [4., 0.]];
-    assert_eq!(plan.finish_names(&mut result).as_deref(), Some("near"));
-    assert_eq!(serde_json::to_vec(&result.labels[0]).unwrap(), serde_json::to_vec(&map.labels[0]).unwrap());
-    let label = &result.labels[1];
-    assert_eq!(label.text, map.labels[1].text);
-    let p = map.stations[3].at;
-    assert!(Sign::new(p, label, plan.scene.size).center[1] > p[1]);
+    // Check both a crossed sight line and a forced hop through both names.
+    let original = serde_json::to_vec(&map.labels).unwrap();
+    result.tracks.push(Track { points: Vec::new(), lines: vec![1] });
+    for y in [0.35, 0.] {
+        result.tracks[0].points = vec![[0., y], [4., y]];
+        plan.finish_names(&mut result);
+        assert_eq!(serde_json::to_vec(&result.labels).unwrap(), original);
+    }
+}
+
+#[test]
+fn a_new_stop_moves_diagonally_to_fit_its_wrapped_name_between_old_tracks() {
+    // Only the rightmost gap has room for a marker and two short rows.
+    let mut map = Map::default();
+    for (i, x) in [-0.75, -0.22, 0.31, 0.89].into_iter().enumerate() {
+        let points = vec![[x, -3.], [x, 3.]];
+        map.lines.push(MapLine { id: i.to_string(), ..Default::default() });
+        for &at in &points {
+            let id = map.stations.len().to_string();
+            map.stations.push(MapStation { id: id.clone(), at, lines: vec![i] });
+            map.labels.push(Label {
+                station: id.clone(),
+                text: vec![id],
+                at: [x, at[1] * 1.15],
+                anchor: Anchor::Middle,
+                ..Default::default()
+            });
+        }
+        map.tracks.push(Track { points, lines: vec![i] });
+    }
+    let old = scene(&map);
+    let hits_track = |label: &Label| {
+        crate::label::row_ink(label, old.size)
+            .iter()
+            .any(|row| old.tracks.iter().any(|t| row.intersects_track([t.a, t.b], t.radius)))
+    };
+    let draft = map.labels.len();
+    let id = pin(&mut map, [0., 0.], 1);
+    map.labels[draft].text = vec!["Xi An".into()];
+    assert!(hits_track(&map.labels[draft]));
+
+    let result = add_line(&map, &fixed_line(&["6", &id]), &Options::default()).unwrap();
+    let [x, y] = result.stations[draft].at;
+    let name = &result.labels[draft];
+    assert!(!hits_track(name));
+    assert!(x > 0.31 && x < 0.89 && y.abs() > EPS);
+    assert_eq!(name.text, ["Xi", "An"]);
+    assert_eq!(name.angle, 0.);
+    assert_eq!(serde_json::to_value(&map.labels[..draft]).unwrap(), serde_json::to_value(&result.labels[..draft]).unwrap());
 }

@@ -4,9 +4,9 @@
 
 use auto_metro_map::{
     grow::{self, NewLine, Stop},
-    lay_out_detailed,
+    lay_out_detailed, lay_out_with_route,
     model::{Label, MapStation, Point},
-    svg, Error, LayoutError, Map, Network, Options,
+    svg, Error, LayoutError, Map, Network, Options, RouteSkeleton,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -87,9 +87,17 @@ pub extern "C" fn layout(input: *mut u8, len: usize) -> *const u8 {
         network: Network,
         #[serde(default)]
         options: Options,
+        /// A route prepared for this network. A fixed paper shape needs its
+        /// own route, and one that does not match falls back to the search.
+        #[serde(default)]
+        route: Option<RouteSkeleton>,
     }
     call(input, len, |r: Request| {
-        let layout = lay_out_detailed(&r.network, &r.options).map_err(layout_error)?;
+        let prepared = r.route.filter(|_| r.options.target_aspect_ratio.is_none());
+        let layout = match prepared.and_then(|route| lay_out_with_route(&r.network, &route, &r.options).ok()) {
+            Some(layout) => layout,
+            None => lay_out_detailed(&r.network, &r.options).map_err(layout_error)?,
+        };
         serde_json::to_vec(&layout.map).map_err(message)
     })
 }

@@ -25,6 +25,7 @@ mod topology;
 use grid::*;
 use mesh::*;
 use rings::*;
+pub(crate) use rings::{circuits, select_perimeters};
 use search::*;
 pub(crate) use skeleton::{trunks, Frame, Plan};
 use spacing::*;
@@ -46,6 +47,10 @@ pub struct Routed {
 /// accepting the long detours of the topological one.
 pub fn lay_out(graph: &Graph, targets: &[Point], options: &Options) -> Result<Routed, Error> {
     search(graph, targets, options, 0, Effort::Persist, Plan::default()).map(|(route, _)| route)
+}
+
+pub(crate) fn rotation_order(graph: &Graph, targets: &[Point]) -> Result<Vec<Vec<usize>>, Error> {
+    rotation(graph, targets)
 }
 
 pub(crate) fn guided(graph: &Graph, targets: &[Point], options: &Options, plan: Plan) -> Result<(Routed, Frame), Error> {
@@ -104,9 +109,8 @@ fn search(
             rings.push(ring);
         }
     }
-    // Two intersecting rings cannot both prescribe the ports at a
-    // shared vertex. Keep the longer circuit unless most of its extra
-    // vertices are crossings, which leave no room to place a stop.
+    // Reserve shared ports only once. A crossing outer ring can
+    // subsequently use the two straight vertical approaches.
     let mut reserved = vec![false; graph.nodes.len()];
     let intersecting = rings.iter().flatten().any(|&v| std::mem::replace(&mut reserved[v], true));
     let stops = |r: &[usize]| r.iter().filter(|&&v| graph.nodes[v].station.is_some()).count();
@@ -118,27 +122,47 @@ fn search(
     }
     let start = 0x94d0_49bb_1331_11eb ^ seed;
     let mut rng = Random(start);
+    // On crossing-dense networks with walks, use an independent move
+    // order for the unpinned grid and its trunk-guided alternatives.
+    if rings.is_empty()
+        && options.target_aspect_ratio.is_none()
+        && !graph.links.is_empty()
+        && graph.nodes.iter().filter(|n| n.station.is_none()).count() * 16 > graph.nodes.len()
+    {
+        rng = Random(start ^ 5);
+    }
     if !rings.is_empty() {
         let mut regular = None;
         let shared = intersecting && shared_circuit(graph, &rotation, &rings[0]);
         let mut inner = false;
+        let mut crossing = None;
         if intersecting {
             if !shared {
                 let longest = stops(&rings[0]);
-                rings.sort_by_key(|r| {
-                    let stations = stops(r);
-                    std::cmp::Reverse(stations.saturating_sub(r.len() - stations))
-                });
+                let candidates = (rings.len() == 3).then(|| rings.clone());
+                select_perimeters(graph, &mut rings);
                 inner = stops(&rings[0]) < longest;
+                if let Some(all) = candidates.filter(|_| nested(graph, &rings)) {
+                    crossing = all.into_iter().find(|r| !rings.contains(r) && crosses_twice(graph, &rings, r));
+                }
             }
-            rings.truncate(1);
+            if crossing.is_none() {
+                rings.truncate(1);
+            }
         }
+        let fit = RingFit::new(graph, &rotation, &rings, crossing.as_deref());
         let crowded = rings.iter().any(|ring| corner_modes(graph, &rotation, ring).iter().filter(|m| !m[0]).count() >= 2);
         let spurs = !intersecting && !crowded && rings.iter().any(|ring| multiple_spurs(graph, &rotation, ring));
         // The outside circuit needs room to pass a pinned inner ring.
         // Conversely, a tight frame keeps the approaches to shared
         // track short. Retry a crowded perimeter before rescaling it.
-        let scales: &[f64] = if inner {
+        let scales: &[f64] = if fit.rectangle {
+            &[1.5, 2., 2.5]
+        } else if fit.detour.is_some() {
+            &[1.25, 1.5, 2.]
+        } else if fit.nested && crossing.is_none() {
+            &[2., 1.75, 2.5, 3.]
+        } else if inner {
             &[4., 3.5]
         } else if shared {
             &[1.75, 2.]
@@ -156,7 +180,9 @@ fn search(
         let align_first = !intersecting
             && !crowded
             && rings.iter().any(|r| r.iter().filter(|&&v| graph.nodes[v].station.is_none()).count() * 5 >= r.len());
-        let order = if inner {
+        let order = if fit.rectangle || fit.detour.is_some() {
+            6
+        } else if inner {
             7
         } else if intersecting && !crowded {
             1
@@ -170,8 +196,19 @@ fn search(
             6
         };
         rng = Random(start ^ order);
-        for &scale in scales.iter().take(if paper || intersecting { 2 } else { scales.len() }) {
-            let mut mesh = Mesh::new(graph, targets, &rotation, &rings, scale);
+        let attempts = if paper || intersecting { 2 } else { scales.len() };
+        // Exhaust the pinned perimeter with a second move order before
+        // falling back to an unconstrained lattice. Keep an existing fit.
+        let retry = !paper && options.target_aspect_ratio.is_none() && !intersecting && seed == 0;
+        for n in 0..if retry { 2 * attempts } else { attempts } {
+            if n == attempts {
+                if regular.is_some() {
+                    break;
+                }
+                rng = Random(start ^ order ^ 142);
+            }
+            let scale = scales[n % attempts];
+            let mut mesh = Mesh::fitted(graph, targets, &rotation, &rings, scale, &fit);
             for row in &mut mesh.junctions {
                 row.align_first = align_first;
             }

@@ -213,24 +213,39 @@ pub(super) struct Mesh {
 
 impl Mesh {
     pub(super) fn new(g: &Graph, targets: &[Point], adj: &[Vec<usize>], rings: &[Vec<usize>], scale: f64) -> Self {
+        let fit = RingFit::new(g, adj, rings, None);
+        Self::fitted(g, targets, adj, rings, scale, &fit)
+    }
+
+    pub(super) fn fitted(
+        g: &Graph,
+        targets: &[Point],
+        adj: &[Vec<usize>],
+        rings: &[Vec<usize>],
+        scale: f64,
+        fit: &RingFit<'_>,
+    ) -> Self {
         let n = g.nodes.len();
         let mut corners = ring_corners(g, targets);
         let mut targets = spread(g, targets);
         let mut pins = vec![None; g.edges.len()];
-        // Independent rings in separate parts of a network should
-        // still inherit their own geographic aspect ratios.
-        let nested = rings.len() > 1
-            && rings.iter().skip(1).all(|inner| {
-                (0..2).all(|k| {
-                    let outer = rings[0].iter().map(|&v| g.nodes[v].at[k]);
-                    let lo = outer.clone().fold(f64::INFINITY, f64::min);
-                    let hi = outer.fold(f64::NEG_INFINITY, f64::max);
-                    inner.iter().all(|&v| (lo..=hi).contains(&g.nodes[v].at[k]))
-                })
-            });
-        for ring in rings {
-            if fit_ring(g, adj, ring, &mut targets, scale, &mut pins, nested) {
+        // Take one centre before any of the surrounding lines are displaced.
+        let centre = fit.nested.then(|| {
+            let inner = rings.last().unwrap();
+            std::array::from_fn(|k| inner.iter().map(|&v| targets[v][k]).sum::<f64>() / inner.len() as f64)
+        });
+        for i in 0..rings.len() {
+            let ring = &rings[if fit.nested { rings.len() - 1 - i } else { i }];
+            let frame = fit.frame(centre, i);
+            if fit_ring(g, adj, ring, &mut targets, scale, &mut pins, frame) {
                 for &v in ring {
+                    corners[v] = true;
+                }
+            }
+        }
+        if let Some(outer) = fit.crossing {
+            if fit_cross(g, adj, &rings[0], outer, &mut targets, scale, &mut pins) {
+                for &v in outer {
                     corners[v] = true;
                 }
             }
@@ -239,6 +254,9 @@ impl Mesh {
         // A branch may leave the ring and rejoin it. Keep a stop near
         // crowded junctions so its course can turn more than once.
         let mut keep = corners.clone();
+        if let Some(v) = fit.detour {
+            keep[v] = true;
+        }
         for ring in rings {
             for &v in ring {
                 // A chord between fixed stations cannot use the same

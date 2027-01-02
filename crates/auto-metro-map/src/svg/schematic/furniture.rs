@@ -56,30 +56,26 @@ pub(in crate::svg) fn badge(out: &mut Markup, line: &MapLine, paint: &LinePaint,
     );
 }
 
-fn key(out: &mut Markup, [x, y]: Point, index: usize, u: f64, p: Palette) {
+fn key(out: &mut Markup, [x, y]: Point, index: usize, u: f64, p: Palette, marker: crate::StopMarker) {
     let w = 5.6 * u;
-    let sample = p.sample;
-    if index != 2 {
-        let span = if index == 3 { w - u } else { w };
-        markers::stroke(out, &[[x, y], [x + span, y]], u, sample, None);
+    use markers::Kind;
+    if index == 2 {
+        let r = Kind::Hub.radius(u);
+        let pair = [[x + r, y], [x + w - r, y]];
+        markers::stroke(out, &pair, walking::WIDTH * u, p.ink);
+        for at in pair {
+            Kind::Hub.paint(out, at, u, p);
+        }
+        return;
     }
+    markers::stroke(out, &[[x, y], [x + w, y]], u, p.sample);
     let middle = [x + w / 2., y];
     match index {
-        0 => markers::circle(out, middle, 0.33 * u, p.face),
-        1 => {
-            markers::circle(out, middle, 1.1 * u, p.ring());
-            markers::circle(out, middle, 0.8 * u, p.face);
+        0 if marker == crate::StopMarker::Tick => {
+            ticks::paint(out, middle, along(middle, [0., -1.], ticks::LENGTH * u), &p.sample.to_string(), u)
         }
-        2 => {
-            let pair = [[x + 1.1 * u, y], [x + w - 1.1 * u, y]];
-            for (color, r, width) in [(p.ring(), 1.1, 1.), (p.face, 0.8, 0.44)] {
-                markers::stroke(out, &pair, width * u, color, None);
-                for at in pair {
-                    markers::circle(out, at, r * u, color);
-                }
-            }
-        }
-        _ => markers::end(out, [x + w - u, y], u, p.face, &sample.to_string()),
+        0 => Kind::Stop.paint(out, middle, u, p),
+        _ => Kind::Hub.paint(out, middle, u, p),
     }
 }
 
@@ -173,7 +169,8 @@ pub(super) fn paint(
         let row = size * 2.22;
         let gap = 0.36 * v;
         let gutter = 1.5 * v;
-        let ku = 1.5 * ink.width / 1.25;
+        // A heavy pen would run the circles of two rows into each other.
+        let ku = (1.5 * ink.width / 1.25).min(0.31 * row);
         let symbols = 5.6 * ku + gap + words.iter().map(|s| measure(s, size, 1.)).fold(0., f64::max);
         let mut items: Vec<_> = map
             .lines
@@ -197,7 +194,7 @@ pub(super) fn paint(
         // about its own corner, leaving the route geometry untouched.
         let fit = ((right - left) / width).min(1.);
         let first = 1.3 * v + fs * 2.7 / 1.84 / 2.;
-        let height = first + (rows - 1) as f64 * row + size.max(1.1 * ku);
+        let height = first + (rows - 1) as f64 * row + size.max(markers::Kind::Hub.radius(ku));
         let (x, y) = match position {
             LegendPosition::Top => (left, page.min[1] - 1.8 * v - height),
             LegendPosition::Right => (right + 1.8 * v, top),
@@ -254,7 +251,7 @@ pub(super) fn paint(
         let key_x = x + width - symbols;
         for (i, text) in words.iter().enumerate() {
             let at = y + first + i as f64 * row;
-            key(out, [key_x, at], i, ku, p);
+            key(out, [key_x, at], i, ku, p, map.stop_marker);
             let _ = write!(out, r#"<text x="{}" y="{}">{text}</text>"#, Num(key_x + 5.6 * ku + gap), Num(at + 0.355 * size));
         }
         out.push_str("</g>");

@@ -284,6 +284,11 @@ function App() {
           <button aria-pressed={options.style !== 'classic'} onClick={() => change({ style: 'schematic' })}>{t.transit}</button>
           <button aria-pressed={options.style === 'classic'} onClick={() => change({ style: 'classic', bilingual: false })}>{t.classic}</button>
         </div>
+        {(options.style ?? 'schematic') === 'schematic' &&
+          <div role="group" aria-label={t.stopMarker} className="segments">
+            <button aria-pressed={options.stop_marker !== 'tick'} onClick={() => change({ stop_marker: 'dot' })}>{t.dot}</button>
+            <button aria-pressed={options.stop_marker === 'tick'} onClick={() => change({ stop_marker: 'tick' })}>{t.tick}</button>
+          </div>}
         <label>
           <span>{t.names}</span>
           <span className="select">

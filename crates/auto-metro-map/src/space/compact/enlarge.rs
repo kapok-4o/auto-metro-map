@@ -42,17 +42,22 @@ pub(super) fn separation(a: &Footprint, b: &Footprint, at: &[Point], scale: f64)
 
 impl Survey {
     fn new(mesh: &Mesh, graph: &Graph, map: &Map, size: f64) -> Self {
+        Self::at_scales(mesh, graph, map, size, SCALES)
+    }
+
+    fn at_scales(mesh: &Mesh, graph: &Graph, map: &Map, size: f64, scales: [f64; 3]) -> Self {
         let at = &mesh.points;
         let n = map.stations.len();
-        let line = if map.style == crate::Style::Transit { crate::text::pitch(size) / 2. } else { label::HALF_LINE };
+        let pen = map.pen_scale();
+        let line = if map.style == crate::Style::Transit { crate::text::pitch(size) / 2. } else { label::HALF_LINE * pen };
         // Markers and names share station order. Track vertices follow them.
-        let mut objects: Vec<_> = (0..n).map(|i| Footprint::segment(at, [i; 2], label::MARKER)).collect();
+        let mut objects: Vec<_> = (0..n).map(|i| Footprint::segment(at, [i; 2], label::MARKER * pen)).collect();
         objects.extend(map.labels.iter().enumerate().map(|(i, l)| Footprint::name(i, label::name_box(l, size))));
         for (path, e) in mesh.paths.iter().zip(&graph.edges) {
             objects.extend(path.array_windows().map(|&ends| Footprint::segment(at, ends, line * e.lines.len() as f64)));
         }
         let span = |o: &Footprint, k: usize| {
-            [o.bounds[k][0].min(edge(o, at, LARGE, k, 0)) - NEAR, o.bounds[k][1].max(edge(o, at, LARGE, k, 1))]
+            [o.bounds[k][0].min(edge(o, at, scales[2], k, 0)) - NEAR, o.bounds[k][1].max(edge(o, at, scales[2], k, 1))]
         };
         let mut order: Vec<_> = objects.iter().enumerate().map(|(i, o)| (i, span(o, 0), span(o, 1))).collect();
         order.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
@@ -68,7 +73,7 @@ impl Survey {
                 if y[0] > q[1] || y[1] < q[0] || a.ends.iter().any(|i| b.ends.contains(i)) {
                     continue;
                 }
-                let gaps = SCALES.map(|s| separation(a, b, at, s).0);
+                let gaps = scales.map(|s| separation(a, b, at, s).0);
                 let blocked = gaps.map(|g| g < EPS);
                 let hits = blocked.iter().filter(|&&hit| hit).count();
                 if hits > 0 || gaps[2] < NEAR {
@@ -513,6 +518,27 @@ pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Ca
         best.map = map;
         best.report = report;
     }
+}
+
+/// Widen the intervals of a finished sheet for a heavier pen. The type
+/// keeps its size and every segment its bearing. Names travel with their
+/// stations, and the caller places the tight ones again.
+pub(crate) fn for_pen(graph: &Graph, map: &Map, size: f64) -> Option<Map> {
+    let route = route::from_map(graph, map)?;
+    let mut mesh = Mesh::new(graph, &route)?;
+    let survey = Survey::at_scales(&mesh, graph, map, size, [1., 1.03, 1.08]);
+    if !survey.conflicts.iter().any(|b| b.blocked[0]) {
+        return None;
+    }
+    let pinned = vec![false; map.stations.len()];
+    mesh.points = open(&mesh, graph, &survey, &pinned, (0.05, 1., false), true)?;
+    Some(super::shifted_map(map, &route, &mesh, &super::label_stops(map)))
+}
+
+// Reopen type on the cropped sheet without asking the interval solver
+// to stretch the newly balanced terminal rows.
+pub(crate) fn after_tails(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate) {
+    label::size_sheet(net, graph, options, best, if best.map.stations.len() < 200 { 1.12 } else { 1.20 });
 }
 
 // Solve the whole sheet together. Each segment keeps its signed bearing.

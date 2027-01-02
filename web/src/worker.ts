@@ -19,6 +19,18 @@ async function load(input: Source['input']) {
   }
 }
 
+// The sample cities come with a route that runs mostly along two axes.
+const routes = import.meta.glob<string>('../../examples/routes/*.json', { eager: true, query: '?url', import: 'default' })
+async function preparedRoute({ city, input }: Source): Promise<unknown> {
+  const url = typeof input === 'string' ? routes[`../../examples/routes/${city}.json`] : undefined
+  if (!url) return undefined
+  try {
+    return JSON.parse(await load(url))
+  } catch {
+    return undefined
+  }
+}
+
 async function init() {
   const response = await fetch(wasmUrl)
   if (!response.ok) throw Error()
@@ -42,9 +54,9 @@ self.onmessage = async ({ data: { id, source, options, lines, draft, base } }: M
       const text = await load(source.input)
       if (id !== latest) return
       const network = parseNetwork(text)
-      const core = await (engine ??= init())
+      const [core, route] = await Promise.all([engine ??= init(), preparedRoute(source)])
       if (id !== latest) return
-      previous = { key: source.key, draw: renderer(core, network) }
+      previous = { key: source.key, draw: renderer(core, network, route) }
     }
     const result = previous.draw(options, lines)
     self.postMessage({ id, result } satisfies Reply)

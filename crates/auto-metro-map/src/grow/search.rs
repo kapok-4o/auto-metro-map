@@ -57,6 +57,15 @@ impl Scene {
             && (self.level == 5 || (self.level == 1 && parts > 1) || ((1..=2).contains(&self.level) && span < 10.))
         {
             self.search(a, b, parts, &mut paths, None);
+            // The bounded search samples turns from the departure end.
+            // A long approach to a busy stop can hide the narrow exit
+            // that is visible when searching from the other direction.
+            if paths.is_empty() && self.level == 1 && parts > 1 {
+                self.search(b, a, parts, &mut paths, None);
+                for path in &mut paths {
+                    path.path.reverse();
+                }
+            }
         }
         paths
     }
@@ -692,6 +701,9 @@ impl Scene {
         let mut found = Vec::new();
         for u in DIR {
             if local.clear(Stroke::new(a, add(a, scale(u, 0.27)), self.ink), a, b) {
+                let mut more = Vec::new();
+                self.walk(&[a, add(a, scale(u, 0.27))], b, parts, &mut more, None, true);
+                found.extend(more);
                 continue;
             }
             let mut options = Vec::new();
@@ -715,9 +727,9 @@ impl Scene {
                 }
             }
             options.sort_by(|l, r| distance(l[2], b).total_cmp(&distance(r[2], b)));
-            for stub in options.iter().take(2) {
+            for stub in options.iter().take(6) {
                 let mut more = Vec::new();
-                self.walk(stub, b, parts, &mut more, None, false);
+                self.walk(stub, b, parts, &mut more, None, true);
                 if !more.is_empty() {
                     found.extend(more);
                     break;
@@ -780,8 +792,10 @@ impl Scene {
         } else {
             0.46
         };
-        for pitch in [first, if repair { 0.135 } else { 0.27 }, 0.18].into_iter().take(if self.level != 5 {
+        for pitch in [first, if repair { 0.135 } else { 0.27 }, 0.18, 0.09].into_iter().take(if self.level != 5 {
             1
+        } else if repair {
+            4
         } else if short {
             2
         } else {
@@ -795,7 +809,7 @@ impl Scene {
             // The heap resolves equal costs by position and heading. The
             // tables are only used for direct lookups, never for iteration.
             let budget = if repair {
-                2000
+                7000
             } else if self.level == 2 {
                 70
             } else if self.level == 1 {
@@ -907,7 +921,16 @@ impl Scene {
                         continue;
                     }
                     let s = Stroke::new(p, q, self.ink);
-                    let g = cost + (s.len * 100.).round() as i64 + if j == k || k == 8 { 0 } else { 65 };
+                    // A clear rail may still pass too close to the existing
+                    // signs to insert a station. On the last attempt prefer
+                    // space for the intermediate platforms.
+                    let crowded = repair
+                        && parts > 1
+                        && (local.signs.iter().any(|s| s.hides(q, self.marker))
+                            || local.markers.iter().any(|&p| distance(p, q) < 0.41)
+                            || local.tracks.iter().any(|t| t.gap(q) < self.marker + t.radius));
+                    let g =
+                        cost + (s.len * if crowded { 200. } else { 100. }).round() as i64 + if j == k || k == 8 { 0 } else { 65 };
                     if visited.get(&next).is_some_and(|&(prev, _)| prev <= g)
                         || !local.clear(s, a, b)
                         || avoid.iter().any(|&t| super::preview::crosses(s, t))

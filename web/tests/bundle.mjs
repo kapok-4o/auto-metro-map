@@ -3,16 +3,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 
-test('the bundled networks match the four public examples byte for byte', () => {
+test('the bundled networks and prepared routes match the public examples byte for byte', () => {
   const assets = new URL('../dist/assets/', import.meta.url)
-  const networks = readdirSync(assets).filter(file => file.endsWith('.json'))
-  const cities = ['chengdu', 'london', 'tiny', 'vienna']
-  assert.equal(networks.length, cities.length)
-  for (const city of cities) {
-    const file = networks.find(file => file.startsWith(city + '-'))
-    assert.ok(file, `missing bundled example: ${city}`)
-    const original = readFileSync(new URL(`../../examples/${city}.json`, import.meta.url))
-    assert.ok(readFileSync(new URL(file, assets)).equals(original), city)
+  const examples = new URL('../../examples/', import.meta.url)
+  const bundled = readdirSync(assets).filter(file => file.endsWith('.json'))
+  const files = ['chengdu', 'london', 'tiny', 'vienna', 'routes/chengdu', 'routes/london', 'routes/vienna']
+  assert.equal(bundled.length, files.length)
+  for (const file of files) {
+    const original = readFileSync(new URL(`${file}.json`, examples))
+    assert.ok(bundled.some(name => readFileSync(new URL(name, assets)).equals(original)), `missing bundled example: ${file}`)
   }
 })
 

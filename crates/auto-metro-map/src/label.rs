@@ -13,16 +13,19 @@ use crate::{
 use std::{cmp::Reverse, collections::BTreeSet, f64::consts::FRAC_1_SQRT_2};
 
 mod arrows;
+mod attribution;
+pub(crate) use attribution::Attribution;
 mod enlarge;
 pub(crate) use enlarge::{pinned, refit_larger};
 mod exchange;
+mod han;
 mod transit;
 pub(crate) use arrows::boxes as continuation_boxes;
 pub(crate) use transit::restyle;
 mod polish;
-pub(crate) use polish::{ink as row_ink, open_slots, polish};
+pub(crate) use polish::{bolden, clarify, fit_import, ink as row_ink, open_slots, polish};
 mod wrap;
-pub(crate) use wrap::{finalize_wraps, uniform};
+pub(crate) use wrap::{finalize_wraps, size_sheet, uniform};
 
 pub(crate) const MARKER: f64 = 0.2;
 pub(crate) const HALF_LINE: f64 = 0.08;
@@ -52,6 +55,9 @@ fn wrap_pair(text: &str) -> Option<[&str; 2]> {
 }
 
 fn pair(text: &str, final_typesetting: bool) -> Option<[&str; 2]> {
+    if final_typesetting && han::only(text) {
+        return han::rows(text);
+    }
     let east_asian = text.chars().any(cjk);
     let latin = final_typesetting && !east_asian && text.bytes().any(|b| b.is_ascii_alphabetic());
     // Match whole suffixes before their shorter parts. Without a known
@@ -190,6 +196,12 @@ impl Rect {
         x * x + y * y
     }
 
+    pub(crate) fn closest(self, p: Point) -> Point {
+        let d = sub(p, self.center);
+        let [w, h] = self.half;
+        offset(self.center, self.axis, dot(d, self.axis).clamp(-w, w), dot(d, normal(self.axis)).clamp(-h, h))
+    }
+
     pub(crate) fn extent(self, dir: Point) -> f64 {
         self.half[0] * dot(self.axis, dir).abs() + self.half[1] * dot(normal(self.axis), dir).abs()
     }
@@ -199,6 +211,18 @@ impl Rect {
             let stroke = Stroke { a, b, normal: normal(axis), radius, ends: [None; 2] };
             Blocked::touches(self, &stroke)
         })
+    }
+
+    // Different signs must not read as consecutive lines of one name.
+    // Measure the strip of white space normal to parallel baselines.
+    pub(crate) fn stacked(self, b: Self) -> bool {
+        if self.axis != b.axis {
+            return false;
+        }
+        let d = sub(self.center, b.center);
+        let h = self.half[1].max(b.half[1]);
+        dot(d, normal(self.axis)).abs() < self.half[1] + b.half[1] + h * (1. - 1e-6)
+            && dot(d, self.axis).abs() < self.half[0] + b.half[0] - 1e-6 * h
     }
 
     pub(crate) fn overlaps(self, b: Self) -> bool {

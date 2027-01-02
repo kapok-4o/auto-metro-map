@@ -106,13 +106,15 @@ def layout_bytes(network: dict, options: dict | None = None) -> bytes:
 
 
 def render(drawing: dict, *, dark: bool = False, text_size: float | None = None,
-           style: str | None = None) -> str:
+           style: str | None = None, stop_marker: str | None = None) -> str:
     """Render a map without modifying it. Text size is in grid cells."""
     if not isinstance(drawing, dict):
         raise RenderError("expected a map dictionary")
     request = {**drawing, "dark": dark, "text_size": text_size}
     if style is not None:
         request["style"] = style
+    if stop_marker is not None:
+        request["stop_marker"] = stop_marker
     raw = _call("render", request)
     if not raw.startswith(b"<svg"):
         result = _response(raw)

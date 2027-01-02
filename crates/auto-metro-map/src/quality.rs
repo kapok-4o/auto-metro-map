@@ -24,6 +24,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod paper;
+mod rings;
+
+pub use rings::RingShape;
 
 pub use paper::{measure_paper, PaperMetrics};
 pub(crate) use paper::{median, Centre};
@@ -31,6 +34,10 @@ pub(crate) use paper::{median, Centre};
 const EPS: f64 = 1e-8;
 const MARKER: f64 = 0.2;
 const LINE_WIDTH: f64 = 0.16;
+
+fn unit_symmetry() -> f64 {
+    1.
+}
 
 fn zero(value: &usize) -> bool {
     *value == 0
@@ -84,7 +91,7 @@ pub struct Report {
     pub label_label_overlaps: usize,
     /// Count a nonblank name once if a different station centre is closer
     /// to any row than the owner is to its closest row (ties within 1e-8
-    /// cells are allowed), or if a marker of radius 0.2 or another track
+    /// cells are allowed), or if a station marker or another track
     /// centreline intervenes between the owner marker and that nearest row.
     #[serde(default)]
     pub ambiguous_labels: usize,
@@ -175,6 +182,16 @@ pub struct Report {
     /// relative deviations of side lengths and stop intervals. Average
     /// complete rings equally. Zero when there are no complete rings.
     pub ring_error: f64,
+    /// Lowest filled-area intersection over union under either axial
+    /// reflection of any complete ring. One for a map without rings.
+    #[serde(default = "unit_symmetry")]
+    pub ring_symmetry: f64,
+    /// Largest centre separation in units of the narrower ring's width.
+    /// Zero with fewer than two rings. Neither diagnostic changes the score.
+    #[serde(default)]
+    pub ring_centres: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ring_shapes: Vec<RingShape>,
     /// Pairwise swaps on shared track and where services join or split.
     pub parallel_crossings: usize,
     /// Inverted pairs within an unchanged bundle at unmarked crossings.
@@ -657,10 +674,16 @@ impl Segment {
     }
 }
 
-enum Contact {
+pub(crate) enum Contact {
     None,
     Overlap,
     Point(Point),
+}
+
+/// Centreline contact, without a stroke width. Collinear endpoint touches
+/// are handled by the caller since they do not overlap any ink.
+pub(crate) fn track_contact([a, b]: [Point; 2], [c, d]: [Point; 2]) -> Contact {
+    Segment(a, b).contact(Segment(c, d), 0.)
 }
 
 pub(crate) fn track_gap([a, b]: [Point; 2], [u, v]: [Point; 2]) -> f64 {
@@ -821,7 +844,14 @@ fn runs(map: &Map, lines: &[usize], added: &Lines, mut markers: Vec<(usize, Poin
 
 // Check the declaration independently of the layout graph. In particular a
 // forged group cannot explain a duplicated low-degree station or a lost arm.
-fn check_groups(map: &Map, graph: &Graph, reference: &Reference, lines: &[usize], report: &mut Report) -> BTreeSet<usize> {
+fn check_groups(
+    map: &Map,
+    discs: &[(Point, f64)],
+    graph: &Graph,
+    reference: &Reference,
+    lines: &[usize],
+    report: &mut Report,
+) -> BTreeSet<usize> {
     let mut secondary = BTreeSet::new();
     let mut connectors = Vec::new();
     for group in &map.station_groups {
@@ -895,7 +925,7 @@ fn check_groups(map: &Map, graph: &Graph, reference: &Reference, lines: &[usize]
             if length < 0.4 - EPS || map.links.iter().filter(|&&[i, j]| pair(i, j) == pair(a, b)).count() != 1 {
                 report.invalid_station_groups += 1;
             }
-            let blocked = map.stations.iter().enumerate().any(|(i, s)| !ends.contains(&i) && link.distance(s.at) < MARKER + 0.05)
+            let blocked = discs.iter().enumerate().any(|(i, &(p, r))| !ends.contains(&i) && link.distance(p) < r + 0.05)
                 || map.tracks.iter().any(|track| {
                     track.points.array_windows().any(|&[p, q]| {
                         let width = 0.05 + LINE_WIDTH * track.lines.len() as f64 / 2.;
@@ -930,6 +960,17 @@ fn check_groups(map: &Map, graph: &Graph, reference: &Reference, lines: &[usize]
     secondary
 }
 
+// Keep the original grid clearance for the two older styles. Schematic
+// audits compare the editable station positions and rows in grid space.
+// The painter separately checks their final offsets on rounded strands.
+fn station_discs(map: &Map, fallback: f64) -> Vec<(Point, f64)> {
+    if map.style == crate::Style::Schematic {
+        crate::svg::StationInk::grid_discs(map)
+    } else {
+        map.stations.iter().map(|s| (s.at, fallback)).collect()
+    }
+}
+
 fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64, added: &Lines) -> Report {
     // Resolve platforms after identifying preview lines. Collapsing stops
     // first would hide the boundary between original and appended stations.
@@ -943,7 +984,8 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
     let mut report = Report { stations: r.stops.len(), hops: r.hops.len(), ..Report::default() };
     let mut seen = BTreeSet::new();
     let mut placed = BTreeMap::new();
-    let secondary = check_groups(map, graph, &r, &lines, &mut report);
+    let mut discs = station_discs(map, MARKER * map.pen_scale());
+    let secondary = check_groups(map, &discs, graph, &r, &lines, &mut report);
     for (i, s) in map.stations.iter().enumerate() {
         if secondary.contains(&i) {
             continue;
@@ -1007,8 +1049,8 @@ fn evaluate(network: Option<&Network>, graph: &Graph, map: &Map, text_size: f64,
     services(&r, &by_hop, &mut report);
     report.walk_triangles = walking_loops(map);
     junctions(&r, &placed, &by_hop, &mut report);
-    collisions(&r, map, &runs, &segments, &mut report);
-    let names = labels(&r, &placed, map, &runs, &segments, text_size, &mut report);
+    collisions(&r, map, &discs, &runs, &segments, &mut report);
+    let names = labels(&r, &placed, map, &mut discs, (&runs, &segments), text_size, &mut report);
     name_patterns(&r, &by_hop, &names, &mut report);
     report.ambiguous_continuations = map
         .continuations
@@ -1365,14 +1407,14 @@ fn junctions(r: &Reference, placed: &BTreeMap<usize, Point>, runs: &BTreeMap<Pai
         }
     }
     report.direction_error /= count.max(1) as f64;
-    let mut rings = 0;
+    report.ring_symmetry = unit_symmetry();
     for (line, path) in &r.rings {
-        if let Some(error) = ring_error(path, runs, |s| r.stops.get(&s).is_some_and(|ls| ls.contains(line))) {
+        if let Some((error, stops, points)) = ring_error(path, runs, |s| r.stops.get(&s).is_some_and(|ls| ls.contains(line))) {
             report.ring_error += error;
-            rings += 1;
+            rings::record(report, *line, stops, &points);
         }
     }
-    report.ring_error /= rings.max(1) as f64;
+    report.ring_error /= report.ring_shapes.len().max(1) as f64;
 }
 
 // Distances along the closed course between successive cuts. In particular
@@ -1392,7 +1434,8 @@ fn unevenness(distance: &[f64], cuts: &[usize]) -> f64 {
     deviation / perimeter
 }
 
-fn ring_error(path: &[usize], runs: &BTreeMap<Pair, &Run>, stops: impl Fn(usize) -> bool) -> Option<f64> {
+fn ring_error(path: &[usize], runs: &BTreeMap<Pair, &Run>, stops: impl Fn(usize) -> bool) -> Option<(f64, usize, Vec<Point>)> {
+    let mut points = Vec::new();
     let mut vectors = Vec::new();
     let mut stations = Vec::new();
     for w in path.windows(2) {
@@ -1402,8 +1445,10 @@ fn ring_error(path: &[usize], runs: &BTreeMap<Pair, &Run>, stops: impl Fn(usize)
         }
         let edges = run.points.windows(2);
         if run.ends[0] == Some(w[0]) {
+            points.extend(edges.clone().map(|p| p[0]));
             vectors.extend(edges.map(|p| sub(p[1], p[0])));
         } else {
+            points.extend(edges.clone().rev().map(|p| p[1]));
             vectors.extend(edges.rev().map(|p| sub(p[0], p[1])));
         }
     }
@@ -1440,7 +1485,7 @@ fn ring_error(path: &[usize], runs: &BTreeMap<Pair, &Run>, stops: impl Fn(usize)
         unevenness(&distance, &corners) + unevenness(&distance, &stations)
     };
     let variation = irregularity(norm).min(irregularity(|[x, y]| x.abs() + y.abs()));
-    Some(cost(1.0).min(cost(-1.0)) + 22.5 * variation)
+    Some((cost(1.0).min(cost(-1.0)) + 22.5 * variation, stations.len(), points))
 }
 
 fn real_crossing(r: &Reference, a: &Run, b: &Run) -> bool {
@@ -1541,8 +1586,7 @@ impl<'a> StrokeIndex<'a> {
     }
 }
 
-fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report: &mut Report) {
-    let marker = MARKER * map.pen_scale();
+fn collisions(r: &Reference, map: &Map, discs: &[(Point, f64)], runs: &[Run], strokes: &[Stroke], report: &mut Report) {
     let mut index = StrokeIndex::new(strokes);
     let mut overlaps = BTreeSet::new();
     let mut intersections = BTreeMap::<Pair, Vec<(Point, bool)>>::new();
@@ -1550,7 +1594,8 @@ fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report
     // A marker can hit any stroke, including the last one. Only the set of
     // (run, station) hits matters here, so query once per marker.
     for (j, s) in map.stations.iter().enumerate() {
-        for i in index.query(Segment(s.at, s.at).bounds(marker), strokes.len()) {
+        let (center, marker) = discs[j];
+        for i in index.query(Segment(center, center).bounds(marker), strokes.len()) {
             let a = &strokes[i];
             let left = &runs[a.run];
             // A platform covers only the stopping lanes. Express lanes in
@@ -1560,7 +1605,7 @@ fn collisions(r: &Reference, map: &Map, runs: &[Run], strokes: &[Stroke], report
                     && (report.split_stations == 0 || near(left.endpoint(*id), s.at))
                     && r.stops.get(id).is_some_and(|ls| left.first.iter().any(|l| ls.contains(l)))
             });
-            if !served && a.segment.distance(s.at) <= marker + a.radius + EPS {
+            if !served && a.segment.distance(center) <= marker + a.radius + EPS {
                 hits.insert((a.run, j));
             }
         }
@@ -1717,24 +1762,31 @@ impl Row {
 
 // The nearest point on a row may be far from the baseline anchor. Test the
 // sight line to that point, leaving the station's own track arms out of it.
-fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], stations: &[Point], runs: &[Run], strokes: &[Stroke]) -> bool {
+fn ambiguous(
+    id: usize,
+    (at, radius): (Point, f64),
+    closest: Point,
+    rows: &[Row],
+    stations: &[(Point, f64)],
+    runs: &[Run],
+    strokes: &[Stroke],
+) -> bool {
     let gap = Segment(at, closest);
     let distance = norm(gap.vector());
     if distance <= EPS {
         return false;
     }
-    // This also catches every intervening marker. To reach the open gap
-    // beyond the owner's radius, an equal-radius marker must have its
-    // centre closer to the text than the owner (by the triangle inequality).
-    for &p in stations {
+    // Ownership is determined by centre distance. Each disc is also
+    // checked separately for contact with the row at its own radius.
+    for &(p, _) in stations {
         if rows.iter().any(|row| row.nearer(p, distance) && row.distance(p) + EPS < distance) && !near(at, p) {
             return true;
         }
     }
-    if distance <= MARKER + EPS {
+    if distance <= radius + EPS {
         return false;
     }
-    let visible = Segment(add(at, scale(gap.vector(), MARKER / distance)), closest);
+    let visible = Segment(add(at, scale(gap.vector(), radius / distance)), closest);
     let bounds = visible.bounds(0.0);
     strokes.iter().any(|s| {
         bounds.intersects(s.bounds)
@@ -1752,8 +1804,10 @@ fn ambiguous(id: usize, at: Point, closest: Point, rows: &[Row], stations: &[Poi
 pub(crate) fn name_clearance(map: &Map, size: f64) -> impl Fn(usize, &Label) -> bool {
     let stations: Vec<_> = map.stations.iter().map(|s| s.at).collect();
     let markers = stations.iter().copied().enumerate().collect();
-    let mut by_x: Vec<_> = stations.iter().copied().filter(|&p| valid(p)).collect();
-    by_x.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    let discs = station_discs(map, MARKER * map.pen_scale());
+    let mut by_x: Vec<_> = discs.iter().copied().filter(|&(p, _)| valid(p)).collect();
+    by_x.sort_unstable_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let marker = by_x.iter().map(|v| v.1).fold(0., f64::max);
     let runs = runs(map, &line_indices(None, map), &Lines::new(), markers, &mut Report::default());
     let pen = map.pen_scale();
     // The sight line and every ink row lie inside the x range from
@@ -1780,6 +1834,7 @@ pub(crate) fn name_clearance(map: &Map, size: f64) -> impl Fn(usize, &Label) -> 
     } else {
         Vec::new()
     };
+    let schematic = map.style == crate::Style::Schematic;
     move |i, label| {
         let rows: Vec<_> = label.text.iter().enumerate().filter_map(|(j, s)| Row::new(label, j, s, label.size(size))).collect();
         let at = stations[i];
@@ -1787,23 +1842,23 @@ pub(crate) fn name_clearance(map: &Map, size: f64) -> impl Fn(usize, &Label) -> 
         else {
             return false;
         };
-        let marker = MARKER * pen;
+
         let bounds = rows.iter().skip(1).fold(rows[0].bounds, |b, row| Bounds {
             low: std::array::from_fn(|i| b.low[i].min(row.bounds.low[i])),
             high: std::array::from_fn(|i| b.high[i].max(row.bounds.high[i])),
         });
         let reach = norm(sub(closest, at)).max(marker);
-        let lo = by_x.partition_point(|p| p[0] + reach < bounds.low[0]);
-        let hi = by_x.partition_point(|p| p[0] - reach <= bounds.high[0]);
+        let lo = by_x.partition_point(|(p, _)| p[0] + reach < bounds.low[0]);
+        let hi = by_x.partition_point(|(p, _)| p[0] - reach <= bounds.high[0]);
         let points = &by_x[lo..hi];
         let left = bounds.low[0].min(at[0]).min(closest[0]) - EPS;
         let right = bounds.high[0].max(at[0]).max(closest[0]) + EPS;
         let lo = rightmost.partition_point(|&x| x < left);
         let hi = strokes.partition_point(|s| s.bounds.low[0] <= right);
         let strokes = &strokes[lo..hi];
-        !ambiguous(i, at, closest, &rows, points, &runs, strokes)
+        !ambiguous(i, (at, if schematic { discs[i].1 } else { MARKER }), closest, &rows, points, &runs, strokes)
             && rows.iter().all(|r| {
-                !points.iter().any(|&p| r.nearer(p, marker) && r.distance(p) < marker)
+                !points.iter().any(|&(p, radius)| r.nearer(p, radius) && r.distance(p) < radius)
                     && !strokes.iter().chain(&painted).any(|s| r.touches(s))
             })
     }
@@ -1894,13 +1949,13 @@ fn sample_centers(origin: f64, step: f64) -> [f64; SAMPLES] {
 fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
     const BITS: usize = u32::BITS as usize;
     const GAP: f64 = 2.;
-    let stations = map.stations.iter().map(|s| s.at).filter(|&p| valid(p));
+    let stations = station_discs(map, MARKER).into_iter().filter(|&(p, _)| valid(p));
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     for bounds in strokes
         .iter()
         .map(|s| s.bounds)
-        .chain(stations.clone().map(|p| Segment(p, p).bounds(MARKER)))
+        .chain(stations.clone().map(|(p, r)| Segment(p, p).bounds(r)))
         .chain(rows.iter().flatten().map(|r| r.bounds))
     {
         for i in 0..2 {
@@ -1949,8 +2004,8 @@ fn empty_area(map: &Map, strokes: &[Stroke], rows: &[Vec<Row>]) -> f64 {
     for s in strokes {
         mark(s.bounds, &|p| s.segment.distance(p) - s.radius);
     }
-    for at in stations {
-        mark(Segment(at, at).bounds(MARKER), &|p| norm(sub(p, at)) - MARKER);
+    for (at, r) in stations {
+        mark(Segment(at, at).bounds(r), &|p| norm(sub(p, at)) - r);
     }
     for row in rows.iter().flatten() {
         mark(row.bounds, &|p| row.distance(p));
@@ -2000,17 +2055,23 @@ fn labels(
     r: &Reference,
     placed: &BTreeMap<usize, Point>,
     map: &Map,
-    runs: &[Run],
-    strokes: &[Stroke],
+    discs: &mut Vec<(Point, f64)>,
+    (runs, strokes): (&[Run], &[Stroke]),
     size: f64,
     report: &mut Report,
 ) -> BTreeMap<usize, Name> {
-    let marker = MARKER * map.pen_scale();
+    let mut owners = BTreeMap::new();
+    if map.style == crate::Style::Schematic {
+        for (s, &(_, radius)) in map.stations.iter().zip(discs.iter()) {
+            owners.entry(&s.id).or_insert(radius);
+        }
+    }
+    let marker = discs.iter().map(|v| v.1).fold(0., f64::max);
     let mut names = BTreeMap::new();
     let mut rows: Vec<Vec<Row>> = Vec::new();
     let mut boxes = Vec::<Bounds>::with_capacity(map.labels.len());
-    let mut stations: Vec<_> = map.stations.iter().map(|s| s.at).filter(|&p| valid(p)).collect();
-    stations.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    discs.retain(|&(p, _)| valid(p));
+    discs.sort_unstable_by(|a, b| a.0[0].total_cmp(&b.0[0]));
     for l in &map.labels {
         let id = r.ids.get(l.station.as_str()).copied();
         if let Some(net) = r.network {
@@ -2035,12 +2096,13 @@ fn labels(
             high: std::array::from_fn(|i| b.high[i].max(r.bounds.high[i])),
         });
         let nearby = |reach: f64| {
-            let start = stations.partition_point(|p| p[0] + reach < bounds.low[0]);
-            let end = stations.partition_point(|p| p[0] - reach <= bounds.high[0]);
-            &stations[start..end]
+            let start = discs.partition_point(|(p, _)| p[0] + reach < bounds.low[0]);
+            let end = discs.partition_point(|(p, _)| p[0] - reach <= bounds.high[0]);
+            &discs[start..end]
         };
         if let Some(id) = id.filter(|id| placed.contains_key(id)) {
             let mut at = placed[&id];
+            let radius = owners.get(&l.station).copied().unwrap_or(MARKER);
             if report.station_markers.contains_key(&l.station) {
                 let gap = |p| text.iter().map(|row| row.distance(p)).fold(f64::INFINITY, f64::min);
                 for s in map.stations.iter().filter(|s| s.id == l.station) {
@@ -2053,7 +2115,7 @@ fn labels(
                 names.entry(id).or_insert(Name { offset: sub(row.center, at), axis: row.x });
                 let closest = row.closest(at);
                 let markers = nearby(norm(sub(closest, at)));
-                report.ambiguous_labels += usize::from(ambiguous(id, at, closest, &text, markers, runs, strokes));
+                report.ambiguous_labels += usize::from(ambiguous(id, (at, radius), closest, &text, markers, runs, strokes));
             }
         }
         let tracks: Lines = strokes
@@ -2063,7 +2125,7 @@ fn labels(
             .collect();
         report.label_track_overlaps += tracks.len();
         report.label_marker_overlaps +=
-            nearby(marker).iter().filter(|&&p| text.iter().any(|row| row.nearer(p, marker) && row.distance(p) < marker)).count();
+            nearby(marker).iter().filter(|&&(p, r)| text.iter().any(|row| row.nearer(p, r) && row.distance(p) < r)).count();
         report.label_label_overlaps += boxes
             .iter()
             .enumerate()

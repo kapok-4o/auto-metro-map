@@ -30,6 +30,13 @@ fn awkward(points: &[Point]) -> bool {
         || points.array_windows().map(|&[x, y]| distance(x, y)).sum::<f64>() > RELAXED * octile(sub(b, a)) + EPS
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Repair {
+    Direct,
+    Standard,
+    Wider,
+}
+
 impl Scene {
     // The last tier ranks actual conflicts ahead of bends and length.
     // Ordinary crossings are free. A name or marker is charged only once.
@@ -254,6 +261,29 @@ impl Scene {
         drafts: &[(usize, usize)],
         retry: bool,
     ) -> bool {
+        // The far endpoint can clear an obstructed arrival. Try short
+        // connections from the tail before widening the bend search.
+        if !retry && drafts.len() > 1 {
+            let mut paper = self.clone();
+            let mut trial = map.clone();
+            if paper.reconnect(base, &mut trial, fixed, drafts, Repair::Direct) {
+                self.markers = paper.markers;
+                *map = trial;
+                return true;
+            }
+        }
+        self.reconnect(base, map, fixed, drafts, if retry { Repair::Wider } else { Repair::Standard })
+    }
+    fn reconnect(
+        &mut self,
+        base: &Map,
+        map: &mut Map,
+        fixed: &[(usize, usize)],
+        drafts: &[(usize, usize)],
+        pass: Repair,
+    ) -> bool {
+        let quick = pass == Repair::Direct;
+        let retry = pass == Repair::Wider;
         let first = base.tracks.len();
         let mut budget = if retry { 320 } else { 112 };
         let mut directions = DIR.to_vec();
@@ -263,7 +293,8 @@ impl Scene {
                 scale(between, 1. / length(between))
             }));
         }
-        'drafts: for &(label, j) in drafts {
+        'drafts: for n in 0..drafts.len() {
+            let (label, j) = drafts[if quick { drafts.len() - 1 - n } else { n }];
             if budget == 0 {
                 break;
             }
@@ -330,7 +361,9 @@ impl Scene {
             ));
             let old_len = paper.tracks.len();
             let old_signs = paper.signs.len();
-            let mut searches = if trapped {
+            let mut searches = if quick {
+                0
+            } else if trapped {
                 if retry {
                     20
                 } else {
@@ -355,8 +388,17 @@ impl Scene {
                 });
             let right_first =
                 !trapped && adjacent.len() == 2 && !local.accepts(&adjacent[1].points) && local.accepts(&adjacent[0].points);
+            // Moving the next stop already tested the shared hop.
+            if quick && ((!touches_ink && !trapped) || right_first) {
+                continue;
+            }
             let mut attempts = 0;
-            'sites: for r in [0., 0.5, 0.96, 0.75, 0.25, 0.625, 0.875, 0.375, 0.125] {
+            let radii = [0., 0.5, 0.96, 0.75, 0.25, 0.625, 0.875, 0.375, 0.125];
+            // A narrow slot between tracks can fall between the eighth-cell
+            // rings. On the wider retry also sample diagonals at offsets
+            // of one, two and three marker radii along each coordinate.
+            let extra = (retry && trapped).then_some([3., 2., 1.]).into_iter().flatten().map(|n| n * MARKER / DIAG);
+            'sites: for r in radii.into_iter().chain(extra) {
                 for &u in &directions {
                     if budget == 0 {
                         break 'drafts;
@@ -405,11 +447,11 @@ impl Scene {
                         };
                         let mut ways = paper.enumerate(from, to, 1, RELAXED, touches_ink);
                         ways.retain(fits);
-                        if ways.is_empty() && (attempts <= 3 || trapped) {
+                        if !quick && ways.is_empty() && (attempts <= 3 || trapped) {
                             paper.extra_bends(from, to, &mut ways, false);
                             ways.retain(fits);
                         }
-                        if ways.is_empty() && touches_ink && from != at && attempts <= if trapped { 3 } else { 1 } {
+                        if !quick && ways.is_empty() && touches_ink && from != at && attempts <= if trapped { 3 } else { 1 } {
                             ways.extend(paper.short_exits(from, to, 1).into_iter().filter(fits));
                         }
                         if ways.is_empty() && searches > 0 {
@@ -497,38 +539,10 @@ impl Scene {
                 }
             }
         }
-        // A later repair can open room for an earlier draft name. Use
-        // the final courses when checking for labels still touching ink.
         let mut finished = self.clone();
-        finished
-            .tracks
-            .extend(map.tracks[first..].iter().flat_map(|t| t.points.array_windows()).map(|&[a, b]| Stroke::new(a, b, self.ink)));
-        let old_signs = finished.signs.len();
-        // The draft labels can all fit while a forced hop still cuts
-        // through an old name. Check those hops before accepting the preview.
+        let mut placed = finished.fit_drafts(map, first, drafts);
+        let old_signs = self.signs.len();
         let mut clear = true;
-        for &(i, j) in drafts {
-            let at = self.markers[j];
-            let sign = Sign::new(at, &map.labels[i], self.size);
-            if map.labels[i].text[0].trim().is_empty() {
-                continue;
-            }
-            finished.signs.extend(
-                drafts
-                    .iter()
-                    .filter(|&&(k, _)| k != i && !map.labels[k].text[0].trim().is_empty())
-                    .map(|&(k, n)| Sign::new(self.markers[n], &map.labels[k], self.size)),
-            );
-            if finished.tracks.iter().any(|&t| sign.hits(t)) || finished.signs.iter().any(|&other| sign.overlaps(other)) {
-                clear &= finished.place(at, &mut map.labels[i]).is_some();
-            }
-            finished.signs.truncate(old_signs);
-        }
-        for &(i, j) in drafts {
-            if !map.labels[i].text[0].trim().is_empty() {
-                finished.signs.push(Sign::new(self.markers[j], &map.labels[i], self.size));
-            }
-        }
         for k in first..map.tracks.len() {
             let path = &map.tracks[k].points;
             if self.accepts(path)
@@ -584,6 +598,67 @@ impl Scene {
                 map.tracks[k].points = c.path;
             } else {
                 clear = false;
+            }
+        }
+        // A detour may have opened the missing label slot. Retry only
+        // the signs against the new strokes before exploring more bends.
+        if clear && !placed {
+            placed = self.clone().fit_drafts(map, first, drafts);
+        }
+        if quick && clear && placed {
+            // Moving a draft can also make its marker nearer to the
+            // wrong name, without any text or track intersection.
+            for &(i, j) in drafts {
+                let label = &map.labels[i];
+                if label.text.iter().all(|t| t.trim().is_empty()) {
+                    continue;
+                }
+                let sign = Sign::new(self.markers[j], label, self.size);
+                if self.markers.iter().enumerate().any(|(k, &p)| k != j && sign.hides(p, self.marker)) {
+                    return false;
+                }
+            }
+            let mut strokes = Vec::new();
+            for track in &map.tracks[first..] {
+                for &[a, b] in track.points.array_windows() {
+                    let stroke = Stroke::new(a, b, self.ink);
+                    if strokes.iter().any(|&other| crosses(stroke, other)) {
+                        return false;
+                    }
+                    strokes.push(stroke);
+                }
+            }
+        }
+        clear && placed
+    }
+
+    fn fit_drafts(&mut self, map: &mut Map, first: usize, drafts: &[(usize, usize)]) -> bool {
+        // A later repair can open room for an earlier draft name. Use
+        // the final courses when checking for labels still touching ink.
+        self.tracks
+            .extend(map.tracks[first..].iter().flat_map(|t| t.points.array_windows()).map(|&[a, b]| Stroke::new(a, b, self.ink)));
+        let old_signs = self.signs.len();
+        let mut clear = true;
+        for &(i, j) in drafts {
+            let at = self.markers[j];
+            let sign = Sign::new(at, &map.labels[i], self.size);
+            if map.labels[i].text[0].trim().is_empty() {
+                continue;
+            }
+            self.signs.extend(
+                drafts
+                    .iter()
+                    .filter(|&&(k, _)| k != i && !map.labels[k].text[0].trim().is_empty())
+                    .map(|&(k, n)| Sign::new(self.markers[n], &map.labels[k], self.size)),
+            );
+            if self.tracks.iter().any(|&t| sign.hits(t)) || self.signs.iter().any(|&other| sign.overlaps(other)) {
+                clear &= self.place(at, &mut map.labels[i]).is_some();
+            }
+            self.signs.truncate(old_signs);
+        }
+        for &(i, j) in drafts {
+            if !map.labels[i].text[0].trim().is_empty() {
+                self.signs.push(Sign::new(self.markers[j], &map.labels[i], self.size));
             }
         }
         clear

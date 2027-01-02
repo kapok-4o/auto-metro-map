@@ -68,3 +68,13 @@ fn a_long_route_can_turn_without_skewing_tracks_or_text() {
     assert!(result.map.labels.iter().all(|label| label.angle == 0.));
     assert!(result.map.tracks.iter().all(|track| track.points.array_windows().all(|&[a, b]| (a[0] - b[0]).abs() < 1e-8)));
 }
+
+// Shortening the terminal rows of U3 and U4 makes room for larger type, but
+// their stops then stand too close together for level names.
+#[test]
+fn larger_type_does_not_tip_a_row_of_names() {
+    let network: Network = serde_json::from_str(include_str!("../../../examples/vienna.json")).unwrap();
+    let map = lay_out_detailed(&network, &Options::default()).unwrap().map;
+    let slanted: Vec<_> = map.labels.iter().filter(|l| l.angle != 0.).map(|l| l.text.join(" ")).collect();
+    assert!(slanted.len() * 20 <= map.labels.len(), "{slanted:?}");
+}

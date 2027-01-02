@@ -4,6 +4,35 @@ use super::{
 };
 use std::collections::BTreeMap;
 
+// Without a leader a number is read with the nearest stop or name. Keep
+// it closer to its own terminus than to anything else a reader may pair
+// it with, including the other half of a walking transfer.
+struct Claim<'a> {
+    map: &'a Map,
+    scale: f64,
+    stop: usize,
+}
+
+impl Claim<'_> {
+    fn holds(&self, drawing: &Drawing, at: Point, rect: Rect) -> bool {
+        let id = self.map.stations[self.stop].id.as_str();
+        let marker = distance(at, rect.nearest(at));
+        let name = |own: bool| {
+            let spaces = drawing.names.iter().filter(|n| (n.station == id) == own).map(|n| n.separation(rect).max(0.));
+            spaces.fold(f64::INFINITY, f64::min)
+        };
+        let own = marker.min(name(true));
+        // A long name can lead the number far along. The marker it ends
+        // at must still be about as close as any other.
+        let least = (1.2 * own).max(0.7 * marker);
+        name(false) >= own
+            && self.map.stations.iter().enumerate().all(|(i, s)| {
+                let p = pixels(s.at, self.scale);
+                i == self.stop || distance(p, rect.nearest(p)) >= least
+            })
+    }
+}
+
 pub(super) fn sign_position(
     drawing: &Drawing,
     at: Point,
@@ -11,6 +40,18 @@ pub(super) fn sign_position(
     dimensions: Point,
     gap: f64,
     owner: Option<&str>,
+) -> Option<(Point, f64)> {
+    claimed_position(drawing, at, dir, dimensions, gap, owner, None)
+}
+
+fn claimed_position(
+    drawing: &Drawing,
+    at: Point,
+    dir: Point,
+    dimensions: Point,
+    gap: f64,
+    owner: Option<&str>,
+    claim: Option<&Claim>,
 ) -> Option<(Point, f64)> {
     let side = right(dir);
     let diagonal = |sign| along(dir, side, sign).map(|x| x * std::f64::consts::FRAC_1_SQRT_2);
@@ -60,7 +101,7 @@ pub(super) fn sign_position(
             }
             score += 0.75 * (own / h).min(2.0) + (1.0 - other / h).max(0.0);
             // Resolve near ties by candidate order, even across math libraries.
-            if score + 1e-7 < cost {
+            if score + 1e-7 < cost && claim.is_none_or(|c| c.holds(drawing, at, rect)) {
                 best = Some((p, factor));
                 cost = score;
             }
@@ -121,7 +162,7 @@ fn local_clear<'a>(drawing: &'a Drawing<'a>, at: Point, dims: Point, gap: f64) -
 
 // At an interchange a through lane or another terminus can block the
 // forward half-plane. Search all four sides in order of edge distance.
-fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -> Option<(Point, f64)> {
+fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64, claim: Option<&Claim>) -> Option<(Point, f64)> {
     let clear = local_clear(drawing, at, dims, gap);
     let mut best = None;
     let mut cost = f64::INFINITY;
@@ -147,7 +188,7 @@ fn beside_end(drawing: &Drawing, at: Point, dir: Point, dims: Point, gap: f64) -
                         let rect = Rect::centered(p, [w, t]);
                         let score = super::distance(at, rect.nearest(at))
                             + h * ((1. - factor) * 1.4 + (1. - dot(dir, direction(at, p))) * 0.2);
-                        if score < cost && clear(rect.grow(h * 0.06)) {
+                        if score < cost && clear(rect.grow(h * 0.06)) && claim.is_none_or(|c| c.holds(drawing, at, rect)) {
                             best = Some((p, factor));
                             cost = score;
                         }
@@ -218,7 +259,10 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                 let dimensions =
                     if drawing.schematic { super::schematic::badge_size(line, font) } else { badge_size(line, size) };
                 let at = arm.lane(i);
-                let mut placed = sign_position(drawing, at, dir, dimensions, gap, id);
+                let claim = owner.filter(|_| drawing.schematic).map(|&(stop, _)| Claim { map, scale, stop });
+                let claim = claim.as_ref();
+                let mut font = font;
+                let mut placed = claimed_position(drawing, at, dir, dimensions, gap, id, claim);
                 if placed.is_none() && (drawing.schematic || paper || drawing.paper_color.is_some()) && owner.is_some() {
                     if let Some((p, factor, [a, b])) = with_leader(drawing, at, dir, dimensions, gap) {
                         let [[x, y], [u, v]] = [a, b].map(|point| point.map(Num));
@@ -242,7 +286,17 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                     }
                 }
                 if placed.is_none() && (drawing.schematic || drawing.paper_color.is_some()) && owner.is_some() {
-                    placed = beside_end(drawing, at, dir, dimensions, gap);
+                    placed = beside_end(drawing, at, dir, dimensions, gap, claim);
+                }
+                if placed.is_none() && claim.is_some() {
+                    // Use the smaller number that also marks long sections.
+                    // A terminus still without one leaves its line to them.
+                    let small = font.min(super::wayfinding::type_size(theme));
+                    let dims = super::schematic::badge_size(line, small);
+                    let gap = width + small * 0.35;
+                    placed = claimed_position(drawing, at, dir, dims, gap, id, claim)
+                        .or_else(|| beside_end(drawing, at, dir, dims, gap, claim));
+                    font = small;
                 }
                 if let Some((p, factor)) = placed {
                     if let Some(r) = drawing.routes.get_mut(index) {
@@ -250,7 +304,7 @@ pub(super) fn signs(drawing: &mut Drawing, ends: &Junctions, map: &Map, colors: 
                     }
                     if drawing.schematic {
                         super::schematic::badge(&mut drawing.body, line, &colors[index], p, font);
-                        drawing.occupied.push(Rect::centered(p, dimensions));
+                        drawing.occupied.push(Rect::centered(p, super::schematic::badge_size(line, font)));
                     } else {
                         badge(&mut drawing.body, line, &colors[index], p, size * factor, drawing.paper_color.is_some());
                         drawing.occupied.push(Rect::centered(p, badge_size(line, size * factor)));
@@ -369,4 +423,36 @@ pub(super) fn repeat(drawing: &mut Drawing, map: &Map, colors: &[LinePaint], ink
         }
     }
     drawing.body.push_str("</g>");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::MapStation;
+
+    // The only open paper lies under the next stop. A number set there
+    // would announce the wrong terminus, so the first stop goes without.
+    #[test]
+    fn a_number_never_takes_the_slot_under_another_stop() {
+        let stop = |id: &str, x: f64| MapStation { id: id.into(), at: [x, 0.], lines: vec![0] };
+        let map = Map { stations: vec![stop("end", 0.), stop("next", 4.)], ..Map::default() };
+        let drawing = Drawing {
+            schematic: true,
+            occupied: vec![
+                Rect::between([-900., -900.], [900., 12.]),
+                Rect::between([-900., 52.], [900., 900.]),
+                Rect::between([-900., 0.], [95., 60.]),
+                Rect::between([230., 0.], [900., 60.]),
+            ],
+            ..Default::default()
+        };
+        let place = |stop: usize, strict: bool| {
+            let claim = Claim { map: &map, scale: 40., stop };
+            beside_end(&drawing, [160. * stop as f64, 0.], [1., 0.], [120., 30.], 8., strict.then_some(&claim))
+        };
+        let (slot, _) = place(0, false).unwrap();
+        assert!(distance(slot, [160., 32.]) < 10., "{slot:?}");
+        assert!(place(0, true).is_none());
+        assert!(place(1, true).is_some());
+    }
 }

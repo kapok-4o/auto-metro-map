@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, f64::consts::FRAC_1_SQRT_2};
 use super::rows::{self, Row};
 
 const EPS: f64 = 1e-7;
-const MIN_STATIONS: usize = 200;
+
 const SIDE_BIAS: f64 = 0.21;
 const D: f64 = FRAC_1_SQRT_2;
 const DIRS: [Point; 8] = [[1., 0.], [D, D], [0., 1.], [-D, D], [-1., 0.], [-D, -D], [0., -1.], [D, -D]];
@@ -118,6 +118,11 @@ impl Bounds {
         (0..2).all(|i| self.max[i] + gap > other.min[i] && other.max[i] + gap > self.min[i])
     }
 
+    fn protrudes(self, tip: Point, pitch: f64) -> bool {
+        // One interval of margin plus half an interval of slack.
+        (0..2).any(|k| tip[k] < self.min[k] - 1.5 * pitch || tip[k] > self.max[k] + 1.5 * pitch)
+    }
+
     fn cost(self, ratio: f64) -> f64 {
         let [w, h] = super::delta(self.max, self.min);
         let sheet = (w / ratio).max(h);
@@ -129,7 +134,6 @@ impl Bounds {
 #[derive(Clone, Copy)]
 struct Step {
     edge: usize,
-    parent: usize,
     reverse: bool,
 }
 
@@ -138,113 +142,43 @@ struct Arm {
     departure: usize,
     nodes: Vec<usize>,
     steps: Vec<Step>,
-    children: Vec<Vec<usize>>,
-    stem: usize,
 }
 
 impl Arm {
     fn all(graph: &Graph) -> Vec<Self> {
-        let mut fixed: Vec<_> = graph.nodes.iter().map(|n| n.station.is_none() || n.lines.len() != 1).collect();
-        for &n in graph.links.iter().flatten().chain(graph.station_groups.iter().flatten()) {
-            fixed[n] = true;
-        }
-        let mut adj = vec![Vec::new(); fixed.len()];
-        for (i, edge) in graph.edges.iter().enumerate() {
-            let [a, b] = edge.ends;
-            adj[a].push((b, i, false));
-            adj[b].push((a, i, true));
-        }
-        // Peel leaves towards the protected network. The middle of a Y
-        // may connect two interchanges, yet have a third, free branch.
-        let mut degree: Vec<_> = adj.iter().map(Vec::len).collect();
-        let mut queue: Vec<_> = (0..degree.len()).filter(|&i| !fixed[i] && degree[i] <= 1).collect();
-        let mut outer = vec![false; fixed.len()];
-        while let Some(i) = queue.pop() {
-            if outer[i] {
-                continue;
-            }
-            outer[i] = true;
-            for &(j, ..) in &adj[i] {
-                if !fixed[j] && !outer[j] {
-                    degree[j] -= 1;
-                    if degree[j] == 1 {
-                        queue.push(j);
-                    }
-                }
-            }
-        }
-        let fixed: Vec<_> = outer.into_iter().map(|v| !v).collect();
-        let mut seen = fixed.clone();
-        let mut arms = Vec::new();
-        for root in 0..fixed.len() {
-            if !fixed[root] {
-                continue;
-            }
-            for &(first, edge, reverse) in &adj[root] {
-                if seen[first] {
-                    continue;
-                }
-                let line = graph.nodes[first].lines[0];
-                // A crossing can pin the first hop of an arm, but the
-                // direction must be measured from a physical station.
-                let mut departure = root;
-                let mut previous = first;
+        let edges: BTreeMap<_, _> = graph
+            .edges
+            .iter()
+            .enumerate()
+            .flat_map(|(edge, e)| {
+                let [a, b] = e.ends;
+                [([a, b], Step { edge, reverse: false }), ([b, a], Step { edge, reverse: true })]
+            })
+            .collect();
+        super::paper::tails::Tails::branches(graph, 1)
+            .into_iter()
+            .filter_map(|nodes| {
+                let steps: Vec<_> = nodes.array_windows().map(|pair| edges[pair]).collect();
+                let line = graph.edges[steps[0].edge].lines[0];
+                let mut departure = nodes[0];
+                // A crossing pins the approach. Measure its bearing from the
+                // preceding physical stop on this service.
+                let mut previous = nodes[1];
                 for _ in 0..graph.nodes.len() {
                     if graph.nodes[departure].station.is_some() {
-                        break;
+                        return Some(Self { line, departure, nodes, steps });
                     }
-                    let Some(&(next, _, _)) = adj[departure]
-                        .iter()
-                        .find(|&&(next, edge, _)| next != previous && graph.edges[edge].lines.contains(&line))
-                    else {
-                        break;
-                    };
-                    if !fixed[next] {
-                        break;
-                    }
+                    let next = graph.edges.iter().find_map(|e| {
+                        if !e.lines.contains(&line) || !e.ends.contains(&departure) {
+                            return None;
+                        }
+                        e.ends.into_iter().find(|&n| n != departure && n != previous)
+                    })?;
                     (previous, departure) = (departure, next);
                 }
-                if graph.nodes[departure].station.is_none() {
-                    continue;
-                }
-                let mut arm = Self {
-                    line,
-                    departure,
-                    nodes: vec![root, first],
-                    steps: vec![Step { edge, parent: 0, reverse }],
-                    children: vec![vec![1], vec![]],
-                    stem: 1,
-                };
-                let mut valid = graph.edges[edge].lines == [line];
-                seen[first] = true;
-                let mut i = 1;
-                while i < arm.nodes.len() {
-                    for &(next, edge, reverse) in &adj[arm.nodes[i]] {
-                        if edge == arm.steps[i - 1].edge {
-                            continue;
-                        }
-                        if seen[next] {
-                            valid = false;
-                            continue;
-                        }
-                        valid &= graph.edges[edge].lines == [line] && graph.nodes[next].lines == [line];
-                        seen[next] = true;
-                        arm.children[i].push(arm.nodes.len());
-                        arm.nodes.push(next);
-                        arm.steps.push(Step { edge, parent: i, reverse });
-                        arm.children.push(vec![]);
-                    }
-                    i += 1;
-                }
-                while let [child] = arm.children[arm.stem].as_slice() {
-                    arm.stem = *child;
-                }
-                if valid {
-                    arms.push(arm);
-                }
-            }
-        }
-        arms
+                None
+            })
+            .collect()
     }
 
     fn paths(&self, map: &Map) -> Vec<Vec<Point>> {
@@ -260,12 +194,30 @@ impl Arm {
             .collect()
     }
 
-    fn tips(&self) -> impl Iterator<Item = usize> + '_ {
-        (1..self.nodes.len()).filter(|&i| self.children[i].is_empty())
+    fn tip(&self) -> usize {
+        *self.nodes.last().unwrap()
     }
 
-    fn bearing_nodes(&self, pivot: usize, tip: usize) -> [usize; 3] {
-        [self.departure, if pivot == 0 { self.departure } else { self.nodes[self.steps[pivot].parent] }, self.nodes[tip]]
+    fn bearing_nodes(&self, pivot: usize) -> [usize; 3] {
+        [self.departure, if pivot == 0 { self.departure } else { self.nodes[pivot] }, self.tip()]
+    }
+
+    fn compressed(&self, map: &Map, size: f64, pitch: f64) -> Edit {
+        let mut paths = self.paths(map);
+        let mut at = paths[0][0];
+        let mut labels = Vec::with_capacity(paths.len());
+        for (&i, path) in self.nodes[1..].iter().zip(&mut paths) {
+            let length = path_length(path);
+            let origin = path[0];
+            for point in &mut *path {
+                *point = add(at, scale(super::delta(*point, origin), pitch / length));
+            }
+            at = *path.last().unwrap();
+            let mut name = map.labels[i].clone();
+            name.at = add(at, super::delta(name.at, map.stations[i].at));
+            labels.push(PlacedName::new(name, size));
+        }
+        Edit { score: 0., pivot: 0, slanted: false, paths, labels }
     }
 
     fn apply(&self, edit: &Edit, map: &mut Map) {
@@ -278,9 +230,47 @@ impl Arm {
             }
             map.labels[self.nodes[i + 1]].clone_from(&edit.labels[i].label);
         }
-        for i in self.tips() {
-            let ids = self.bearing_nodes(edit.pivot, i).map(|j| map.stations[j].id.clone());
-            map.folded_arms.push(ids);
+    }
+}
+
+fn path_length(path: &[Point]) -> f64 {
+    path.array_windows().map(|&[a, b]| shape::distance(a, b)).sum()
+}
+
+fn corners(paths: &Paths) -> usize {
+    let directions = paths.iter().flat_map(|p| p.array_windows().map(|&[a, b]| dir(a, b)));
+    directions.clone().zip(directions.skip(1)).filter(|(a, b)| a != b).count()
+}
+
+// Match adjacent straight rows across overlapping stretches. Use the
+// wider requirement, so the longest name still has room on either row.
+fn match_parallel(arms: &[Arm], map: &Map, pitch: f64, floors: &mut [f64]) {
+    let runs: Vec<_> = arms
+        .iter()
+        .map(|arm| {
+            let paths = arm.paths(map);
+            let a = paths[0][0];
+            let b = *paths.last()?.last()?;
+            if corners(&paths) > 0 {
+                return None;
+            }
+            let d = dir(a, b);
+            let along = |p| super::dot(p, DIRS[d]);
+            Some((d, super::dot(a, normal(DIRS[d])), along(a), along(b)))
+        })
+        .collect();
+    for (i, &run) in runs.iter().enumerate() {
+        let Some((dir, x, low, high)) = run else {
+            continue;
+        };
+        for (j, &other) in runs[..i].iter().enumerate() {
+            if let Some((d, y, a, b)) = other {
+                if d == dir && (x - y).abs() <= 2. * pitch && a < high && b > low {
+                    let needed = floors[i].max(floors[j]);
+                    floors[i] = needed;
+                    floors[j] = needed;
+                }
+            }
         }
     }
 }
@@ -397,7 +387,7 @@ fn repack(
     let (pitch, lead) = step;
     let mut at = paths[pivot][0];
     let mut next = paths[..pivot].to_vec();
-    for i in pivot..paths.len() {
+    let pitch = (pivot..paths.len()).fold(pitch, |pitch, i| {
         let heading = if i - pivot < split { first } else { last };
         let direction = DIRS[heading];
         let [a, b] = [rects[i], rects[i + 1]];
@@ -415,16 +405,20 @@ fn repack(
         } else {
             (a.half[1] + b.half[1]) / direction[1].abs()
         };
-        let hop = (minimum + 0.12).max(pitch);
+        pitch.max(minimum + 0.12)
+    });
+    for (i, original) in paths.iter().enumerate().skip(pivot) {
+        let heading = if i - pivot < split { first } else { last };
+        let direction = DIRS[heading];
         let mut path = vec![at];
         if i == pivot && lead > EPS {
-            let original_heading = dir(paths[i][0], paths[i][1]);
+            let original_heading = dir(original[0], original[1]);
             if original_heading != heading {
                 path.push(add(at, scale(DIRS[original_heading], lead)));
             }
         }
         let corner = *path.last().unwrap();
-        let to = add(corner, scale(direction, hop));
+        let to = add(corner, scale(direction, pitch));
         path.push(to);
         next.push(path);
         at = to;
@@ -510,8 +504,8 @@ impl Scene {
             .steps
             .iter()
             .enumerate()
-            .flat_map(|(i, s)| {
-                strokes(&edit.paths[i], [arm.nodes[s.parent], arm.nodes[i + 1]], label::HALF_LINE * pen).map(move |t| (i, t))
+            .flat_map(|(i, _)| {
+                strokes(&edit.paths[i], [arm.nodes[i], arm.nodes[i + 1]], label::HALF_LINE * pen).map(move |t| (i, t))
             })
             .collect();
         for (j, &(i, t)) in segments.iter().enumerate().filter(|(_, (i, _))| *i >= edit.pivot) {
@@ -527,7 +521,7 @@ impl Scene {
             if self.names.iter().any(|&(f, bounds, ref other)| {
                 let within_row = b.near(bounds, 2. * rect.half[1].max(f.half[1]));
                 within_row && (rect.overlaps(f) || i >= edit.pivot && !rows::clear(&name.rows, other))
-            }) || edit.labels[..i].iter().any(|other| b.near(other.bounds, 2. * label::PAD) && rect.overlaps(other.rect))
+            }) || edit.labels[..i].iter().any(|other| rect.overlaps(other.rect) || !rows::clear(&name.rows, &other.rows))
                 || self.tracks.iter().chain(segments.iter().map(|(_, t)| t)).any(|&t| t.crosses_name(rect, b))
             {
                 return false;
@@ -549,37 +543,24 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn terminal_cost(&self, arm: &Arm, map: &Map, paths: &Paths, pivot: usize) -> Option<f64> {
-        let center = scale(add(self.centre.min, self.centre.max), 0.5);
         let mut order = 0.;
-        for i in arm.tips() {
-            let prior = self.ends.iter().find(|(n, _)| *n == arm.nodes[i])?.1;
-            let tip = *paths[i - 1].last().unwrap();
-            let nodes = arm.bearing_nodes(pivot, i);
-            let real = nodes.map(|j| self.graph.nodes[j].at);
-            let elbow = if pivot == 0 { map.stations[nodes[1]].at } else { paths[pivot][0] };
-            let (cosine, same_side) = direction(real, [map.stations[nodes[0]].at, elbow, tip])?;
-            let branch = self.graph.nodes[arm.nodes[arm.steps[pivot].parent]].at;
-            if cosine < 0.5 - EPS
-                || !same_side
-                || !correct_side(super::delta(real[2], branch), super::delta(tip, paths[pivot][0]))
-            {
-                return None;
-            }
-            let d = super::delta(prior, center);
-            let axis = usize::from((d[0] / self.ratio).abs() < d[1].abs());
-            let sign = d[axis].signum();
-            let boundary = if sign > 0. { self.centre.max[axis] } else { self.centre.min[axis] };
-            if sign * (tip[axis] - center[axis]) < (sign * (boundary - center[axis])).min(d[axis].abs()) - EPS {
-                return None;
-            }
-            order += 0.045 * shape::distance(tip, prior);
-            for &(_, other) in self.ends.iter().filter(|(n, _)| !arm.nodes.contains(n)) {
-                for k in 0..2 {
-                    let a = prior[k] - other[k];
-                    let b = tip[k] - other[k];
-                    if a * b < 0. && a.abs() > 2. * self.pitch {
-                        order += 0.025 * a.abs().min(b.abs());
-                    }
+        let prior = self.ends.iter().find(|(n, _)| *n == arm.tip())?.1;
+        let tip = *paths.last()?.last()?;
+        let nodes = arm.bearing_nodes(pivot);
+        let real = nodes.map(|j| self.graph.nodes[j].at);
+        let elbow = if pivot == 0 { map.stations[nodes[1]].at } else { paths[pivot][0] };
+        let (cosine, same_side) = direction(real, [map.stations[nodes[0]].at, elbow, tip])?;
+        let branch = self.graph.nodes[arm.nodes[pivot]].at;
+        if cosine < 0.5 - EPS || !same_side || !correct_side(super::delta(real[2], branch), super::delta(tip, paths[pivot][0])) {
+            return None;
+        }
+        order += 0.045 * shape::distance(tip, prior);
+        for &(_, other) in self.ends.iter().filter(|(n, _)| !arm.nodes.contains(n)) {
+            for k in 0..2 {
+                let a = prior[k] - other[k];
+                let b = tip[k] - other[k];
+                if a * b < 0. && a.abs() > 2. * self.pitch {
+                    order += 0.025 * a.abs().min(b.abs());
                 }
             }
         }
@@ -593,16 +574,14 @@ impl Search<'_> {
             arm.nodes.iter().map(|&i| label::name_box(map.labels.get(i).unwrap_or(&map.labels[arm.nodes[1]]), size)).collect();
         let extent = paths_bounds(&original).with(rects.iter().skip(1).fold(Bounds::default(), |b, &r| b.with(Bounds::name(r))));
         let fixed = scene.fixed;
-        let full = fixed.with(extent);
-        let cost = |b: Bounds| fixed.with(b).cost(self.ratio) + 0.16 * b.with(self.centre).cost(self.ratio);
-        if (0..2).all(|k| extent.min[k] > full.min[k] + 2. * self.pitch && extent.max[k] < full.max[k] - 2. * self.pitch) {
-            return vec![];
-        }
+
+        let cost = |b: Bounds| fixed.with(b).cost(self.ratio) + 0.65 * b.with(self.centre).cost(self.ratio);
         let baseline = cost(extent);
         let mut choices = Vec::new();
+        let limit = corners(&original) + 2;
         let mut add = |paths: Paths, pivot, setting: Setting| {
             let bounds = paths_bounds(&paths);
-            if cost(bounds) > baseline + EPS {
+            if cost(bounds) > baseline + EPS || corners(&paths) > limit {
                 return;
             }
             let Some(order) = self.terminal_cost(arm, map, &paths, pivot) else { return };
@@ -615,7 +594,7 @@ impl Search<'_> {
                         }
                         let &[.., a, b] = paths[i - 1].as_slice() else { return None };
                         let before = dir(a, b);
-                        let after = arm.children[i].first().map_or(before, |&j| dir(paths[j - 1][0], paths[j - 1][1]));
+                        let after = paths.get(i).map_or(before, |p| dir(p[0], p[1]));
                         let horizontal = before % 4 == 0 || after % 4 == 0;
                         let side = if horizontal && setting == Setting::Alternate && (i - pivot) % 2 == 0 { -side } else { side };
                         let mut name = name_on_side(original, rects[i], b, before, after, side, size)?;
@@ -641,7 +620,7 @@ impl Search<'_> {
                 }
             }
         };
-        for pivot in 0..arm.stem.min(arm.steps.len().saturating_sub(1).max(1)) {
+        for pivot in 0..arm.steps.len().saturating_sub(1).max(1) {
             let after = dir(original[pivot][0], original[pivot][1]);
             let before = original
                 .get(pivot.wrapping_sub(1))
@@ -657,10 +636,7 @@ impl Search<'_> {
                     }
                 }
             }
-            if arm.steps.len() != arm.stem {
-                continue;
-            }
-            let remaining = arm.stem - pivot;
+            let remaining = arm.steps.len() - pivot;
             for turn in [0, 1, 7, 2, 6] {
                 let heading = (if pivot == 0 { after } else { before } + turn) % 8;
                 for pitch in [self.pitch * 0.93, self.pitch * 0.72, self.pitch * 0.55] {
@@ -700,17 +676,67 @@ impl Search<'_> {
         choices
     }
 
+    fn tighten(&self, arm: &Arm, map: &Map, base: &quality::Report, floor: f64) -> Option<(Map, quality::Report)> {
+        let size = self.options.text_size;
+        let mean = arm.steps.iter().map(|s| path_length(&map.tracks[s.edge].points)).sum::<f64>() / arm.steps.len() as f64;
+        if mean <= floor + EPS {
+            return None;
+        }
+        let scene = Scene::new(map, arm, self.graph, size);
+        let mut attempts = 0;
+        let mut pitch = floor;
+        for _ in 0..24 {
+            if pitch >= mean - EPS || attempts >= 3 {
+                break;
+            }
+            let mut edit = arm.compressed(map, size, pitch);
+            for side in [0., 1., -1.] {
+                if side != 0. {
+                    for (i, l) in edit.labels.iter_mut().enumerate() {
+                        let path = &edit.paths[i];
+                        let at = *path.last()?;
+                        let before = dir(path[path.len() - 2], at);
+                        let after = edit.paths.get(i + 1).map_or(before, |p| dir(at, p[1]));
+                        let name = &map.labels[arm.nodes[i + 1]];
+                        if let Some(new) = name_on_side(name, label::name_box(name, size), at, before, after, side, size) {
+                            *l = PlacedName::new(new, size);
+                        }
+                    }
+                }
+                if !scene.clears(arm, &edit, map.pen_scale()) {
+                    continue;
+                }
+                let mut next = map.clone();
+                arm.apply(&edit, &mut next);
+                let report = quality::measure_geometry(self.net, self.graph, &next, size);
+                if report.hard_violations == 0
+                    && report.labelled == base.labelled
+                    && report.bends <= base.bends
+                    && report.short_bends <= base.short_bends
+                    && report.near_parallel <= base.near_parallel + EPS
+                    && report.ring_error <= base.ring_error + EPS
+                {
+                    return Some((next, report));
+                }
+                attempts += 1;
+            }
+            pitch *= 1.08;
+        }
+        None
+    }
+
     fn try_arm(&self, arm: &Arm, map: &Map, base: &quality::Report, cap: usize) -> Option<(Map, quality::Report)> {
         let size = self.options.text_size;
         let scene = Scene::new(map, arm, self.graph, size);
         for edit in self.choices(arm, map, &scene).into_iter().filter(|e| scene.clears(arm, e, map.pen_scale())).take(6) {
             let mut next = map.clone();
             arm.apply(&edit, &mut next);
+            next.folded_arms.push(arm.bearing_nodes(edit.pivot).map(|j| map.stations[j].id.clone()));
             let report = quality::measure_geometry(self.net, self.graph, &next, size);
             if report.hard_violations == 0
                 && report.labelled == base.labelled
                 && report.bends <= cap
-                && report.score + 4. >= base.score
+                && report.score + if map.stations.len() < 200 { 0.85 } else { 4. } >= base.score
                 && report.near_parallel <= (base.near_parallel * 1.10 + 0.8)
                 && report.ring_error <= base.ring_error + EPS
                 && report.side_switches <= base.side_switches + arm.nodes.len() / 2
@@ -723,10 +749,64 @@ impl Search<'_> {
     }
 }
 
+/// Give a free horizontal tail the length its names need to lie level.
+/// Consecutive names use alternate sides, so each only has to clear the
+/// next but one. Nothing beyond the tail moves.
+pub(crate) fn lengthen(net: &Network, graph: &Graph, options: &Options, best: &Candidate) -> Option<Candidate> {
+    let map = &best.map;
+    let n = map.stations.len();
+    if !options.label_scales.is_empty()
+        || !graph.station_groups.is_empty()
+        || !map.continuations.is_empty()
+        || map.labels.len() != n
+        || map.labels.iter().zip(&map.stations).any(|(l, s)| l.station != s.id)
+    {
+        return None;
+    }
+    let size = options.text_size;
+    let mut next = best.clone();
+    let mut changed = false;
+    for arm in Arm::all(graph).into_iter().filter(|arm| arm.nodes[1..].iter().all(|&i| i < n)) {
+        let paths = arm.paths(&best.map);
+        let start = paths[0][0];
+        let tip = best.map.stations[arm.tip()].at;
+        let stops = &arm.nodes[1..];
+        if corners(&paths) != 0
+            || dir(start, tip) % 4 != 0
+            || stops.iter().filter(|&&i| best.map.labels[i].angle != 0.).count() < 2
+        {
+            continue;
+        }
+        let half = |i: usize| {
+            let label = &best.map.labels[i];
+            crate::text::text_width(&label.text.join(" "), label.size(size)) / 2.
+        };
+        let space = best.map.labels[stops[0]].size(size);
+        let needed = match stops {
+            [a, b] => (half(*a) + half(*b) + space) / 2.,
+            _ => stops.array_windows().map(|&[a, _, c]| (half(a) + half(c) + space) / 2.).fold(0., f64::max),
+        };
+        let pitch = length(super::delta(tip, start)) / stops.len() as f64;
+        if needed <= pitch || needed > 2. * pitch {
+            continue;
+        }
+        let edit = arm.compressed(&next.map, size, needed);
+        arm.apply(&edit, &mut next.map);
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    next.report = quality::measure_geometry(net, graph, &next.map, size);
+    Some(next)
+}
+
 pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate, old: &svg::PageDetails) -> bool {
     let base = &best.map;
     let n = base.stations.len();
-    if n < MIN_STATIONS
+    if (options.target_aspect_ratio.is_some() && n < 200)
+        || !options.label_scales.is_empty()
+        || !graph.station_groups.is_empty()
         || !base.continuations.is_empty()
         || base.labels.len() != n
         || base.labels.iter().zip(&base.stations).any(|(l, s)| l.station != s.id)
@@ -735,53 +815,132 @@ pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Ca
     }
     let ratio = options.target_aspect_ratio.or(options.fold_aspect_ratio).unwrap_or(4. / 3.);
     let target = options.target_aspect_ratio;
+    // A fold can increase the ink density by cutting off the long side of
+    // a fitted page. Keep the paper fit as well as the gain in density.
+    let fits = |page: &svg::PageDetails| {
+        target.is_none_or(|ratio| {
+            let error = |p: &svg::PageDetails| (svg::fitted_aspect(p.size, ratio) / ratio - 1.).abs();
+            error(page) <= error(old).max(0.03)
+        })
+    };
     let mut arms = Arm::all(graph);
     if arms.is_empty() {
         return false;
     }
     let centre = Centre::from_graph(net, graph);
-    let [min, max] = centre.bounds(base);
-    let center = scale(add(min, max), 0.5);
-    let reach = |a: &Arm| {
-        a.tips()
-            .map(|i| {
-                let [x, y] = super::delta(base.stations[a.nodes[i]].at, center);
-                (x / ratio).abs().max(y.abs())
-            })
-            .fold(0., f64::max)
-    };
-    arms.sort_by(|a, b| reach(b).total_cmp(&reach(a)));
+    let mut frame = Bounds::default();
+    for (i, node) in graph.nodes.iter().enumerate() {
+        if node.station.is_some() && node.lines.len() > 1 {
+            frame = frame.point(base.stations[i].at);
+        }
+    }
+    if !frame.min[0].is_finite() {
+        let [min, max] = centre.bounds(base);
+        frame = Bounds { min, max };
+    }
+    let mut outer = vec![false; graph.edges.len()];
+    for s in arms.iter().flat_map(|a| &a.steps) {
+        outer[s.edge] = true;
+    }
+    // Leave movable branches out of the reference pitch.
     let mut lengths: Vec<_> = base
         .tracks
         .iter()
-        .filter_map(|t| {
-            let [a, b] = t.points.as_slice() else { return None };
-            Some(shape::distance(*a, *b))
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let [a, b] = t.points.as_slice() else {
+                return None;
+            };
+            (!outer[i]).then(|| shape::distance(*a, *b))
         })
         .collect();
     lengths.sort_by(f64::total_cmp);
-    let Some(pitch) = quality::median(&lengths).filter(|&p| p > EPS) else { return false };
-    arms.retain(|arm| {
-        arm.steps
-            .iter()
-            .flat_map(|step| base.tracks[step.edge].points.array_windows())
-            .map(|&[a, b]| shape::distance(a, b))
-            .sum::<f64>()
-            >= 3.5 * pitch
-    });
-    let ends = arms.iter().flat_map(|a| a.tips().map(|i| (a.nodes[i], base.stations[a.nodes[i]].at))).collect();
-    let search = Search { net, graph, options, ratio, centre: Bounds { min, max }, ends, pitch };
+    let Some(pitch) = quality::median(&lengths).filter(|&p| p > EPS) else {
+        return false;
+    };
+    let ends = arms.iter().map(|a| (a.tip(), base.stations[a.tip()].at)).collect();
+    let mut search = Search { net, graph, options, ratio, centre: frame, ends, pitch };
     let mut result = base.clone();
     let mut report = best.report.clone();
-    let cap = best.report.bends + base.lines.len() * 3 / 2;
-    let mut extra = vec![0; base.lines.len()];
-    let mut changed = vec![false; arms.len()];
     let size = options.text_size;
-    let proportion = old.size[0] / old.size[1];
-    if (0.86..=1.17).contains(&proportion) && quality::measure_empty(base, size) <= 0.32 {
-        return false;
+    let floor = (pitch * 0.5).max(0.5 * base.pen_scale() + 0.07);
+    // Reserve room for the final type pass when a wide page still has
+    // an enlarged pen. Leave the narrowest central slots available.
+    let floor = if n >= 200 && base.pen_scale() > 1. && old.size[0] * 13. > 2600. * size * base.pen_scale() * svg::DEFAULT_SCALE {
+        floor.max(0.80 * base.pen_scale())
+    } else {
+        floor
+    };
+    let mut compacted = false;
+    if target.is_none() {
+        let mut floors: Vec<_> = arms
+            .iter()
+            .map(|a| {
+                let at = base.stations[a.tip()].at;
+                let paths = a.paths(base);
+                if corners(&paths) != 0 || dir(paths[0][0], at) % 4 != 0 {
+                    return floor;
+                }
+                a.nodes[1..]
+                    .array_windows()
+                    .map(|&[a, b]| {
+                        let [x, y] = [a, b].map(|i| label::name_box(&base.labels[i], size));
+                        x.extent([1., 0.]) + y.extent([1., 0.]) + size * base.pen_scale()
+                    })
+                    .fold(floor, f64::max)
+            })
+            .collect();
+        match_parallel(&arms, base, pitch, &mut floors);
+        for (arm, &needed) in arms.iter().zip(&floors) {
+            if let Some((next, r)) = search.tighten(arm, &result, &report, needed) {
+                result = next;
+                report = r;
+                compacted = true;
+            }
+        }
     }
     let mut best_fold = None;
+    if compacted && report.score + if n < 200 { 0.85 } else { 3. } < best.report.score {
+        result = base.clone();
+        report = best.report.clone();
+        compacted = false;
+        // On short lines the spacing score can be dominated by one row.
+        // Try a gentler common reduction before giving up the entire page.
+        if n < 200 {
+            for arm in &arms {
+                if let Some((next, r)) = search.tighten(arm, &result, &report, floor.max(0.80 * pitch)) {
+                    if r.score + 0.85 >= best.report.score {
+                        result = next;
+                        report = r;
+                        compacted = true;
+                    }
+                }
+            }
+        }
+    }
+    if compacted {
+        if let Some(page) = svg::compact_page_details(&result, size, target) {
+            if fits(&page)
+                && page.label_fill(target) > old.label_fill(target)
+                && old.walks.iter().all(|pair| page.walks.contains(pair))
+            {
+                best_fold = Some((result.clone(), report.clone(), page));
+            }
+        }
+    }
+    for (i, p) in &mut search.ends {
+        *p = result.stations[*i].at;
+    }
+    arms.retain(|a| frame.protrudes(result.stations[a.tip()].at, pitch));
+    let center = scale(add(frame.min, frame.max), 0.5);
+    let reach = |a: &Arm| {
+        let [x, y] = super::delta(result.stations[a.tip()].at, center);
+        (x / ratio).abs().max(y.abs())
+    };
+    arms.sort_by(|a, b| reach(b).total_cmp(&reach(a)));
+    let cap = best.report.bends + if n < 200 { 0 } else { base.lines.len() * 3 / 2 };
+    let mut extra = vec![0; base.lines.len()];
+    let mut changed = vec![false; arms.len()];
     for pass in 0..2 {
         let mut touched = false;
         for (arm, changed) in arms.iter().zip(&mut changed).take(18) {
@@ -803,7 +962,8 @@ pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Ca
         }
         if let Some(page) = svg::compact_page_details(&result, size, target) {
             let fill = page.label_fill(target);
-            if fill >= old.label_fill(target) * 1.035
+            if fits(&page)
+                && fill >= old.label_fill(target) * 1.005
                 && old.walks.iter().all(|pair| page.walks.contains(pair))
                 && best_fold
                     .as_ref()
@@ -820,6 +980,11 @@ pub(crate) fn fit(net: &Network, graph: &Graph, options: &Options, best: &mut Ca
         }
     }
     let Some((mut result, mut report, page)) = best_fold else { return false };
+    // The small-network pass already balances a short terminal against
+    // an immovable adjacent span. Do not reopen that disparity.
+    if n <= 16 && report.spacing_worst > best.report.spacing_worst + EPS {
+        return false;
+    }
     if let Some(target) = target {
         result.aspect = Some(crate::model::AspectFit::new(target, svg::fitted_aspect(page.size, target)));
         result.paper_omissions = page.omissions(&result);
@@ -837,15 +1002,13 @@ mod tests {
     use crate::graph::{Edge, Node};
 
     #[test]
-    fn a_fork_can_have_two_fixed_approaches_and_a_free_tail() {
+    fn stop_each_free_tail_at_the_first_fork() {
         let nodes = (0..7)
             .map(|i| Node { station: Some(i), lines: if i < 2 { vec![0, 1] } else { vec![0] }, ..Node::default() })
             .collect();
         let edges = [[0, 2], [1, 2], [2, 3], [3, 4], [4, 5], [4, 6]].map(|ends| Edge { ends, lines: vec![0] }).to_vec();
         let arms = Arm::all(&Graph { nodes, edges, ..Graph::default() });
-        assert_eq!(arms.len(), 1);
-        assert_eq!(arms[0].nodes, [2, 3, 4, 5, 6]);
-        assert_eq!(arms[0].tips().collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(arms.iter().map(|a| &a.nodes[..]).collect::<Vec<_>>(), [&[4, 5], &[4, 6]]);
     }
 
     #[test]
@@ -859,5 +1022,128 @@ mod tests {
         let (cosine, _) = direction(real, [[0., 0.], [2., -2.], [3., 2.]]).unwrap();
         assert!(cosine < 0.5);
         assert!(correct_side([0.1, -1.], [-1., -1.]));
+    }
+
+    // Two lines join the corners of a square. The northbound tails
+    // start with uneven pitches, and the core intervals are two cells.
+    fn suburbs() -> (Network, Graph, Options, Candidate) {
+        use crate::model::{Line, Station};
+        let p = [[0., 0.], [2., 0.], [0., 2.], [2., 2.], [0., -4.], [0., -7.], [0., -11.], [2., -3.], [2., -8.], [2., -10.]];
+        let path = |ids: &[usize]| ids.iter().map(usize::to_string).collect();
+        let net = Network {
+            stations: p
+                .iter()
+                .enumerate()
+                .map(|(i, &[x, y])| Station {
+                    id: i.to_string(),
+                    name: format!("A{i}"),
+                    lon: x * 0.01,
+                    lat: -y * 0.01,
+                    ..Station::default()
+                })
+                .collect(),
+            lines: vec![
+                Line { id: "a".into(), paths: vec![path(&[6, 5, 4, 0, 2, 3, 1, 7, 8, 9])], ..Line::default() },
+                Line { id: "b".into(), paths: vec![path(&[0, 1])], ..Line::default() },
+            ],
+            ..Network::default()
+        };
+        let graph = crate::graph::build(&net).unwrap();
+        let at: Vec<_> = graph.nodes.iter().map(|n| p[n.station.unwrap()]).collect();
+        let paths = graph.edges.iter().map(|e| e.ends.map(|i| at[i]).to_vec()).collect();
+        let options = Options::default();
+        let best = Candidate::measure(&net, &graph, &crate::route::Routed { at, paths }, &options, &[]);
+        assert_eq!(best.report.hard_violations, 0);
+        (net, graph, options, best)
+    }
+
+    #[test]
+    fn parallel_tails_share_half_the_core_pitch_without_moving_the_junctions() {
+        let (net, g, opt, mut best) = suburbs();
+        let old = svg::page_details(&best.map, opt.text_size, None);
+        fit(&net, &g, &opt, &mut best, &old);
+        let at = |id: usize| best.map.stations[g.node_of[id].unwrap()].at;
+        assert_eq!(at(0), [0., 0.]);
+        assert_eq!(at(1), [2., 0.]);
+        for [a, b] in [[0, 4], [4, 5], [5, 6], [1, 7], [7, 8], [8, 9]] {
+            assert!((shape::distance(at(a), at(b)) - 1.).abs() < 1e-5, "{a} {b} {:?} {:?} {}", at(a), at(b), best.report.score);
+        }
+        assert!(best.map.folded_arms.is_empty());
+    }
+
+    #[test]
+    fn compressed_page_fits_every_name_at_a_larger_relative_size() {
+        let (net, g, opt, mut best) = suburbs();
+        let old = svg::page_details(&best.map, opt.text_size, None);
+        fit(&net, &g, &opt, &mut best, &old);
+        let page = svg::compact_page_details(&best.map, opt.text_size, None).unwrap();
+        assert!(page.size[1] < old.size[1]);
+        assert!(page.label_fill(None) > old.label_fill(None));
+        assert_eq!(best.report.labelled, net.stations.len());
+        assert_eq!(best.report.hard_violations, 0);
+        assert_eq!(best.report.crowded_name_pairs, 0);
+    }
+
+    #[test]
+    fn repacked_rows_use_the_widest_pair_for_every_interval() {
+        let (_, g, opt, best) = suburbs();
+        let paths = Arm::all(&g)[0].paths(&best.map);
+        let mut rects = vec![label::name_box(&best.map.labels[0], opt.text_size); 4];
+        rects[2].half[0] = 1.8;
+        let row = repack(&paths, &rects, 0, (0, 0, 3), (1., 0.), Setting::Spread);
+        let lengths: Vec<_> = row.iter().map(|p| shape::distance(p[0], p[1])).collect();
+        assert!(lengths.iter().all(|&d| d > 2. && (d - lengths[0]).abs() < EPS));
+    }
+
+    #[test]
+    fn fold_only_when_a_tip_still_overruns_the_padded_frame() {
+        let frame = Bounds::new([0., 0.], [4., 6.]);
+        assert!(!frame.protrudes([5., 4.], 1.));
+        assert!(!frame.protrudes([-1.2, 5.], 1.));
+        assert!(frame.protrudes([1., -2.], 1.));
+        assert!(frame.protrudes([6., 3.], 1.));
+    }
+
+    #[test]
+    fn tightening_stops_before_an_unrelated_track_or_neighbouring_name() {
+        let (_, g, opt, best) = suburbs();
+        let arm = &Arm::all(&g)[0];
+        let mut scene = Scene::new(&best.map, arm, &g, opt.text_size);
+        let mut edit = arm.compressed(&best.map, opt.text_size, 1.);
+        assert!(scene.clears(arm, &edit, 1.));
+        scene.tracks.extend(strokes(&[[-1., -1.5], [1., -1.5]], [100, 101], label::HALF_LINE));
+        assert!(!scene.clears(arm, &edit, 1.));
+        scene.tracks.pop();
+        let copy = edit.labels[0].label.clone();
+        edit.labels[1] = PlacedName::new(copy, opt.text_size);
+        assert!(!scene.clears(arm, &edit, 1.));
+    }
+
+    #[test]
+    fn after_cropping_retry_larger_type_on_the_fixed_tracks() {
+        let (net, g, opt, mut best) = suburbs();
+        let old = svg::page_details(&best.map, opt.text_size, None);
+        let before = best.map.labels[0].size(opt.text_size);
+        fit(&net, &g, &opt, &mut best, &old);
+        let tracks: Vec<_> = best.map.tracks.iter().map(|t| t.points.clone()).collect();
+        crate::space::compact::enlarge::after_tails(&net, &g, &opt, &mut best);
+        assert!(best.map.labels.iter().all(|l| l.size(opt.text_size) > before));
+        assert!(best.map.tracks.iter().zip(tracks).all(|(t, p)| t.points == p));
+        assert_eq!(best.report.hard_violations, 0);
+    }
+    #[test]
+    fn parallel_neighbours_share_a_limit_even_with_different_names() {
+        let (_, g, _, best) = suburbs();
+        let arms = Arm::all(&g);
+        let mut floors = vec![1., 1.4];
+        match_parallel(&arms, &best.map, 2., &mut floors);
+        assert_eq!(floors, [1.4, 1.4]);
+    }
+    #[test]
+    fn a_fold_has_at_most_two_new_corners() {
+        let mut paths = vec![vec![[0., 0.], [1., 0.]], vec![[1., 0.], [1., 1.]], vec![[1., 1.], [2., 1.]]];
+        assert!(corners(&paths) <= 2);
+        paths.push(vec![[2., 1.], [2., 2.], [3., 2.]]);
+        assert!(corners(&paths) > 2);
     }
 }

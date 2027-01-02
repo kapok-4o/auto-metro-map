@@ -156,6 +156,8 @@ fn diagnostics_do_not_change_the_score() {
     let mut base = Report { bends: 2, ..clean_report(3, 2) };
     base.finish();
     for (key, mut r) in [
+        ("ring_symmetry", Report { ring_symmetry: 0.25, ..base.clone() }),
+        ("ring_centres", Report { ring_centres: 1., ..base.clone() }),
         ("short_bends", Report { short_bends: 1, ..base.clone() }),
         ("near_parallel", Report { near_parallel: 1.5, ..base.clone() }),
         ("added_crossings", Report { added_crossings: 1, ..base.clone() }),
@@ -1243,4 +1245,56 @@ fn an_unmarked_cut_is_measured_separately_from_a_station_swap() {
     assert_eq!((report.between_station_swaps, report.station_swaps), (3, 0));
     c.map.tracks[2].lines.reverse();
     assert_eq!(c.report().between_station_swaps, 0);
+}
+
+#[test]
+fn ring_diagnostics_use_the_outline_and_worst_pair() {
+    // The inner square is shifted by (3,4) relative to the outer one.
+    // The third ring is a right triangle. Either reflection overlaps
+    // half its area, making the intersection one third of the union.
+    let points = [
+        [2., 3.],
+        [4., 3.],
+        [4., 5.],
+        [2., 5.],
+        [-10., -10.],
+        [10., -10.],
+        [10., 10.],
+        [-10., 10.],
+        [-1., -1.],
+        [3., -1.],
+        [-1., 3.],
+    ];
+    let report = Case::new(&points, &[&[0, 1, 2, 3, 0], &[4, 5, 6, 7, 4], &[8, 9, 10, 8]]).report();
+    assert_eq!(report.ring_shapes.len(), 3);
+    assert!((report.ring_symmetry - 1. / 3.).abs() < EPS);
+    assert!((report.ring_centres - 2.5).abs() < EPS);
+    let straight = Case::straight().report();
+    assert_eq!((straight.ring_symmetry, straight.ring_centres), (1., 0.));
+}
+
+#[test]
+fn reflected_fill_includes_interstation_bends_but_excludes_the_spur() {
+    // A four by four square with a two by one notch in the top.
+    // Left-right reflection is exact. Top-bottom excludes both notches.
+    let points = [[0., 0.], [4., 0.], [4., 4.], [0., 4.], [-8., 0.]];
+    let mut c = Case::new(&points, &[&[4, 0, 1, 2, 3, 0]]);
+    c.map.tracks[0].points = vec![points[0], [1., 0.], [1., 1.], [3., 1.], [3., 0.], points[1]];
+    let report = c.report();
+    assert_eq!(report.ring_shapes[0].centre, [2., 2.]);
+    assert_eq!(report.ring_centres, 0.);
+    assert!((report.ring_symmetry - 12. / 16.).abs() < EPS);
+}
+
+#[test]
+fn two_circles_check_each_station_radius_at_the_ink_edge() {
+    let mut c = Case::straight();
+    c.map.style = crate::Style::Schematic;
+    for (i, r) in [(0, 1.2), (1, 0.6)] {
+        for (offset, hits) in [(-0.002, 1), (0.002, 0)] {
+            c.map.labels.clear();
+            c.label(i, [c.map.stations[i].at[0], -0.06 - r * 0.128 - offset]);
+            assert_eq!(c.report().label_marker_overlaps, hits, "{i} {offset}");
+        }
+    }
 }

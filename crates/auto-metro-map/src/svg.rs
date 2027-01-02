@@ -20,6 +20,7 @@ mod tracks;
 pub mod wayfinding;
 
 use legend::legend;
+pub(crate) use schematic::walking::trial_walks;
 pub use schematic::walking::{walk_metrics, WalkMetrics};
 use signs::signs;
 use stations::{station, terminal, walks};
@@ -379,6 +380,7 @@ fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
 
 // A round-ended segment bounds a straight piece of painted lane. For an
 // arc, cover each half with its chord plus the arc's maximum deviation.
+#[derive(Clone, Copy)]
 struct Rail {
     a: Point,
     b: Point,
@@ -506,6 +508,7 @@ struct Drawing<'a> {
     paper_color: Option<Color>,
     rails: Vec<Rail>,
     routes: Vec<wayfinding::Route>,
+    audit_rails: bool,
     walk_rails: Vec<Rail>,
     connectors: Vec<Rail>,
     body: Markup,
@@ -946,17 +949,18 @@ struct Page<'a> {
 }
 
 fn page(map: &Map, theme: &Theme, target: Option<f64>, emit: bool, position: LegendPosition) -> Page<'static> {
-    page_with(map, theme, target, emit, position, None)
+    page_with(map, theme, target, if emit { schematic::Pass::Paint } else { schematic::Pass::Measure }, position, None)
 }
 
 fn page_with<'a>(
     map: &Map,
     theme: &Theme,
     target: Option<f64>,
-    emit: bool,
+    pass: schematic::Pass,
     position: LegendPosition,
     config: Option<&'a dyn RenderConfig>,
 ) -> Page<'a> {
+    let emit = pass == schematic::Pass::Paint;
     let defaults = Theme::default();
     let scale = positive(theme.scale, defaults.scale);
     let modern = map.style == crate::Style::Transit;
@@ -969,7 +973,7 @@ fn page_with<'a>(
     if map.style == crate::Style::Schematic {
         let palette = schematic::Palette::new(theme);
         let ink = Ink { scale, width: width * map.pen_scale(), size, bg: palette.bg, ink: palette.ink };
-        return schematic::page(map, ink, palette, emit, position, config);
+        return schematic::page(map, ink, palette, pass, position, config);
     }
     let bg = Color::parse(&theme.background).unwrap_or(Color([255; 3]));
     let ink = Color::parse(&theme.ink).unwrap_or(Color([28, 28, 30])).on(bg);
@@ -1089,6 +1093,13 @@ impl PageDetails {
             .collect::<Vec<_>>();
         (!termini.is_empty() || !walks.is_empty()).then_some(PaperOmissions { termini, walks })
     }
+}
+
+// Width trials must use the unadjusted names for every layout style.
+pub(crate) fn schematic_trial_width(map: &Map, text_size: f64) -> f64 {
+    let (local, _) = local_map(map, DEFAULT_SCALE);
+    let theme = Theme { text_size, ..Theme::default() };
+    page_with(&local, &theme, None, schematic::Pass::Trial, LegendPosition::Auto, None).details().size[0]
 }
 
 fn measure_page(map: &Map, text_size: f64, target: Option<f64>) -> Page<'static> {
@@ -1416,7 +1427,7 @@ fn compose(map: &Map, theme: &Theme, config: &impl RenderConfig, report: Option<
     let (map, [ox, oy]) = local_map(map, positive(theme.scale, DEFAULT_SCALE));
     let target = map.aspect.map(|fit| fit.target);
     let Page { mut drawing, walks, water_bounds, bounds, ink: Ink { scale, width, size, bg, ink }, .. } =
-        page_with(&map, theme, target, true, position, Some(config));
+        page_with(&map, theme, target, schematic::Pass::Paint, position, Some(config));
     let sheet = paper(bounds, target, true);
     let Rect { min: [x, y], max: [x2, y2] } = sheet;
     let clear = |a, b| drawing.clear(Rect::between(a, b));

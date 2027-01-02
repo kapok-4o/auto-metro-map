@@ -65,7 +65,8 @@ test('installed preview matches Wasm for existing, automatic and pinned stops', 
   ] }
   const preview = comparePreview(map, line, options)
   assert.equal(preview.compromised, false)
-  assert.deepEqual(preview.pending_label_tiers, ['a'])
+  // Becoming a transfer no longer changes the size of a name.
+  assert.deepEqual(preview.pending_label_tiers, [])
   assert.deepEqual(preview.map.stations.find(s => s.id === 'end').at, line.stops[2].at)
   assert.ok(preview.map.stations.some(s => s.id === 'mid'))
   assert.match(api.render(preview.map), /data-line="N"/)

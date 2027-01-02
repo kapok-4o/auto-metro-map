@@ -498,6 +498,8 @@ const METRICS: &[(&str, &str, Goal)] = &[
     ("label_flips", "Name side or angle changes", Lower),
     ("direction_error", "Transfer bearing error (°)", Lower),
     ("ring_error", "Ring corners, sides and spacing (° equivalent)", Lower),
+    ("ring_symmetry", "Worst ring reflection overlap", Higher),
+    ("ring_centres", "Largest centre gap (inner widths)", Lower),
     ("parallel_crossings", "Lane crossings", Lower),
 ];
 

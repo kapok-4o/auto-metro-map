@@ -1337,7 +1337,7 @@ fn large_network_corners_favour_ordinary_stops() {
     let adj = rotation(&g, &targets).unwrap();
     let mut p = targets.clone();
     let mut pins = vec![None; g.edges.len()];
-    assert!(fit_ring(&g, &adj, &ring, &mut p, 2.5, &mut pins, false));
+    assert!(fit_ring(&g, &adj, &ring, &mut p, 2.5, &mut pins, RingFrame::single()));
     for i in (1..16).step_by(2) {
         let a = p[i].map(|x| (2.5 * x).round() as i32);
         let b = p[(i + 1) % 16].map(|x| (2.5 * x).round() as i32);
@@ -1421,4 +1421,126 @@ fn crowded_interchanges_settle_without_long_detours() {
     // A single start still gives up, so that the others can compete first.
     assert!(trial(&g, &points, &Options::default(), 0).unwrap().paths.iter().any(|p| p.len() > 3));
     check(&g, &lay_out(&g, &points, &Options::default()).unwrap());
+}
+
+#[test]
+fn ring_selection_keeps_the_inner_loop_when_outer_tracks_cross() {
+    // Two outer circuits meet at crossings 30 and 31. The innermost
+    // loop has no contested ports, even though it has fewer stops.
+    let mut g = Graph::default();
+    for i in 0..35 {
+        g.nodes.push(Node { station: (i < 30).then_some(i), ..Node::default() });
+    }
+    let outer: Vec<_> = (0..12).chain(30..35).collect();
+    let middle: Vec<_> = (12..22).chain(30..32).collect();
+    let inner: Vec<_> = (22..30).collect();
+    let mut rings = vec![outer, middle.clone(), inner.clone()];
+    select_perimeters(&g, &mut rings);
+    assert_eq!(rings, [middle, inner]);
+}
+
+#[test]
+fn ring_with_one_or_two_spurs_has_a_symmetric_routed_outline() {
+    // Initial smoothing treats the spurs as part of the trunk. The lattice
+    // must recover the loop even when no ring was fixed during smoothing.
+    let mut g = Graph::default();
+    for i in 0..24 {
+        let (y, x) = crate::math::sin_cos(std::f64::consts::TAU * i as f64 / 24.);
+        g.nodes.push(Node { at: [x, y], station: Some(i), lines: vec![0] });
+        g.edges.push(Edge { ends: [i, (i + 1) % 24], lines: vec![0] });
+    }
+    for (v, x) in [(0, 2.), (12, -2.)] {
+        let tip = g.nodes.len();
+        g.nodes.push(Node { at: [x, 0.], station: Some(tip), lines: vec![0] });
+        g.edges.push(Edge { ends: [v, tip], lines: vec![0] });
+        let opt = Options::default();
+        let p = shape::plan(&g, &opt);
+        let loops = circuits(&g);
+        assert_eq!(loops.iter().map(Vec::len).collect::<Vec<_>>(), [24]);
+        let m = Mesh::new(&g, &p, &rotation(&g, &p).unwrap(), &loops, 2.5);
+        assert!(m.pins[..24].iter().all(Option::is_some));
+        assert!(m.pins[24..].iter().all(Option::is_none));
+        let r = lay_out(&g, &p, &opt).unwrap();
+        check_geometry(&g, &r, false, true);
+        let mut sides = [0.; 8];
+        for path in &r.paths[..24] {
+            for &[a, b] in path.array_windows() {
+                let heading = (angle(a, b) / std::f64::consts::FRAC_PI_4).round() as i32;
+                sides[heading.rem_euclid(8) as usize] += shape::distance(a, b);
+            }
+        }
+        for i in 0..4 {
+            assert!(sides[i] > 0. && (sides[i] - sides[i + 4]).abs() < 1e-7, "{sides:?}");
+        }
+    }
+}
+
+#[test]
+fn a_triangular_branch_does_not_hide_the_longer_circuit() {
+    let (mut g, _) = embedded_loop(13, 4.);
+    // One extra path from the first station to its neighbour with a tail.
+    let tip = g.nodes.len();
+    for point in [[5., 1.], [6., 1.]] {
+        g.nodes.push(Node { at: point, station: Some(g.nodes.len()), lines: vec![0] });
+    }
+    for w in [0, 1, tip + 1] {
+        g.edges.push(Edge { ends: [tip, w], lines: vec![0] });
+    }
+    let loops = circuits(&g);
+    assert_eq!(loops.len(), 1);
+    assert_eq!(loops[0].len(), 13);
+    assert!(!loops[0].contains(&tip));
+}
+
+#[test]
+fn ring_frames_in_extended_networks() {
+    for (city, minimum, limit) in [("moscow", 0.92, 0.12), ("beijing", 0.999, 0.08), ("hamburg", 0.9, 0.), ("oslo", 0.9, 0.)] {
+        let bytes = match std::fs::read(format!("../../world/{city}.json")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result.unwrap(),
+        };
+        let net = crate::canonical_network(serde_json::from_slice(&bytes).unwrap());
+        let opt = Options::default();
+        let layout = crate::lay_out_detailed(&net, &opt).unwrap();
+        let q = &layout.report;
+        let mut shapes: Vec<_> = q.ring_shapes.iter().filter(|s| s.stops >= 8).collect();
+        shapes.sort_by_key(|s| s.stops);
+        assert_eq!(
+            shapes.len(),
+            match city {
+                "moscow" => 3,
+                "beijing" => 2,
+                _ => 1,
+            }
+        );
+        assert!(shapes.iter().all(|s| s.symmetry >= minimum), "{city} {shapes:?}");
+        if let [inner, belt, ..] = shapes.as_slice() {
+            assert!(shape::distance(inner.centre, belt.centre) <= inner.width * limit, "{city} {shapes:?}");
+        }
+        if city != "moscow" {
+            continue;
+        }
+        let g = graph::build(&net).unwrap();
+        let adj = rotation(&g, &shape::plan(&g, &opt)).unwrap();
+        let mut crossings = 0;
+        for (v, es) in adj.iter().enumerate() {
+            if g.nodes[v].station.is_some() || !es.iter().all(|&e| shapes.iter().any(|s| g.edges[e].lines.contains(&s.line))) {
+                continue;
+            }
+            crossings += 1;
+            let directions: Vec<_> = es
+                .iter()
+                .map(|&e| {
+                    let pts = &layout.map.tracks[e].points;
+                    let (i, j) = if g.edges[e].ends[0] == v { (0, 1) } else { (pts.len() - 1, pts.len() - 2) };
+                    (angle(pts[i], pts[j]) / std::f64::consts::FRAC_PI_4).round() as i32
+                })
+                .collect();
+            assert_eq!(directions.len(), 4);
+            for i in 0..2 {
+                assert_eq!((directions[i] - directions[i + 2]).rem_euclid(8), 4);
+            }
+        }
+        assert_eq!(crossings, 2);
+    }
 }

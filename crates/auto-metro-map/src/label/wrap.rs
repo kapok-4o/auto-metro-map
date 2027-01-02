@@ -133,6 +133,10 @@ pub(crate) fn finalize_wraps(net: &Network, graph: &Graph, options: &Options, ca
 // Size a complete sheet. Keep measured positions when possible, then place
 // only the names whose new boxes need a different side or line break.
 pub(crate) fn uniform(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate) {
+    size_sheet(net, graph, options, best, 1.);
+}
+
+pub(crate) fn size_sheet(net: &Network, graph: &Graph, options: &Options, best: &mut Candidate, growth: f64) {
     use crate::space::rows::{clear, Row};
     let map = &best.map;
     let size = options.text_size;
@@ -169,6 +173,7 @@ pub(crate) fn uniform(net: &Network, graph: &Graph, options: &Options, best: &mu
     // fractional increase when the type already clears the reading floor.
     let readable = old_scale * size * svg::DEFAULT_SCALE * 2600. >= page.size[0] * 13.;
     let goal = if readable && map.folded_arms.is_empty() && map.stations.len() < 200 { goal.min(old_scale * 1.02) } else { goal };
+    let goal = goal.max(old_scale * growth);
     if !repair && goal <= old_scale {
         return;
     }
@@ -212,6 +217,11 @@ pub(crate) fn uniform(net: &Network, graph: &Graph, options: &Options, best: &mu
     if wide {
         trials.extend([1.2, 1.14, 1.07].into_iter().map(|k| old_scale * k).filter(|&k| k < goal));
         trials.sort_by(|a, b| b.total_cmp(a));
+    }
+    if growth > 1. && !wide {
+        trials.extend([1.15, 1.11, 1.06].into_iter().filter(|&k| k < growth).map(|k| old_scale * k));
+        trials.sort_by(|a, b| b.total_cmp(a));
+        trials.dedup();
     }
     if best.report.hard_violations > 0 {
         trials.push(old_scale);
